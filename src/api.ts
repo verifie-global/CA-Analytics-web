@@ -70,6 +70,7 @@ import {
   DEFAULT_QA_SCORE_MAXIMUM,
   DEFAULT_QA_SCORING_MODE,
 } from "./qaDisplay";
+import { isSttProvider, isVertexCompatibilityModel } from "./sttProvider";
 import type {
   AnnotationClip, AnnotationFilter, AnnotationPage, AnnotationSaveResult,
   AnnotationSession, AnnotationSessionSummary, AnnotationSource,
@@ -259,9 +260,12 @@ export async function fetchAnnotationOptions(settings: AppSettings, signal?: Abo
   for (const item of asArray(payload.providers)) {
     const entry = asRecord(item);
     const provider = readString(entry, "provider", "id")?.toLowerCase();
-    if (provider !== "gcp" && provider !== "openai" && provider !== "custom") continue;
+    if (!isSttProvider(provider)) continue;
     const models = [...new Set(asArray(entry.models).filter((model): model is string => typeof model === "string" && Boolean(model.trim())))];
-    const defaultModel = readString(entry, "defaultModel") ?? null;
+    let defaultModel = readString(entry, "defaultModel") ?? null;
+    if (provider === "vertex" && isVertexCompatibilityModel(defaultModel) && !models.includes(defaultModel)) {
+      defaultModel = models.find(isVertexCompatibilityModel) ?? defaultModel;
+    }
     if ((provider !== "custom" && !models.length) || (models.length && defaultModel && !models.includes(defaultModel))) {
       throw new Error("The transcription options are incomplete. Reload the provider options and try again.");
     }
@@ -1941,7 +1945,7 @@ const normalizeCompanySttSettings = (
       readStringLike(record, "companyId") ??
       fallbackCompanyId,
     provider:
-      record.provider === "gcp" || record.provider === "openai" || record.provider === "custom"
+      isSttProvider(record.provider)
         ? record.provider
         : fallback?.provider ?? "custom",
     // The API returns the effective model. Preserve it without guessing inheritance.

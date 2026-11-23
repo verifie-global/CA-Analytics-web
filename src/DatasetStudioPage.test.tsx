@@ -169,6 +169,27 @@ describe("Dataset Studio session creation", () => {
     expect(JSON.parse(String(api.requests.find(({ init }) => init?.method === "POST")!.init?.body))).toMatchObject({ provider: "openai", model, conversationIds: [1] });
   });
 
+  it("creates a Vertex annotation session using the advertised model spelling", async () => {
+    const api = mockApi();
+    api.setOptions({ providers: [
+      ...annotationOptionsFixture.providers,
+      { provider: "vertex", models: ["google/gemini-2.5-pro"], defaultModel: "gemini-2.5-pro" },
+    ] });
+    const user = userEvent.setup();
+    render(<DatasetStudioPage settings={settings} onUnauthorized={vi.fn()} />);
+    await user.click(await screen.findByRole("button", { name: "Create session" }));
+    await user.selectOptions(screen.getByLabelText("STT provider"), "Google Cloud Gemini (Vertex AI)");
+    expect(screen.getByRole("option", { name: /google\/gemini-2\.5-pro \(retired compatibility model\)/, selected: true })).toBeTruthy();
+    expect(screen.getByText(/Selected recordings will be sent to the chosen Google Cloud Gemini \(Vertex AI\)/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Session name"), { target: { value: "Vertex training" } });
+    await user.click(await screen.findByRole("checkbox", { name: "Recording 1" }));
+    await user.click(screen.getByRole("button", { name: "Create & transcribe" }));
+    await waitFor(() => expect(api.requests.some(({ init }) => init?.method === "POST")).toBe(true));
+    const request = api.requests.find(({ init }) => init?.method === "POST")!;
+    expect(request.url.pathname).toBe("/api/companies/1/annotation-sessions");
+    expect(JSON.parse(String(request.init?.body))).toMatchObject({ provider: "vertex", model: "google/gemini-2.5-pro", conversationIds: [1] });
+  });
+
   it("takes new defaults and model choices from the backend without resetting recording selections after an options failure", async () => {
     const api = mockApi();
     api.setOptionsStatus(500);

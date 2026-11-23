@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createAnnotationSession, type RequestError } from "./api";
+import { useI18n } from "./i18n";
+import { sttProviderLabels } from "./sttProvider";
 import type { AppSettings } from "./types";
 import type { AnnotationTranscriptionSettings, CreateAnnotationSession } from "./datasetStudioTypes";
 import { DatasetRecordingSelection } from "./DatasetRecordingSelection";
@@ -15,6 +17,7 @@ type Props = {
 };
 
 export function DatasetCreateSession({ settings, onCreated, onCancel, onUnauthorized, onForbidden, signal: accessSignal }: Props) {
+  const { t } = useI18n();
   const [name, setName] = useState("");
   const [transcription, setTranscription] = useState<AnnotationTranscriptionSettings | null>(null);
   const [language, setLanguage] = useState<CreateAnnotationSession["language"]>("auto");
@@ -71,7 +74,11 @@ export function DatasetCreateSession({ settings, onCreated, onCancel, onUnauthor
           </div>
         </div>
         {!validDurations && <p className="dataset-error" role="alert">Duration targets must satisfy 1 ≤ minimum ≤ maximum ≤ 30 seconds.</p>}
-        {transcription && <p className="dataset-notice">Selected recordings will be sent to the chosen {transcription.provider === "gcp" ? "Google Cloud" : transcription.provider === "openai" ? "OpenAI" : "custom"} STT service for transcription.</p>}
+        {transcription && <p className="dataset-notice">
+          {t("Selected recordings will be sent to the chosen {{provider}} STT service for transcription.", {
+            provider: t(transcription.provider === "custom" ? "custom" : sttProviderLabels[transcription.provider]),
+          })}
+        </p>}
         <DatasetRecordingSelection settings={settings} signal={accessSignal} selected={selected} onChange={setSelected}
           onBusyChange={setSelecting} onForbidden={onForbidden} onUnauthorized={onUnauthorized} />
       </fieldset>

@@ -6,6 +6,7 @@ import {
 } from "./api";
 import { useI18n, type TranslationKey } from "./i18n";
 import { SttSettingsPage } from "./SttSettingsPage";
+import { sttProviderLabels } from "./sttProvider";
 import type { useCompanySttSettings } from "./useCompanySttSettings";
 import type {
   AppSettings,
@@ -38,11 +39,7 @@ const stages = [
   model?: boolean;
 }>;
 
-const providerLabels = {
-  custom: "SatisfAI STT service",
-  gcp: "Google Cloud",
-  openai: "OpenAI",
-} as const satisfies Record<SttProvider, string>;
+const [sttStage, ...otherStages] = stages;
 
 type CredentialAction = "keep" | "replace" | "inherit" | "none";
 type Draft = {
@@ -146,7 +143,7 @@ function ProcessingStageForm({
 }) {
   const { t } = useI18n();
   const id = `processing-${stage.name}`;
-  const managedStt = stage.name === "stt" && provider === "gcp";
+  const managedStt = stage.name === "stt" && (provider === "gcp" || provider === "vertex");
   const externalRedaction = stage.name === "redaction" && isExternalRedaction(draft, value);
   const showEndpoint = !managedStt && (stage.name !== "redaction" || externalRedaction);
   const needsKey = showEndpoint && draft.credentialAction === "replace" && !draft.key.trim();
@@ -175,7 +172,7 @@ function ProcessingStageForm({
       <header className="processing-stage-heading">
         <h2 id={`${id}-heading`}>{t(stage.title)}</h2>
         {stage.name === "stt" ? (
-          <span className="processing-stage-provider">{provider === "custom" ? t(providerLabels.custom) : providerLabels[provider]}</span>
+          <span className="processing-stage-provider">{t(sttProviderLabels[provider])}</span>
         ) : null}
       </header>
 
@@ -439,6 +436,26 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
     setReload((previous) => previous + 1);
   };
 
+  const renderStage = (stage: StageDefinition, provider?: SttProvider) => processingSettings && drafts ? (
+    <ProcessingStageForm
+      key={stage.name}
+      stage={stage}
+      value={processingSettings[stage.name]}
+      provider={provider ?? processingSettings.sttProvider}
+      draft={drafts[stage.name]}
+      state={saveState?.stage === stage.name ? saveState : null}
+      locked={Boolean(sttSettings.saving || saveState?.pending || saveState?.conflict)}
+      onChange={(draft) => {
+        setData((previous) => previous?.scope === scope && previous.drafts ? {
+          ...previous,
+          drafts: { ...previous.drafts, [stage.name]: draft },
+        } : previous);
+        if (saveState?.stage === stage.name) setSaveState(null);
+      }}
+      onSave={(update) => void save(stage.name, update)}
+    />
+  ) : null;
+
   return (
     <section className="panel processing-settings-page">
       <header className="section-heading">
@@ -481,26 +498,10 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
           errorMessage={sttSettings.errorMessage}
           successMessage={sttSettings.successMessage}
           onSave={saveSttSettings}
+          renderEndpoint={(provider) => renderStage(sttStage,
+            provider === "vertex" || sttSettings.value?.provider === "vertex" ? "vertex" : undefined)}
         />
-        {processingSettings && drafts ? stages.map((stage) => (
-          <ProcessingStageForm
-            key={stage.name}
-            stage={stage}
-            value={processingSettings[stage.name]}
-            provider={processingSettings.sttProvider}
-            draft={drafts[stage.name]}
-            state={saveState?.stage === stage.name ? saveState : null}
-            locked={Boolean(sttSettings.saving || saveState?.pending || saveState?.conflict)}
-            onChange={(draft) => {
-              setData((previous) => previous?.scope === scope && previous.drafts ? {
-                ...previous,
-                drafts: { ...previous.drafts, [stage.name]: draft },
-              } : previous);
-              if (saveState?.stage === stage.name) setSaveState(null);
-            }}
-            onSave={(update) => void save(stage.name, update)}
-          />
-        )) : null}
+        {otherStages.map((stage) => renderStage(stage))}
       </div>
     </section>
   );

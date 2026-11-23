@@ -33,6 +33,7 @@ function mockApi(saveStatus = 200, admin = true, processingStatus = 200) {
       if (init?.method === "PUT") {
         if (saveStatus !== 200) return json({ message: "Denied" }, saveStatus);
         stt = { ...stt, ...JSON.parse(String(init.body)) };
+        if (stt.provider === "vertex") stt.model = "gemini-2.5-pro";
       }
       return json(stt);
     }
@@ -66,6 +67,46 @@ afterEach(() => {
 });
 
 describe("STT settings in Processing Settings", () => {
+  it("saves the selected Vertex model and keeps its endpoint and credentials server-managed", async () => {
+    const user = userEvent.setup();
+    saveSession();
+    const fetchMock = mockApi();
+    window.history.replaceState({}, "", "/admin/processing-settings");
+    render(<I18nProvider><App /></I18nProvider>);
+
+    const provider = await screen.findByLabelText<HTMLSelectElement>("Transcription provider");
+    const endpointForm = () => within(screen.getByRole("form", { name: "STT endpoint" }));
+    await screen.findByRole("form", { name: "STT endpoint" });
+    expect(endpointForm().getByLabelText("Endpoint URL")).toBeTruthy();
+    expect(endpointForm().getByLabelText("API key")).toBeTruthy();
+
+    await user.selectOptions(provider, "Google Cloud Gemini (Vertex AI)");
+    expect(screen.getByText("Uses Google Cloud Vertex AI. New uploaded recordings and imported calls use this selection.")).toBeTruthy();
+    expect(endpointForm().queryByLabelText("Endpoint URL")).toBeNull();
+    expect(endpointForm().queryByLabelText("API key")).toBeNull();
+    const model = screen.getByLabelText<HTMLSelectElement>("Transcription model");
+    expect(model.value).toBe("");
+    expect(within(model).getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Use provider default", "google/gemini-2.5-pro (retired compatibility model)",
+    ]);
+    await user.selectOptions(model, "google/gemini-2.5-pro");
+    await user.click(screen.getByRole("button", { name: "Save STT settings" }));
+
+    await screen.findByText("STT settings saved successfully.");
+    expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/api/companies/42/stt-settings", expect.objectContaining({
+      method: "PUT",
+      body: JSON.stringify({ provider: "vertex", model: "google/gemini-2.5-pro", defaultLanguage: "hy", enableAudioEnhancement: false }),
+      headers: { Authorization: "Bearer jwt-token", "Content-Type": "application/json" },
+    }));
+    expect(provider.value).toBe("vertex");
+    expect(model.value).toBe("gemini-2.5-pro");
+    expect(within(model).getByRole("option", { name: "gemini-2.5-pro (retired compatibility model)", selected: true })).toBeTruthy();
+    expect(await screen.findByRole("form", { name: "STT endpoint" })).toBeTruthy();
+    expect(endpointForm().getByText("Google Cloud Gemini (Vertex AI)")).toBeTruthy();
+    expect(endpointForm().queryByLabelText("Endpoint URL")).toBeNull();
+    expect(endpointForm().queryByLabelText("API key")).toBeNull();
+  });
+
   it("saves transcription defaults and refreshes the endpoint for the saved provider", async () => {
     const user = userEvent.setup();
     saveSession();

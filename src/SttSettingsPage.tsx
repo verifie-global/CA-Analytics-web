@@ -1,5 +1,6 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState, type ReactNode } from "react";
 import { useI18n, type TranslationKey } from "./i18n";
+import { sttProviderLabels, vertexCompatibilityModel, vertexDefaultModel } from "./sttProvider";
 import type { CompanySttSettings, CompanySttSettingsUpdate, SttProvider } from "./types";
 
 type SttSettingsPageProps = {
@@ -12,6 +13,7 @@ type SttSettingsPageProps = {
   errorMessage: string;
   successMessage: string;
   onSave: (update: CompanySttSettingsUpdate) => Promise<void>;
+  renderEndpoint?: (selectedProvider: SttProvider | null) => ReactNode;
 };
 
 const languageOptions = [
@@ -31,6 +33,7 @@ const modelOptions = {
     "gpt-4o-transcribe-diarize",
     "whisper-1",
   ],
+  vertex: [vertexCompatibilityModel],
 };
 
 const createDraft = (value: CompanySttSettings | null): CompanySttSettingsUpdate => ({
@@ -50,34 +53,39 @@ export function SttSettingsPage({
   errorMessage,
   successMessage,
   onSave,
+  renderEndpoint,
 }: SttSettingsPageProps) {
   const { t } = useI18n();
   const currentValue = value && String(value.companyId) === companyId ? value : null;
-  const [draft, setDraft] = useState(() => createDraft(currentValue));
-
-  useEffect(() => {
-    setDraft(createDraft(currentValue));
-  }, [currentValue, companyId]);
-
   const persisted = createDraft(currentValue);
+  const [draftState, setDraftState] = useState(() => ({ companyId, value: currentValue, draft: persisted }));
+  if (draftState.companyId !== companyId || draftState.value !== currentValue) {
+    // Reset before rendering the settings for a new company or server response.
+    setDraftState({ companyId, value: currentValue, draft: persisted });
+  }
+  const { draft } = draftState;
   const isDirty = (Object.keys(persisted) as (keyof CompanySttSettingsUpdate)[])
     .some((key) => draft[key] !== persisted[key]);
   const { provider, model, defaultLanguage, enableAudioEnhancement } = draft;
-  const choices = provider === "custom" ? [] : modelOptions[provider];
+  const providerModels = provider === "custom" ? [] : modelOptions[provider];
+  const choices = provider === "vertex" && model === vertexDefaultModel ? [model] : providerModels;
   const hasUnlistedModel = Boolean(model && !choices.includes(model));
   const hasUnlistedLanguage = !languageOptions.some((option) => option.value === defaultLanguage);
   const invalidModel = provider === "custom" && model !== null &&
     !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/.test(model);
   const disabled = loading || saving || locked || !currentValue;
   const update = (change: Partial<CompanySttSettingsUpdate>) =>
-    setDraft((previous) => ({ ...previous, ...change }));
+    setDraftState((previous) => ({ ...previous, draft: { ...previous.draft, ...change } }));
 
   if (!isAdministrator) {
     return (
-      <section className="processing-stage permission-denied" role="alert">
-        <h2>{t("Permission denied")}</h2>
-        <p>{t((errorMessage || "Administrator access is required to view or edit speech-to-text settings.") as TranslationKey)}</p>
-      </section>
+      <>
+        <section className="processing-stage permission-denied" role="alert">
+          <h2>{t("Permission denied")}</h2>
+          <p>{t((errorMessage || "Administrator access is required to view or edit speech-to-text settings.") as TranslationKey)}</p>
+        </section>
+        {renderEndpoint?.(null)}
+      </>
     );
   }
 
@@ -93,7 +101,7 @@ export function SttSettingsPage({
     }
   };
 
-  return (
+  const settingsSection = (
     <section className="processing-stage" aria-labelledby="stt-settings-heading" aria-busy={loading || saving}>
       <header className="processing-stage-heading">
         <h2 id="stt-settings-heading">{t("STT Settings")}</h2>
@@ -117,11 +125,15 @@ export function SttSettingsPage({
               onChange={(event) => update({ provider: event.target.value as SttProvider, model: null })}
               aria-describedby="stt-provider-help"
             >
-              <option value="custom">{t("SatisfAI STT service")}</option>
-              <option value="gcp">Google Cloud</option>
-              <option value="openai">OpenAI</option>
+              {Object.entries(sttProviderLabels).map(([value, label]) => (
+                <option key={value} value={value}>{t(label)}</option>
+              ))}
             </select>
-            <small id="stt-provider-help">{t("This selection applies to new uploaded recordings and imported calls.")}</small>
+            <small id="stt-provider-help">
+              {t(provider === "vertex"
+                ? "Uses Google Cloud Vertex AI. New uploaded recordings and imported calls use this selection."
+                : "This selection applies to new uploaded recordings and imported calls.")}
+            </small>
           </label>
 
           <div className="stt-settings-field">
@@ -149,13 +161,15 @@ export function SttSettingsPage({
                 {hasUnlistedModel ? (
                   <option value={model!}>{t("{{model}} (current)", { model: model! })}</option>
                 ) : null}
-                {choices.map((choice) => (
-                  <option key={choice} value={choice}>
-                    {provider === "openai"
-                      ? t(choice === "gpt-transcribe" ? "{{model}} (recommended)" : "{{model}} (legacy)", { model: choice })
-                      : choice}
-                  </option>
-                ))}
+                {choices.map((choice) => {
+                  if (provider === "vertex") {
+                    return <option key={choice} value={choice}>{t("{{model}} (retired compatibility model)", { model: choice })}</option>;
+                  }
+                  const label = provider === "openai"
+                    ? t(choice === "gpt-transcribe" ? "{{model}} (recommended)" : "{{model}} (legacy)", { model: choice })
+                    : choice;
+                  return <option key={choice} value={choice}>{label}</option>;
+                })}
               </select>
             )}
             {provider === "custom" ? (
@@ -227,7 +241,7 @@ export function SttSettingsPage({
               type="button"
               className="secondary-button"
               disabled={!isDirty || disabled}
-              onClick={() => setDraft(createDraft(currentValue))}
+              onClick={() => update(persisted)}
             >
               {t("Reset")}
             </button>
@@ -240,4 +254,6 @@ export function SttSettingsPage({
       )}
     </section>
   );
+
+  return <>{settingsSection}{renderEndpoint?.(currentValue ? provider : null)}</>;
 }

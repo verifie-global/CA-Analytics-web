@@ -71,6 +71,38 @@ describe("company STT settings lifecycle", () => {
     expect(saveButton().disabled).toBe(true);
   });
 
+  it.each(["google/gemini-2.5-pro", "gemini-2.5-pro"])("loads the saved Vertex model %s as a retired compatibility model", async (savedModel) => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ ...settings, provider: "vertex", model: savedModel })));
+    render(<ConnectedPage />);
+    await screen.findByLabelText("Transcription provider");
+    expect(provider().value).toBe("vertex");
+    expect(model().value).toBe(savedModel);
+    expect(screen.getByRole("option", { name: `${savedModel} (retired compatibility model)`, selected: true })).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("saves the Vertex provider default as null and displays the effective model returned by the server", async () => {
+    const user = userEvent.setup();
+    const vertex = { ...settings, provider: "vertex", model: "google/gemini-2.5-pro" };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(json(vertex))
+      .mockResolvedValueOnce(json({ ...vertex, model: "gemini-2.5-pro" }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<ConnectedPage />);
+    await screen.findByLabelText("Transcription model");
+
+    await user.selectOptions(model(), "Use provider default");
+    expect(model().value).toBe("");
+    await user.click(saveButton());
+    expect(fetchMock).toHaveBeenLastCalledWith("https://api.example.test/api/companies/7/stt-settings", expect.objectContaining({
+      method: "PUT",
+      body: JSON.stringify({ provider: "vertex", model: null, defaultLanguage: "ru", enableAudioEnhancement: false }),
+    }));
+    await screen.findByText("STT settings saved successfully.");
+    expect(model().value).toBe("gemini-2.5-pro");
+    expect(saveButton().disabled).toBe(true);
+  });
+
   it("saves all four settings only on Save and adopts all returned values, including the effective model", async () => {
     const user = userEvent.setup();
     const pendingSave = deferred<Response>();
@@ -112,7 +144,7 @@ describe("company STT settings lifecycle", () => {
     expect(screen.getByText("Loading STT settings")).toBeTruthy();
     await act(async () => nextLoad.resolve(json({ ...settings, companyId: 8, provider: "gcp", model: "chirp_3" })));
     await user.selectOptions(model(), "chirp_2");
-    await act(async () => firstLoad.resolve(json(settings)));
+    await act(async () => firstLoad.resolve(json({ ...settings, provider: "vertex", model: "gemini-2.5-pro" })));
     expect(provider().value).toBe("gcp");
     expect(model().value).toBe("chirp_2");
     expect(screen.getByText("Company 8")).toBeTruthy();
@@ -147,12 +179,13 @@ describe("company STT settings lifecycle", () => {
       .mockResolvedValueOnce(json({ ...settings, companyId: 8, provider: "gcp", model: "chirp_3" })));
     const { rerender } = render(<ConnectedPage />);
     await screen.findByLabelText("Transcription provider");
-    await user.selectOptions(provider(), "openai");
+    await user.selectOptions(provider(), "vertex");
+    await user.selectOptions(model(), "google/gemini-2.5-pro");
     await user.click(saveButton());
     rerender(<ConnectedPage companyId="8" />);
     await waitFor(() => expect(model().value).toBe("chirp_3"));
     await user.selectOptions(model(), "telephony");
-    await act(async () => oldSave.resolve(json(status === 200 ? { ...settings, provider: "openai", model: "gpt-transcribe" } : { message: "Old company error" }, status)));
+    await act(async () => oldSave.resolve(json(status === 200 ? { ...settings, provider: "vertex", model: "gemini-2.5-pro" } : { message: "Old company error" }, status)));
     expect(provider().value).toBe("gcp");
     expect(model().value).toBe("telephony");
     expect(provider().disabled).toBe(false);

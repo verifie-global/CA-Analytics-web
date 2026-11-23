@@ -155,7 +155,7 @@ export type AppSettings = {
   preferredLocale?: LocaleCode | null;
 };
 
-export type SttProvider = "custom" | "gcp" | "openai";
+export type SttProvider = "custom" | "gcp" | "openai" | "vertex";
 
 export type CompanySttSettings = {
   companyId: number | string;
