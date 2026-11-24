@@ -71,19 +71,23 @@ describe("company STT settings lifecycle", () => {
     expect(saveButton().disabled).toBe(true);
   });
 
-  it.each(["google/gemini-2.5-pro", "gemini-2.5-pro"])("loads the saved Vertex model %s as a retired compatibility model", async (savedModel) => {
+  it.each([
+    ["google/gemini-2.5-pro", "Gemini 2.5 Pro (Retired)"],
+    ["gemini-2.5-pro", "Gemini 2.5 Pro (Retired)"],
+    ["google/gemini-3.8-flash", "Gemini 3.8 Flash (Recommended)"],
+    ["gemini-3.8-flash", "Gemini 3.8 Flash (Recommended)"],
+  ])("loads the saved Vertex ID %s under its model label", async (savedModel, label) => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ ...settings, provider: "vertex", model: savedModel })));
     render(<ConnectedPage />);
     await screen.findByLabelText("Transcription provider");
     expect(provider().value).toBe("vertex");
-    expect(model().value).toBe(savedModel);
-    expect(screen.getByRole("option", { name: `${savedModel} (retired compatibility model)`, selected: true })).toBeTruthy();
+    expect(screen.getByRole("option", { name: label, selected: true })).toBeTruthy();
     expect(saveButton().disabled).toBe(true);
   });
 
   it("saves the Vertex provider default as null and displays the effective model returned by the server", async () => {
     const user = userEvent.setup();
-    const vertex = { ...settings, provider: "vertex", model: "google/gemini-2.5-pro" };
+    const vertex = { ...settings, provider: "vertex", model: "gemini-3.8-flash" };
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(json(vertex))
       .mockResolvedValueOnce(json({ ...vertex, model: "gemini-2.5-pro" }));
@@ -99,7 +103,7 @@ describe("company STT settings lifecycle", () => {
       body: JSON.stringify({ provider: "vertex", model: null, defaultLanguage: "ru", enableAudioEnhancement: false }),
     }));
     await screen.findByText("STT settings saved successfully.");
-    expect(model().value).toBe("gemini-2.5-pro");
+    expect(screen.getByRole("option", { name: "Gemini 2.5 Pro (Retired)", selected: true })).toBeTruthy();
     expect(saveButton().disabled).toBe(true);
   });
 
@@ -180,7 +184,7 @@ describe("company STT settings lifecycle", () => {
     const { rerender } = render(<ConnectedPage />);
     await screen.findByLabelText("Transcription provider");
     await user.selectOptions(provider(), "vertex");
-    await user.selectOptions(model(), "google/gemini-2.5-pro");
+    await user.selectOptions(model(), "gemini-3.8-flash");
     await user.click(saveButton());
     rerender(<ConnectedPage companyId="8" />);
     await waitFor(() => expect(model().value).toBe("chirp_3"));

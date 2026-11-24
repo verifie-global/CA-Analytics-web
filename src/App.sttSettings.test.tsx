@@ -33,7 +33,7 @@ function mockApi(saveStatus = 200, admin = true, processingStatus = 200) {
       if (init?.method === "PUT") {
         if (saveStatus !== 200) return json({ message: "Denied" }, saveStatus);
         stt = { ...stt, ...JSON.parse(String(init.body)) };
-        if (stt.provider === "vertex") stt.model = "gemini-2.5-pro";
+        if (stt.provider === "vertex") stt.model = stt.model === "gemini-3.8-flash" ? "google/gemini-3.8-flash" : "gemini-2.5-pro";
       }
       return json(stt);
     }
@@ -67,7 +67,7 @@ afterEach(() => {
 });
 
 describe("STT settings in Processing Settings", () => {
-  it("saves the selected Vertex model and keeps its endpoint and credentials server-managed", async () => {
+  it("saves Gemini 3.8 Flash explicitly and retains language and audio enhancement", async () => {
     const user = userEvent.setup();
     saveSession();
     const fetchMock = mockApi();
@@ -87,20 +87,24 @@ describe("STT settings in Processing Settings", () => {
     const model = screen.getByLabelText<HTMLSelectElement>("Transcription model");
     expect(model.value).toBe("");
     expect(within(model).getAllByRole("option").map((option) => option.textContent)).toEqual([
-      "Use provider default", "google/gemini-2.5-pro (retired compatibility model)",
+      "Use provider default", "Gemini 3.8 Flash (Recommended)", "Gemini 2.5 Pro (Retired)",
     ]);
-    await user.selectOptions(model, "google/gemini-2.5-pro");
+    await user.selectOptions(model, "Gemini 2.5 Pro (Retired)");
+    expect(screen.getByText("Google retired this model on Vertex AI. Select Gemini 3.8 Flash for new transcriptions.")).toBeTruthy();
+    await user.selectOptions(model, "Gemini 3.8 Flash (Recommended)");
+    expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/stt-settings") && init?.method === "PUT")).toBe(false);
     await user.click(screen.getByRole("button", { name: "Save STT settings" }));
 
     await screen.findByText("STT settings saved successfully.");
     expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/api/companies/42/stt-settings", expect.objectContaining({
       method: "PUT",
-      body: JSON.stringify({ provider: "vertex", model: "google/gemini-2.5-pro", defaultLanguage: "hy", enableAudioEnhancement: false }),
+      body: JSON.stringify({ provider: "vertex", model: "gemini-3.8-flash", defaultLanguage: "hy", enableAudioEnhancement: false }),
       headers: { Authorization: "Bearer jwt-token", "Content-Type": "application/json" },
     }));
     expect(provider.value).toBe("vertex");
-    expect(model.value).toBe("gemini-2.5-pro");
-    expect(within(model).getByRole("option", { name: "gemini-2.5-pro (retired compatibility model)", selected: true })).toBeTruthy();
+    expect(model.value).toBe("gemini-3.8-flash");
+    expect(within(model).getByRole("option", { name: "Gemini 3.8 Flash (Recommended)", selected: true })).toBeTruthy();
+    expect(screen.getByText("Previously uploaded recordings keep their original model. Upload them again to use the new model.")).toBeTruthy();
     expect(await screen.findByRole("form", { name: "STT endpoint" })).toBeTruthy();
     expect(endpointForm().getByText("Google Cloud Gemini (Vertex AI)")).toBeTruthy();
     expect(endpointForm().queryByLabelText("Endpoint URL")).toBeNull();

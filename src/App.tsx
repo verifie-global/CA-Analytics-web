@@ -53,6 +53,7 @@ import { DatasetStudioPage } from "./DatasetStudioPage";
 import type { DatasetWorkspace } from "./datasetStudioTypes";
 import { useDatasetStudioAccess } from "./useDatasetStudioAccess";
 import { useCompanySttSettings } from "./useCompanySttSettings";
+import { isRetiredVertexModelError } from "./sttProvider";
 import {
   LanguageSelector,
   getIntlLocale,
@@ -243,7 +244,7 @@ const updateSubmissionProgress = (current: SubmissionProgress, detail: CallDetai
   const stage = getSubmissionStage(detail.status);
   const language = detail.language ?? current.language;
   const source = detail.source ?? current.source;
-  const error = stage === "failed" ? detail.error?.trim() || "Analysis failed." : "";
+  const error = stage === "failed" ? detail.error?.trim() || current.error || "Analysis failed." : "";
   if (
     current.stage === stage &&
     current.language === language &&
@@ -3300,7 +3301,7 @@ function App() {
         conversationId: uploadedCall.conversationId,
         source: uploadedCall.source ?? "audio",
         language: uploadedCall.language ?? null,
-        error: "",
+        error: uploadedCall.error ?? "",
       });
 
       setStatusMessage(t("Upload accepted. {{call}} is now queued for analysis.", {
@@ -3456,7 +3457,7 @@ function App() {
           latestUploadedCall.source ??
           (uploadState.source === "transcript" ? "transcript" : "audio"),
         language: latestUploadedCall.language ?? null,
-        error: "",
+        error: latestUploadedCall.error ?? "",
       });
 
       setStatusMessage(
@@ -3666,6 +3667,16 @@ function App() {
     handleUnauthorizedSession,
   );
   const companySttSettings = sttSettings.value;
+  const renderTranscriptionError = (message: string) => (
+    <>
+      <span>{message}</span>
+      {isRetiredVertexModelError(message) ? (
+        <><br /><span>{t(canManageProcessing
+          ? "In Settings under STT Settings, select Gemini 3.8 Flash and save."
+          : "Ask a company administrator to select Gemini 3.8 Flash under STT Settings.")}</span></>
+      ) : null}
+    </>
+  );
 
   const datasetAccess = useDatasetStudioAccess(settings, isAuthorized, handleUnauthorizedSession);
   datasetWorkspaceRef.current = datasetAccess.workspace;
@@ -4498,7 +4509,7 @@ function App() {
               </div>
             </dl>
             {submissionProgress.error ? (
-              <p className="analysis-progress-error">{submissionProgress.error}</p>
+              <p className="analysis-progress-error">{renderTranscriptionError(submissionProgress.error)}</p>
             ) : null}
             {submissionProgress.stage === "completed" || submissionProgress.stage === "failed" ? (
               <button
@@ -5558,7 +5569,7 @@ function App() {
                     </DetailAccordion>
                   </div>
 
-                  {detail.error ? <p className="error-text">Processing error: {detail.error}</p> : null}
+                  {detail.error ? <p className="error-text">{t("Processing error:")} {renderTranscriptionError(detail.error)}</p> : null}
                 </>
               ) : (
                 <div className="empty-state">
@@ -5817,7 +5828,7 @@ function App() {
               ) : null}
 
               {uploadErrorMessage ? (
-                <p className="upload-error full-width">{uploadErrorMessage}</p>
+                <p className="upload-error full-width">{renderTranscriptionError(uploadErrorMessage)}</p>
               ) : null}
 
               <div className="modal-actions full-width">
@@ -5879,7 +5890,7 @@ function App() {
                 {recordedAudioUrl ? (
                   <audio controls src={recordedAudioUrl} className="audio-player" />
                 ) : null}
-                {recordingErrorMessage ? <p className="upload-error">{recordingErrorMessage}</p> : null}
+                {recordingErrorMessage ? <p className="upload-error">{renderTranscriptionError(recordingErrorMessage)}</p> : null}
                 <div className="recording-preview-actions">
                   <button type="button" className="secondary-button" onClick={closeRecordingModal}>
                     Cancel

@@ -113,3 +113,43 @@ it("updates the uploaded audio in place while keeping the user's selected call a
   expect(currentRows[2]).toBe(existingRow);
   expect(screen.getByText("My previous conversation.")).toBe(openTranscript);
 });
+
+const vertexError = "Publisher Model google/gemini-2.5-pro was not found in this Vertex AI region.";
+
+it.each([
+  { status: 200, payload: { conversationId: "failed-call", status: "Failed", error: "Transcription failed.", errorDetail: vertexError } },
+  { status: 404, payload: { message: "Transcription failed.", detail: vertexError } },
+])("shows the detailed Vertex model failure returned with HTTP $status", async ({ status, payload }) => {
+  renderFailedCall(status, payload);
+
+  fireEvent.click(await screen.findByText("Failed recording"));
+
+  expect(await screen.findByText(vertexError)).toBeTruthy();
+  expect(screen.getByText("In Settings under STT Settings, select Gemini 3.8 Flash and save.")).toBeTruthy();
+});
+
+it("keeps a generic call 404 in the existing error flow", async () => {
+  renderFailedCall(404, { detail: "This call could not be found." });
+
+  fireEvent.click(await screen.findByText("Failed recording"));
+
+  expect(await screen.findByText("Call not available")).toBeTruthy();
+  expect(screen.queryByText(/select Gemini 3\.8 Flash/)).toBeNull();
+});
+
+function renderFailedCall(status: number, payload: unknown) {
+  localStorage.setItem("ca-analytics-settings", JSON.stringify({
+    baseUrl: "https://api.example.test", companyId: "42", apiToken: "", accessToken: "jwt-token",
+    userRole: "Admin", userId: "17", preferredLocale: "en",
+  }));
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    const { pathname } = new URL(String(input));
+    if (pathname === "/api/auth/me") return json({ companyId: 42, userId: 17, userRole: "Admin", preferredLocale: "en" });
+    if (pathname.endsWith("/calls")) return json({ items: [
+      { conversationId: "failed-call", conversationName: "Failed recording", status: "Failed", source: "audio" },
+    ] });
+    if (pathname.endsWith("/calls/failed-call")) return json(payload, status);
+    return json({});
+  }));
+  render(<I18nProvider><App /></I18nProvider>);
+}

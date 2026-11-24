@@ -14,7 +14,8 @@ import { DatasetCreateSession } from "./DatasetCreateSession";
 import { DatasetClipEditor } from "./DatasetClipEditor";
 import { DatasetSourceCompany } from "./DatasetSourceCompany";
 import { DatasetRetrySettings } from "./DatasetRetrySettings";
-import { getIntlLocale } from "./i18n";
+import { getIntlLocale, useI18n } from "./i18n";
+import { vertexModelLabel } from "./sttProvider";
 
 type Props = { settings: AppSettings; onUnauthorized: () => void; onForbidden?: () => void; workspace?: DatasetWorkspace };
 const filters: { value: AnnotationFilter; label: string }[] = [
@@ -22,6 +23,12 @@ const filters: { value: AnnotationFilter; label: string }[] = [
   { value: "rejected", label: "Rejected" }, { value: "all", label: "All clips" },
 ];
 const pageIsVisible = () => document.visibilityState !== "hidden";
+
+function SessionModel({ session }: { session: Pick<AnnotationSessionSummary, "provider" | "model"> }) {
+  const { t } = useI18n();
+  const label = session.provider === "vertex" ? vertexModelLabel(session.model) : null;
+  return <span data-i18n-skip>{label ? t(label) : session.model || "Provider default"}</span>;
+}
 
 function SessionAudioDurations({ session }: { session: Pick<AnnotationSessionSummary, "totalDurationSeconds" | "verifiedDurationSeconds"> }) {
   return <>
@@ -235,7 +242,7 @@ export function DatasetStudioPage({ settings, onUnauthorized, onForbidden, works
     setRefresh((value) => value + 1);
   };
 
-  const retry = async (input: AnnotationTranscriptionSettings) => {
+  const retry = async (input?: AnnotationTranscriptionSettings) => {
     if (retrying || workspace.revoked) return;
     setRetrying(true);
     setActionError("");
@@ -296,7 +303,7 @@ export function DatasetStudioPage({ settings, onUnauthorized, onForbidden, works
             const dirtyCount = [...workspace.drafts.values()].filter((draft) => draft.sessionId === item.id).length;
             const completed = item.recordings > 0 && item.readyRecordings === item.recordings && item.clips > 0 && item.verified + item.rejected === item.clips;
             return <article key={item.id} className="dataset-card">
-              <div className="dataset-heading-row"><div><h2 data-i18n-skip>{item.name}</h2><p className="dataset-muted">{item.provider.toUpperCase()} · <span data-i18n-skip>{item.model || "Provider default"}</span> · {item.language.toUpperCase()} · {new Date(item.createdAt).toLocaleDateString(getIntlLocale())}</p></div><span className={`dataset-status dataset-status-${completed ? "verified" : "pending"}`}>{completed ? "Review complete" : item.failedRecordings ? "Needs attention" : item.readyRecordings < item.recordings ? "Transcribing" : "Needs review"}</span></div>
+              <div className="dataset-heading-row"><div><h2 data-i18n-skip>{item.name}</h2><p className="dataset-muted">{item.provider.toUpperCase()} · <SessionModel session={item} /> · {item.language.toUpperCase()} · {new Date(item.createdAt).toLocaleDateString(getIntlLocale())}</p></div><span className={`dataset-status dataset-status-${completed ? "verified" : "pending"}`}>{completed ? "Review complete" : item.failedRecordings ? "Needs attention" : item.readyRecordings < item.recordings ? "Transcribing" : "Needs review"}</span></div>
               <div className="dataset-stats"><span><strong>{item.recordings}</strong> recordings</span><span><strong>{item.clips}</strong> clips</span><span><strong>{item.verified}</strong> verified</span><span><strong>{item.rejected}</strong> rejected</span><SessionAudioDurations session={item} /></div>
               <label className="dataset-progress-label">{item.readyRecordings} / {item.recordings} recordings ready<progress value={item.readyRecordings} max={Math.max(1, item.recordings)} /></label>
               <div className="dataset-heading-row"><p className="dataset-muted">{item.failedRecordings ? `${item.failedRecordings} recording(s) failed. ` : ""}{dirtyCount ? `${dirtyCount} unsaved draft(s).` : ""}</p><button type="button" className="secondary-button" onClick={() => openSession(item.id)}>Open session</button></div>
@@ -305,14 +312,14 @@ export function DatasetStudioPage({ settings, onUnauthorized, onForbidden, works
         </div>}
       </> : !session ? (loading && <div className="empty-state" role="status">Loading session and review queue…</div>) : <>
         <section className="dataset-card" aria-label="Session progress">
-          <div className="dataset-heading-row"><div><h2 data-i18n-skip>{session.name}</h2><p className="dataset-muted">{session.provider.toUpperCase()} · <span data-i18n-skip>{session.model || "Provider default"}</span> · {session.language.toUpperCase()} · Target {session.minClipSeconds}–{session.maxClipSeconds}s</p></div>
+          <div className="dataset-heading-row"><div><h2 data-i18n-skip>{session.name}</h2><p className="dataset-muted">{session.provider.toUpperCase()} · <SessionModel session={session} /> · {session.language.toUpperCase()} · Target {session.minClipSeconds}–{session.maxClipSeconds}s</p></div>
             <button type="button" disabled={Boolean(exportBlocker) || exporting || loading || retrying || editorBusy} aria-describedby="dataset-export-help" onClick={() => void download()}>{exporting ? "Preparing ZIP…" : "Export dataset ZIP"}</button></div>
           <p id="dataset-export-help" className="dataset-muted">{exportBlocker || "Ready to export verified WAV/TXT pairs, manifest.jsonl, and README.txt. Rejected clips are excluded."}</p>
           <div className="dataset-stats"><span><strong>{counts!.ready} / {session.recordings.length}</strong> recordings ready</span><span><strong>{counts!.clips}</strong> clips</span><span><strong>{counts!.verified}</strong> verified</span><span><strong>{counts!.rejected}</strong> rejected</span><span><strong>{Math.max(0, counts!.clips - counts!.verified - counts!.rejected)}</strong> need review</span><SessionAudioDurations session={session} /></div>
           <progress aria-label="Transcription progress" value={counts!.ready} max={Math.max(1, session.recordings.length)} />
           {counts!.active > 0 && <p role="status" className="dataset-muted">Transcribing {counts!.active} recording(s). Progress refreshes every five seconds while this page is visible. Ready clips can already be reviewed.</p>}
           {counts!.failed > 0 && <DatasetRetrySettings key={session.id} settings={settings} signal={workspace.controller.signal}
-            initialProvider={session.provider} failed={counts!.failed} retrying={retrying} onRetry={retry}
+            initialProvider={session.provider} savedModel={session.model} failed={counts!.failed} retrying={retrying} onRetry={retry}
             onUnauthorized={onUnauthorized} onForbidden={denyAccess} />}
           <details className="dataset-recordings" open={counts!.failed > 0}><summary>Recordings and transcription status ({session.recordings.length})</summary><ul>{session.recordings.map((recording) => <li key={recording.id}><strong data-i18n-skip>{recording.name}</strong> <span className={`dataset-status dataset-status-${recording.status}`}>{recording.status}</span><DatasetSourceCompany companyId={recording.companyId} companyName={recording.companyName} /><small>{recording.clips} clips · {recording.verified} verified · {recording.rejected} rejected</small>{recording.error && <p className="dataset-error">{recording.error}</p>}</li>)}</ul></details>
         </section>

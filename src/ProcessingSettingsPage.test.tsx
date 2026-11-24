@@ -57,6 +57,7 @@ const sttSettings = {
   saving: false,
   errorMessage: "",
   successMessage: "",
+  modelChanged: false,
   save: vi.fn(),
 };
 

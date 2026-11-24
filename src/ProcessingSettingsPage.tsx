@@ -497,6 +497,7 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
           locked={Boolean(saveState?.pending)}
           errorMessage={sttSettings.errorMessage}
           successMessage={sttSettings.successMessage}
+          modelChanged={sttSettings.modelChanged}
           onSave={saveSttSettings}
           renderEndpoint={(provider) => renderStage(sttStage,
             provider === "vertex" || sttSettings.value?.provider === "vertex" ? "vertex" : undefined)}

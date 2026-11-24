@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchCompanySttSettings, saveCompanySttSettings } from "./api";
 import type { RequestError } from "./api";
+import { normalizeVertexModelId } from "./sttProvider";
 import type { AppSettings, CompanySttSettings, CompanySttSettingsUpdate } from "./types";
 
 type SettingsState = {
@@ -10,6 +11,7 @@ type SettingsState = {
   forbidden: boolean;
   errorMessage: string;
   successMessage: string;
+  modelChanged: boolean;
 };
 
 const emptyState: SettingsState = {
@@ -19,6 +21,7 @@ const emptyState: SettingsState = {
   forbidden: false,
   errorMessage: "",
   successMessage: "",
+  modelChanged: false,
 };
 
 export function useCompanySttSettings(
@@ -103,7 +106,11 @@ export function useCompanySttSettings(
     try {
       const value = await saveCompanySttSettings(scope, update);
       if (isCurrent()) {
-        setState({ ...emptyState, scope, value, successMessage: "STT settings saved successfully." });
+        const previous = state.value;
+        const modelChanged = value.provider !== previous.provider || (value.provider === "vertex"
+          ? normalizeVertexModelId(value.model) !== normalizeVertexModelId(previous.model)
+          : value.model !== previous.model);
+        setState({ ...emptyState, scope, value, modelChanged, successMessage: "STT settings saved successfully." });
       }
     } catch (error) {
       if (isCurrent()) {

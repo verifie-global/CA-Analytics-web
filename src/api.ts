@@ -70,7 +70,7 @@ import {
   DEFAULT_QA_SCORE_MAXIMUM,
   DEFAULT_QA_SCORING_MODE,
 } from "./qaDisplay";
-import { isSttProvider, isVertexCompatibilityModel } from "./sttProvider";
+import { isRetiredVertexModelError, isSttProvider, normalizeVertexModelId } from "./sttProvider";
 import type {
   AnnotationClip, AnnotationFilter, AnnotationPage, AnnotationSaveResult,
   AnnotationSession, AnnotationSessionSummary, AnnotationSource,
@@ -184,6 +184,14 @@ const createRequestError = (
   return error;
 };
 
+const readErrorDetail = (record: Record<string, unknown>) =>
+  readString(record, "errorDetail", "errorDetails", "error_detail", "error_details") ??
+  readString(asRecord(record.error), "detail", "message") ??
+  readString(record, "errorMessage", "error_message");
+
+const readCallError = (record: Record<string, unknown>, failed = readString(record, "status")?.trim().toLowerCase() === "failed") =>
+  readErrorDetail(record) ?? (failed ? readString(record, "detail") : undefined) ?? readString(record, "error");
+
 const parseRequestErrorMessage = (text: string, fallback: string) => {
   const trimmed = text.trim();
   if (!trimmed) {
@@ -192,6 +200,7 @@ const parseRequestErrorMessage = (text: string, fallback: string) => {
 
   try {
     const body = JSON.parse(trimmed) as unknown;
+    if (typeof body === "string") return body.trim() || fallback;
     const record = asRecord(body);
     const validationMessages = Object.values(parseRequestFieldErrors(trimmed));
 
@@ -200,7 +209,7 @@ const parseRequestErrorMessage = (text: string, fallback: string) => {
     }
 
     return (
-      readString(record, "message", "detail", "error", "title") ??
+      readString(record, "detail") ?? readErrorDetail(record) ?? readString(record, "message", "error", "title") ??
       fallback
     );
   } catch {
@@ -263,8 +272,9 @@ export async function fetchAnnotationOptions(settings: AppSettings, signal?: Abo
     if (!isSttProvider(provider)) continue;
     const models = [...new Set(asArray(entry.models).filter((model): model is string => typeof model === "string" && Boolean(model.trim())))];
     let defaultModel = readString(entry, "defaultModel") ?? null;
-    if (provider === "vertex" && isVertexCompatibilityModel(defaultModel) && !models.includes(defaultModel)) {
-      defaultModel = models.find(isVertexCompatibilityModel) ?? defaultModel;
+    if (provider === "vertex" && defaultModel && !models.includes(defaultModel)) {
+      const defaultId = normalizeVertexModelId(defaultModel);
+      defaultModel = models.find((model) => normalizeVertexModelId(model) === defaultId) ?? defaultModel;
     }
     if ((provider !== "custom" && !models.length) || (models.length && defaultModel && !models.includes(defaultModel))) {
       throw new Error("The transcription options are incomplete. Reload the provider options and try again.");
@@ -299,9 +309,9 @@ export const createAnnotationSession = (settings: AppSettings, input: CreateAnno
 export const fetchAnnotationSession = (settings: AppSettings, sessionId: string, signal?: AbortSignal) =>
   request<AnnotationSession>(settings, annotationPath(sessionId), { signal });
 
-export const retryAnnotationRecordings = (settings: AppSettings, sessionId: string, input: AnnotationTranscriptionSettings, signal?: AbortSignal) =>
+export const retryAnnotationRecordings = (settings: AppSettings, sessionId: string, input?: AnnotationTranscriptionSettings, signal?: AbortSignal) =>
   request<{ retried: number }>(settings, `${annotationPath(sessionId)}/retry`, {
-    method: "POST", headers: jsonHeaders(), body: JSON.stringify(input), signal,
+    method: "POST", ...(input ? { headers: jsonHeaders(), body: JSON.stringify(input) } : {}), signal,
   });
 
 export const fetchAnnotationClips = (settings: AppSettings, sessionId: string, status: AnnotationFilter, page: number, signal?: AbortSignal) =>
@@ -1005,6 +1015,7 @@ const normalizeCallSummary = (item: unknown): CallSummary => {
     readBoolean(record, "qaIsApplicable") ??
     readBoolean(qa, "isApplicable") ??
     (qaStatus?.toLowerCase() === "not_applicable" ? false : null);
+  const error = readCallError(record);
 
   return {
     conversationId: readString(record, "conversationId", "id") ?? "unknown",
@@ -1059,8 +1070,8 @@ const normalizeCallSummary = (item: unknown): CallSummary => {
     language: readString(record, "language"),
     createdUtc: readString(record, "createdUtc", "createdAtUtc", "createdAt"),
     completedUtc: readString(record, "completedUtc", "completedAtUtc", "completedAt"),
-    hasError: readBoolean(record, "hasError") ?? Boolean(readString(record, "error")),
-    error: readString(record, "error"),
+    hasError: readBoolean(record, "hasError") ?? Boolean(error),
+    error,
     raw: item,
   };
 };
@@ -1124,7 +1135,7 @@ const normalizeCallDetail = (item: unknown): CallDetail => {
     language: readString(record, "language"),
     createdUtc: readString(record, "createdUtc", "createdAtUtc", "createdAt"),
     completedUtc: readString(record, "completedUtc", "completedAtUtc", "completedAt"),
-    error: readString(record, "error"),
+    error: readCallError(record),
     qa,
     segments,
     entities,
@@ -1801,7 +1812,12 @@ export async function fetchCallDetail(settings: AppSettings, conversationId: str
   const detailRequest = request<unknown>(
     settings,
     `/api/companies/${settings.companyId}/calls/${encodeURIComponent(conversationId)}`,
-  );
+  ).catch((error: RequestError) => {
+    if ((error.status === 404 || (error.status ?? 0) >= 500) && isRetiredVertexModelError(error.message)) {
+      return { conversationId, status: "Failed", error: error.message };
+    }
+    throw error;
+  });
   const demoSessionRequest = conversationId.startsWith("demo-")
     ? request<unknown>(
         settings,
@@ -2424,6 +2440,10 @@ export async function uploadCall(
     const record = asOptionalRecord(body.call) ?? asOptionalRecord(body.data) ?? body;
     const responseMetadata =
       asOptionalRecord(record.metadata) ?? asOptionalRecord(record.callMetadata) ?? {};
+    const status = readString(record, "status") ?? fallback.status;
+    const error = status?.trim().toLowerCase() === "failed"
+      ? readCallError(record, true) ?? readCallError(body, true)
+      : undefined;
     return {
       conversationId:
         readString(record, "conversationId", "id") ?? payload.conversationId,
@@ -2434,7 +2454,8 @@ export async function uploadCall(
       conversationName: readString(record, "conversationName"),
       originalAudioFileName:
         readString(record, "originalAudioFileName") ?? payload.file?.name,
-      status: readString(record, "status") ?? fallback.status,
+      status,
+      ...(error ? { error } : {}),
       source: readString(record, "source") ?? fallback.source,
       language:
         readString(record, "language", "detectedLanguage", "selectedLanguage") ??

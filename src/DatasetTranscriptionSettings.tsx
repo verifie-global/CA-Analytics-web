@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchAnnotationOptions, type RequestError } from "./api";
 import { useI18n } from "./i18n";
-import { datasetSttProviderLabels, isVertexCompatibilityModel } from "./sttProvider";
+import { datasetSttProviderLabels, vertexModelLabel } from "./sttProvider";
 import type { AppSettings, SttProvider } from "./types";
 import type { AnnotationOptions, AnnotationTranscriptionSettings } from "./datasetStudioTypes";
 
@@ -81,9 +81,8 @@ export function DatasetTranscriptionSettings({ settings, signal: accessSignal, i
         <select disabled={blocked} value={choice.model ?? ""} onChange={(event) => update({ ...choice, model: event.target.value || null })}>
           {!selected && <option value="">{loading ? "Loading models…" : "Model options unavailable"}</option>}
           {selected?.models.map((model) => {
-            const label = selected.provider === "vertex" && isVertexCompatibilityModel(model)
-              ? t("{{model}} (retired compatibility model)", { model })
-              : model;
+            const vertexLabel = selected.provider === "vertex" ? vertexModelLabel(model) : null;
+            const label = vertexLabel ? t(vertexLabel) : model;
             return <option data-i18n-skip key={model} value={model}>
               {model === selected.defaultModel ? t("{{model}} (default)", { model: label }) : label}
             </option>;

@@ -1,6 +1,8 @@
 import { FormEvent, useState, type ReactNode } from "react";
 import { useI18n, type TranslationKey } from "./i18n";
-import { sttProviderLabels, vertexCompatibilityModel, vertexDefaultModel } from "./sttProvider";
+import {
+  isRetiredVertexModel, normalizeVertexModelId, sttProviderLabels, vertexFlashModel, vertexModelLabel, vertexRetiredModel,
+} from "./sttProvider";
 import type { CompanySttSettings, CompanySttSettingsUpdate, SttProvider } from "./types";
 
 type SttSettingsPageProps = {
@@ -12,6 +14,7 @@ type SttSettingsPageProps = {
   locked?: boolean;
   errorMessage: string;
   successMessage: string;
+  modelChanged?: boolean;
   onSave: (update: CompanySttSettingsUpdate) => Promise<void>;
   renderEndpoint?: (selectedProvider: SttProvider | null) => ReactNode;
 };
@@ -33,7 +36,7 @@ const modelOptions = {
     "gpt-4o-transcribe-diarize",
     "whisper-1",
   ],
-  vertex: [vertexCompatibilityModel],
+  vertex: [vertexFlashModel, vertexRetiredModel],
 };
 
 const createDraft = (value: CompanySttSettings | null): CompanySttSettingsUpdate => ({
@@ -52,6 +55,7 @@ export function SttSettingsPage({
   locked = false,
   errorMessage,
   successMessage,
+  modelChanged,
   onSave,
   renderEndpoint,
 }: SttSettingsPageProps) {
@@ -68,8 +72,11 @@ export function SttSettingsPage({
     .some((key) => draft[key] !== persisted[key]);
   const { provider, model, defaultLanguage, enableAudioEnhancement } = draft;
   const providerModels = provider === "custom" ? [] : modelOptions[provider];
-  const choices = provider === "vertex" && model === vertexDefaultModel ? [model] : providerModels;
-  const hasUnlistedModel = Boolean(model && !choices.includes(model));
+  const vertexModelId = provider === "vertex" ? normalizeVertexModelId(model) : null;
+  const selectedModel = provider === "vertex"
+    ? providerModels.find((choice) => normalizeVertexModelId(choice) === vertexModelId) ?? model
+    : model;
+  const showRetiredModelGuidance = provider === "vertex" && isRetiredVertexModel(model);
   const hasUnlistedLanguage = !languageOptions.some((option) => option.value === defaultLanguage);
   const invalidModel = provider === "custom" && model !== null &&
     !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/.test(model);
@@ -94,7 +101,11 @@ export function SttSettingsPage({
     if (disabled || !isDirty || invalidModel || !defaultLanguage.trim()) return;
 
     try {
-      await onSave({ ...draft, defaultLanguage: defaultLanguage.trim() });
+      await onSave({
+        ...draft,
+        model: provider === "vertex" && selectedModel === vertexFlashModel ? vertexFlashModel : model,
+        defaultLanguage: defaultLanguage.trim(),
+      });
       // The returned API value, supplied by the parent, resets the draft.
     } catch {
       // Keep unsaved values; the parent exposes the API error in the form state.
@@ -153,25 +164,28 @@ export function SttSettingsPage({
             ) : (
               <select
                 id="stt-model"
-                value={model ?? ""}
+                value={selectedModel ?? ""}
                 disabled={disabled}
+                aria-describedby={showRetiredModelGuidance ? "stt-retired-model-help" : undefined}
                 onChange={(event) => update({ model: event.target.value || null })}
               >
                 <option value="">{t("Use provider default")}</option>
-                {hasUnlistedModel ? (
-                  <option value={model!}>{t("{{model}} (current)", { model: model! })}</option>
+                {selectedModel && !providerModels.includes(selectedModel) ? (
+                  <option value={selectedModel}>{t("{{model}} (current)", { model: selectedModel })}</option>
                 ) : null}
-                {choices.map((choice) => {
-                  if (provider === "vertex") {
-                    return <option key={choice} value={choice}>{t("{{model}} (retired compatibility model)", { model: choice })}</option>;
-                  }
-                  const label = provider === "openai"
-                    ? t(choice === "gpt-transcribe" ? "{{model}} (recommended)" : "{{model}} (legacy)", { model: choice })
-                    : choice;
+                {providerModels.map((choice) => {
+                  const vertexLabel = provider === "vertex" ? vertexModelLabel(choice) : null;
+                  const label = vertexLabel ? t(vertexLabel) : provider === "openai"
+                    ? t(choice === "gpt-transcribe" ? "{{model}} (recommended)" : "{{model}} (legacy)", { model: choice }) : choice;
                   return <option key={choice} value={choice}>{label}</option>;
                 })}
               </select>
             )}
+            {showRetiredModelGuidance ? (
+              <small id="stt-retired-model-help">
+                {t("Google retired this model on Vertex AI. Select Gemini 3.8 Flash for new transcriptions.")}
+              </small>
+            ) : null}
             {provider === "custom" ? (
               <small id="stt-model-help">
                 {t("Optional. Leave blank to use the provider default. Up to 64 letters, digits, ., _, /, or -; start with a letter or digit.")}
@@ -233,7 +247,10 @@ export function SttSettingsPage({
             <div className="form-message error-message" role="alert">{t(errorMessage as TranslationKey)}</div>
           ) : null}
           {successMessage && !isDirty ? (
-            <div className="form-message success-message" role="status">{t(successMessage as TranslationKey)}</div>
+            <div className="form-message success-message" role="status">
+              <span>{t(successMessage as TranslationKey)}</span>
+              {modelChanged ? <><br /><span>{t("Previously uploaded recordings keep their original model. Upload them again to use the new model.")}</span></> : null}
+            </div>
           ) : null}
 
           <div className="processing-stage-actions">

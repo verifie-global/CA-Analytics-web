@@ -19,7 +19,7 @@ const makeClip = (index: number, status: AnnotationClip["status"] = "pending"): 
 });
 const recording: AnnotationRecording = { id: "recording-1", conversationId: 1, name: "Support call", companyId: 42, companyName: "Customer company", status: "ready", error: null, durationSeconds: 1000, originalTranscript: "Original", clips: 2, verified: 0, rejected: 0 };
 
-function mockApi(options: { clips?: AnnotationClip[]; recordings?: AnnotationRecording[]; sourceCount?: number; sessionStatus?: number } = {}) {
+function mockApi(options: { clips?: AnnotationClip[]; recordings?: AnnotationRecording[]; sourceCount?: number; sessionStatus?: number; transcription?: Pick<AnnotationSession, "provider" | "model"> } = {}) {
   let clips = options.clips ?? [makeClip(1), makeClip(2)];
   let recordings = options.recordings ?? [{ ...recording }];
   let conflict = false;
@@ -32,6 +32,7 @@ function mockApi(options: { clips?: AnnotationClip[]; recordings?: AnnotationRec
   const detail = (): AnnotationSession => ({
     id: "session-1", name: "Armenian support calls", provider: "gcp", model: "chirp_3", language: "hy", createdAt: "2026-10-26T10:00:00Z", minClipSeconds: 10, maxClipSeconds: 15,
     ...durationTotals,
+    ...options.transcription,
     recordings: recordings.map((item) => ({ ...item, clips: clips.filter((clip) => clip.recordingId === item.id).length,
       verified: clips.filter((clip) => clip.recordingId === item.id && clip.status === "verified").length,
       rejected: clips.filter((clip) => clip.recordingId === item.id && clip.status === "rejected").length })),
@@ -169,17 +170,18 @@ describe("Dataset Studio session creation", () => {
     expect(JSON.parse(String(api.requests.find(({ init }) => init?.method === "POST")!.init?.body))).toMatchObject({ provider: "openai", model, conversationIds: [1] });
   });
 
-  it("creates a Vertex annotation session using the advertised model spelling", async () => {
+  it("creates a Vertex annotation session with Gemini 3.8 Flash using the advertised model spelling", async () => {
     const api = mockApi();
     api.setOptions({ providers: [
       ...annotationOptionsFixture.providers,
-      { provider: "vertex", models: ["google/gemini-2.5-pro"], defaultModel: "gemini-2.5-pro" },
+      { provider: "vertex", models: ["google/gemini-2.5-pro", "google/gemini-3.8-flash"], defaultModel: "gemini-2.5-pro" },
     ] });
     const user = userEvent.setup();
     render(<DatasetStudioPage settings={settings} onUnauthorized={vi.fn()} />);
     await user.click(await screen.findByRole("button", { name: "Create session" }));
     await user.selectOptions(screen.getByLabelText("STT provider"), "Google Cloud Gemini (Vertex AI)");
-    expect(screen.getByRole("option", { name: /google\/gemini-2\.5-pro \(retired compatibility model\)/, selected: true })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /Gemini 2\.5 Pro \(Retired\)/, selected: true })).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText("Model"), "Gemini 3.8 Flash (Recommended)");
     expect(screen.getByText(/Selected recordings will be sent to the chosen Google Cloud Gemini \(Vertex AI\)/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Session name"), { target: { value: "Vertex training" } });
     await user.click(await screen.findByRole("checkbox", { name: "Recording 1" }));
@@ -187,7 +189,7 @@ describe("Dataset Studio session creation", () => {
     await waitFor(() => expect(api.requests.some(({ init }) => init?.method === "POST")).toBe(true));
     const request = api.requests.find(({ init }) => init?.method === "POST")!;
     expect(request.url.pathname).toBe("/api/companies/1/annotation-sessions");
-    expect(JSON.parse(String(request.init?.body))).toMatchObject({ provider: "vertex", model: "google/gemini-2.5-pro", conversationIds: [1] });
+    expect(JSON.parse(String(request.init?.body))).toMatchObject({ provider: "vertex", model: "google/gemini-3.8-flash", conversationIds: [1] });
   });
 
   it("takes new defaults and model choices from the backend without resetting recording selections after an options failure", async () => {
@@ -651,15 +653,24 @@ describe("Dataset Studio progress, errors, and export", () => {
   });
 
   it("shows per-recording errors and retries failed recordings only", async () => {
-    const api = mockApi({ recordings: [{ ...recording, status: "failed", error: "STT quota exceeded" }] });
+    const api = mockApi({
+      recordings: [{ ...recording, status: "failed", error: "Publisher Model google/gemini-2.5-pro was not found." }],
+      transcription: { provider: "vertex", model: "gemini-2.5-pro" },
+    });
+    api.setOptions({ providers: [{ provider: "vertex", models: ["gemini-3.8-flash"], defaultModel: "google/gemini-3.8-flash" }] });
     const user = userEvent.setup();
     renderSession();
-    await screen.findByText("STT quota exceeded");
+    await screen.findByText("Publisher Model google/gemini-2.5-pro was not found.");
+    expect(screen.getByText(/A plain retry uses the session’s saved model/)).toBeTruthy();
+    expect(screen.getByText(/Create a new session with Gemini 3\.8 Flash/)).toBeTruthy();
+    await screen.findByRole("option", { name: /Gemini 3\.8 Flash \(Recommended\)/, selected: true });
     expect((screen.getByRole("button", { name: "Export dataset ZIP" }) as HTMLButtonElement).disabled).toBe(true);
     await user.click(screen.getByRole("button", { name: "Retry failed recordings" }));
     await screen.findByText(/1 failed recording queued/);
     await screen.findByText(/Transcribing 1 recording/);
-    expect(api.requests.filter(({ url }) => url.pathname.endsWith("/retry"))).toHaveLength(1);
+    const retries = api.requests.filter(({ url }) => url.pathname.endsWith("/retry"));
+    expect(retries).toHaveLength(1);
+    expect(retries[0].init?.body).toBeUndefined();
   });
 
   it("uses API defaults for retry settings and retries with the selected OpenAI model", async () => {
@@ -673,14 +684,14 @@ describe("Dataset Studio progress, errors, and export", () => {
     expect((screen.getByLabelText("Retry model") as HTMLSelectElement).value).toBe("gpt-transcribe");
     expect(Array.from((screen.getByLabelText("Retry model") as HTMLSelectElement).options).map(({ value }) => value)).toEqual(annotationOptionsFixture.providers[1].models);
     await user.selectOptions(screen.getByLabelText("Retry model"), "gpt-4o-transcribe-diarize");
-    await user.click(screen.getByRole("button", { name: "Retry failed recordings" }));
+    await user.click(screen.getByRole("button", { name: "Retry with selected model" }));
     await screen.findByText(/1 failed recording queued/);
     const request = api.requests.find(({ url }) => url.pathname.endsWith("/retry"))!;
     expect(JSON.parse(String(request.init?.body))).toEqual({ provider: "openai", model: "gpt-4o-transcribe-diarize" });
     expect(api.detail().recordings.map(({ status }) => status)).toEqual(["ready", "pending"]);
   });
 
-  it("disables retries while options are unavailable and retains clip edits through recovery", async () => {
+  it("disables custom retries while options are unavailable and retains clip edits through recovery", async () => {
     const api = mockApi({ recordings: [{ ...recording, status: "failed", error: "STT quota exceeded" }] });
     api.setOptionsStatus(500);
     const user = userEvent.setup();
@@ -688,7 +699,7 @@ describe("Dataset Studio progress, errors, and export", () => {
     await waitForEditor();
     await screen.findByText("Provider options unavailable.");
     fireEvent.change(screen.getByLabelText("Corrected transcript"), { target: { value: "Keep these corrections" } });
-    const retry = screen.getByRole("button", { name: "Retry failed recordings" }) as HTMLButtonElement;
+    const retry = screen.getByRole("button", { name: "Retry with selected model" }) as HTMLButtonElement;
     expect(retry.disabled).toBe(true);
     await user.click(retry);
     expect(api.requests.some(({ url }) => url.pathname.endsWith("/retry"))).toBe(false);

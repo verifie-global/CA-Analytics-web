@@ -572,6 +572,7 @@ export type CallUploadResult = {
   conversationName?: string;
   originalAudioFileName?: string;
   status?: string;
+  error?: string;
   source?: string | null;
   language?: string | null;
   agentInfo?: PartyInfo | null;
