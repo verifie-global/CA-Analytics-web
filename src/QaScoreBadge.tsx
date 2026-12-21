@@ -58,7 +58,11 @@ export function QaScoreBadge({
   }
 
   if (score == null) {
-    return <span className="qa-badge qa-badge-muted">Not scored</span>;
+    return (
+      <span className="qa-badge qa-badge-muted">
+        {status?.trim().toLowerCase() === "incomplete" ? t("Incomplete") : t("Not scored")}
+      </span>
+    );
   }
 
   const tone = getQaScoreTone(score, maximumScore);

@@ -26,6 +26,15 @@ export const BUILTIN_LOCALIZATION_OPTIONS: UiLocalizationOptionsResponse = {
 };
 
 const messages = {
+  "Incomplete": { hy: "Թերի", ru: "Оценка неполная" },
+  "A QA score requires at least one applicable question in every section.": {
+    hy: "QA գնահատականը հաշվարկելու համար յուրաքանչյուր բաժնում պետք է լինի առնվազն մեկ կիրառելի հարց։",
+    ru: "Для расчёта итоговой оценки QA в каждом разделе нужен хотя бы один применимый вопрос.",
+  },
+  "Sections with no applicable questions": {
+    hy: "Բաժիններ, որոնցում կիրառելի հարցեր չկան",
+    ru: "Разделы без применимых вопросов",
+  },
   "Unable to confirm the QA result. Refresh the call in a few minutes before trying again.": {
     hy: "Չհաջողվեց ստուգել QA-ի արդյունքը։ Մի քանի րոպեից թարմացրեք զանգի տվյալները, ապա անհրաժեշտության դեպքում կրկին փորձեք։",
     ru: "Не удалось проверить результат оценки QA. Через несколько минут обновите данные звонка и при необходимости повторите попытку.",

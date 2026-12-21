@@ -43,6 +43,7 @@ export const calculateQaScore = (
   sections: QaSectionDefinition[] = [],
 ) => {
   if (mode === "section_weighted_ratio") {
+    const incompleteSections: QaSectionDefinition[] = [];
     const possiblePoints = sections.reduce((sum, section) => sum + section.weight, 0);
     let earnedPoints = 0;
     const sectionIds = new Set(sections.map((section) => section.id.toLowerCase()));
@@ -65,6 +66,7 @@ export const calculateQaScore = (
         earnedPoints += section.weight * earnedWeight / applicableWeight;
       } else {
         isComplete = false;
+        incompleteSections.push(section);
       }
     }
 
@@ -72,6 +74,7 @@ export const calculateQaScore = (
     return {
       earnedPoints,
       possiblePoints,
+      incompleteSections,
       // Keep the original section weights when a section has no applicable answers.
       // The backend leaves such evaluations unscored until every section is complete.
       score: isComplete && possiblePoints > 0

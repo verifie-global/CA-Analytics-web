@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QaEvaluationPanel } from "./QaEvaluationPanel";
 import type { QaQuestionResult } from "./types";
@@ -20,11 +20,11 @@ const result = (
   reason: "",
 });
 
-const renderSectionPanel = () => {
+const renderSectionPanel = (qa = createSectionQaResult()) => {
   const onSaveManualCorrection = vi.fn(async () => undefined);
   const rendered = render(
     <QaEvaluationPanel
-      qa={createSectionQaResult()}
+      qa={qa}
       isCompleted
       isRecalculating={false}
       onRecalculate={vi.fn()}
@@ -40,6 +40,27 @@ const renderSectionPanel = () => {
 };
 
 describe("QaEvaluationPanel section scoring edits", () => {
+  it("names only sections without applicable questions before entering edit mode", () => {
+    const qa = createSectionQaResult();
+    qa.status = "incomplete";
+    qa.score = null;
+    qa.earnedPoints = 29.1666666667;
+    qa.evaluation!.questionResults = qa.evaluation!.questionResults.map((question) =>
+      question.sectionId === "c" || question.sectionId === "d"
+        ? { ...question, score: 0, isApplicable: false, reason: "The condition did not occur." }
+        : question,
+    );
+
+    renderSectionPanel(qa);
+    expect(screen.getByText("Incomplete")).toBeTruthy();
+    expect(screen.getByText("Section c")).toBeTruthy();
+    expect(screen.getByText("Section d")).toBeTruthy();
+    expect(screen.queryByText("Section a")).toBeNull();
+    expect(screen.queryByText("Section b")).toBeNull();
+    expect(screen.queryByText("Not scored")).toBeNull();
+    expect(screen.queryByText("Preview QA score")).toBeNull();
+  });
+
   it("preserves the saved score and N/A answers when entering edit mode", () => {
     const view = renderSectionPanel();
     expect(view.getByText("79.17 / 100")).toBeTruthy();

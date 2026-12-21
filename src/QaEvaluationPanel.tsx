@@ -128,6 +128,10 @@ export function QaEvaluationPanel({
     scoringMode,
   ]);
 
+  const showIncompleteSections = usesSectionScoring && !qaNotApplicable && (isEditing
+    ? preview.score == null
+    : qa?.score == null && qa?.status?.trim().toLowerCase() === "incomplete");
+
   const startEditing = () => {
     if (!canManageQaScore) {
       setSaveError("You are not authorized to edit this QA questionnaire.");
@@ -327,8 +331,20 @@ export function QaEvaluationPanel({
               </article>
             </div>
 
-            {isEditing && usesSectionScoring && preview.score == null ? (
-              <p className="qa-panel-copy">A QA score requires at least one applicable question in every section.</p>
+            {showIncompleteSections ? (
+              <div className="qa-panel-copy">
+                <p>{t("A QA score requires at least one applicable question in every section.")}</p>
+                {preview.incompleteSections?.length ? (
+                  <>
+                    <strong>{t("Sections with no applicable questions")}</strong>
+                    <ul>
+                      {preview.incompleteSections.map(section => (
+                        <li key={section.id}><span data-i18n-skip>{section.title || section.id}</span></li>
+                      ))}
+                    </ul>
+                  </>
+                ) : null}
+              </div>
             ) : null}
 
             {!qaNotApplicable && evaluation?.profileName ? (
