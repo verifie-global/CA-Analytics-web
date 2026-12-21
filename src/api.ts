@@ -71,6 +71,7 @@ import {
   DEFAULT_QA_SCORING_MODE,
 } from "./qaDisplay";
 import { isRetiredVertexModelError, isSttProvider, normalizeVertexModelId } from "./sttProvider";
+import { translate } from "./i18n";
 import type {
   AnnotationClip, AnnotationFilter, AnnotationPage, AnnotationSaveResult,
   AnnotationSession, AnnotationSessionSummary, AnnotationSource,
@@ -1808,10 +1809,11 @@ export async function exportCallsCsv(settings: AppSettings, filters: CallFilters
   };
 }
 
-export async function fetchCallDetail(settings: AppSettings, conversationId: string) {
+export async function fetchCallDetail(settings: AppSettings, conversationId: string, signal?: AbortSignal) {
   const detailRequest = request<unknown>(
     settings,
     `/api/companies/${settings.companyId}/calls/${encodeURIComponent(conversationId)}`,
+    { signal },
   ).catch((error: RequestError) => {
     if ((error.status === 404 || (error.status ?? 0) >= 500) && isRetiredVertexModelError(error.message)) {
       return { conversationId, status: "Failed", error: error.message };
@@ -1822,6 +1824,7 @@ export async function fetchCallDetail(settings: AppSettings, conversationId: str
     ? request<unknown>(
         settings,
         `/api/demo-call/sessions/${encodeURIComponent(conversationId)}`,
+        { signal },
       ).catch((error: RequestError) => {
         if (error.status === 404) {
           return null;
@@ -2175,36 +2178,94 @@ export async function fetchWorkflowDeliveries(settings: AppSettings, destination
   return listFromResponse(response).map(normalizeWorkflowDelivery);
 }
 
-export async function recalculateQaScore(settings: AppSettings, conversationId: string) {
-  const response = await fetch(
-    buildUrl(
-      settings,
-      `/api/companies/${settings.companyId}/calls/${conversationId}/qa-score/recalculate`,
-    ),
-    {
-      method: "POST",
-      headers: authHeaders(settings),
-    },
-  );
+const qaPollDelay = (signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+  const cancel = () => {
+    clearTimeout(timer);
+    reject(signal.reason);
+  };
+  const timer = setTimeout(() => {
+    signal.removeEventListener("abort", cancel);
+    resolve();
+  }, 2_000);
+  signal.addEventListener("abort", cancel, { once: true });
+});
 
-  if (!response.ok) {
-    const text = await response.text();
-    throw createRequestError(
-      text || `QA recalculation failed with status ${response.status}`,
-      response.status,
-    );
+// Only show a short, structured API error. A provider may embed its entire gateway page in detail.
+function qaErrorMessage(body: unknown) {
+  const record = asRecord(body);
+  const message = (readString(record, "detail") ?? readErrorDetail(record) ??
+    readString(record, "message", "error", "title"))?.trim();
+  return message && message.length <= 500 && !/[<>]|&lt;|\\u003c|via_upstream|connection_timed_out/i.test(message)
+    ? message : undefined;
+}
+
+export async function recalculateQaScore(
+  settings: AppSettings,
+  conversationId: string,
+  signal?: AbortSignal,
+  locale: LocaleCode = settings.preferredLocale ?? "en",
+): Promise<QaResult | null> {
+  const path = `/api/companies/${settings.companyId}/calls/${encodeURIComponent(conversationId)}/qa-score/recalculate`;
+  const timeout = AbortSignal.timeout(15 * 60_000);
+  const active = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const unavailable = translate(locale, "Unable to confirm the QA result. Refresh the call in a few minutes before trying again.");
+  let jobId: string | undefined;
+  let retries = 0;
+  try {
+    for (;;) {
+      active.throwIfAborted();
+      if (jobId) await qaPollDelay(active);
+      let response: Response;
+      let text: string;
+      try {
+        // Never replay the POST. A disconnected client cannot tell if the job was accepted.
+        response = await fetch(buildUrl(settings, jobId ? `${path}/${jobId}` : path), {
+          method: jobId ? "GET" : "POST",
+          headers: authHeaders(settings, jobId ? undefined : { Prefer: "respond-async" }),
+          signal: active,
+          cache: "no-store",
+          redirect: "error",
+        });
+        text = (await response.text()).trim();
+      } catch {
+        active.throwIfAborted();
+        if (jobId && retries++ < 2) continue;
+        throw new Error(unavailable);
+      }
+      active.throwIfAborted();
+      const { status } = response;
+      if (status === 204 || (status === 200 && !text)) return null;
+      let body: unknown;
+      try { body = JSON.parse(text); } catch { /* Ignore gateway HTML and malformed responses. */ }
+      const message = qaErrorMessage(body);
+      const invalidResponse = createRequestError(`${unavailable} (HTTP ${status})`, status);
+      if (!response.ok) {
+        if (message) throw createRequestError(`${message} (HTTP ${status})`, status);
+        if (jobId && [502, 503, 504].includes(status) && retries++ < 2) continue;
+        throw invalidResponse;
+      }
+
+      const record = asRecord(body);
+      if (status === 202) {
+        const id = readString(record, "jobId");
+        if (!id || !/^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(id) ||
+            (jobId && id !== jobId)) throw invalidResponse;
+        jobId = id;
+        retries = 0;
+        continue;
+      }
+
+      // Older deployments return a synchronous score, either wrapped in qa or directly.
+      const qa = asRecord(record.qa ?? record);
+      if (!["score", "qaScore", "isApplicable", "evaluation"].some((key) => key in qa)) {
+        throw invalidResponse;
+      }
+      return normalizeRecalculatedQaResult(body);
+    }
+  } catch (error) {
+    if (timeout.aborted) throw new Error(unavailable);
+    throw error;
   }
-
-  if (response.status === 204) {
-    return null;
-  }
-
-  const text = await response.text();
-  if (!text.trim()) {
-    return null;
-  }
-
-  return normalizeRecalculatedQaResult(JSON.parse(text));
 }
 
 export async function updateQaScore(

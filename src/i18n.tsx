@@ -26,6 +26,14 @@ export const BUILTIN_LOCALIZATION_OPTIONS: UiLocalizationOptionsResponse = {
 };
 
 const messages = {
+  "Unable to confirm the QA result. Refresh the call in a few minutes before trying again.": {
+    hy: "Չհաջողվեց ստուգել QA-ի արդյունքը։ Մի քանի րոպեից թարմացրեք զանգի տվյալները, ապա անհրաժեշտության դեպքում կրկին փորձեք։",
+    ru: "Не удалось проверить результат оценки QA. Через несколько минут обновите данные звонка и при необходимости повторите попытку.",
+  },
+  "Recalculating QA. The result will appear here when it is ready.": {
+    hy: "QA գնահատականը վերահաշվարկվում է։ Արդյունքը պատրաստ լինելուն պես կհայտնվի այստեղ։",
+    ru: "Идёт пересчёт оценки QA. Результат появится здесь, когда будет готов.",
+  },
   "Profile setup": { hy: "Պրոֆիլի կարգավորում", ru: "Настройка профиля" },
   "Starting point": { hy: "Սկզբնական տվյալներ", ru: "С чего начать" },
   "Evaluation rules": { hy: "Գնահատման կանոններ", ru: "Правила оценки" },

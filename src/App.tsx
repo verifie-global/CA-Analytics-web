@@ -1908,6 +1908,15 @@ function App() {
   const [qaScoringSettingsSuccess, setQaScoringSettingsSuccess] = useState("");
   const [qaRecalculating, setQaRecalculating] = useState(false);
   const [qaRecalculateError, setQaRecalculateError] = useState("");
+  const qaRecalculationRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    setQaRecalculating(false);
+    setQaRecalculateError("");
+    return () => {
+      qaRecalculationRef.current?.abort();
+      qaRecalculationRef.current = null;
+    };
+  }, [currentRoute, selectedId, detail?.conversationId, isAuthorized, settings.baseUrl, settings.companyId, settings.accessToken]);
   const [textFinalizing, setTextFinalizing] = useState(false);
   const [textFinalizeError, setTextFinalizeError] = useState("");
   const [topbarAskQuestion, setTopbarAskQuestion] = useState("");
@@ -2538,7 +2547,7 @@ function App() {
 
   const refreshCalls = async (
     activeSettings: AppSettings = settings,
-    options?: { silent?: boolean; filtersOverride?: CallFilters },
+    options?: { silent?: boolean; filtersOverride?: CallFilters; signal?: AbortSignal },
   ) => {
     if (!activeSettings.baseUrl || !activeSettings.companyId || !activeSettings.accessToken) {
       setErrorMessage("Authorize with a company ID and API token before loading calls.");
@@ -2553,6 +2562,7 @@ function App() {
     try {
       const activeFilters = options?.filtersOverride ?? filters;
       const result = await fetchCalls(activeSettings, activeFilters);
+      if (options?.signal?.aborted) return;
       const nextCalls = result.items;
       setCalls(nextCalls);
       setCallsTotal(result.total);
@@ -2569,6 +2579,7 @@ function App() {
           return [sentiment, sentimentResult.total] as const;
         }),
       );
+      if (options?.signal?.aborted) return;
       const nextSentimentTotals = { ...emptySentimentTotals };
 
       sentimentTotalEntries.forEach((entry) => {
@@ -2606,6 +2617,7 @@ function App() {
         setDetail(null);
       }
     } catch (error) {
+      if (options?.signal?.aborted) return;
       if (isUnauthorizedError(error)) {
         handleUnauthorizedSession();
         return;
@@ -3007,67 +3019,68 @@ function App() {
   };
 
   const handleRecalculateQa = async () => {
-    if (!detail?.conversationId) {
+    if (!detail?.conversationId || detail.conversationId !== selectedId || qaRecalculationRef.current) {
       return;
     }
     if (!canManageQaScore) {
-      setQaRecalculateError("Administrator access is required to recalculate QA scores.");
+      setQaRecalculateError(t("Administrator access is required to recalculate QA scores."));
       return;
     }
 
+    const controller = new AbortController();
+    qaRecalculationRef.current = controller;
+    const { signal } = controller;
     setQaRecalculating(true);
     setQaRecalculateError("");
 
     try {
-      const recalculatedQa = await recalculateQaScore(settings, detail.conversationId);
-      const refreshedDetail = await fetchCallDetail(settings, detail.conversationId);
-      const nextDetail = refreshedDetail.qa
-        ? refreshedDetail
-        : {
-            ...refreshedDetail,
-            qa: recalculatedQa,
-          };
-      const nextQa = nextDetail.qa;
-
-      setDetail(nextDetail);
-      setTranscriptCache((current) => ({
-        ...current,
-        [detail.conversationId]: nextDetail.transcript?.trim() ?? "",
-      }));
+      const result = await recalculateQaScore(settings, detail.conversationId, signal, locale);
+      if (signal.aborted) return;
+      // Older APIs may return 204. Only then do we need another call-detail request.
+      const nextQa = result ?? (await fetchCallDetail(settings, detail.conversationId, signal)).qa;
+      if (signal.aborted) return;
+      if (!nextQa) {
+        setQaRecalculateError(t("Unable to confirm the QA result. Refresh the call in a few minutes before trying again."));
+        return;
+      }
+      setDetail((current) => current?.conversationId === detail.conversationId ? { ...current, qa: nextQa } : current);
       setCalls((current) =>
         current.map((call) =>
           call.conversationId === detail.conversationId
             ? {
                 ...call,
-                qaScore: nextQa ? nextQa.score ?? null : call.qaScore,
-                qaIsApplicable: nextQa ? nextQa.isApplicable ?? null : call.qaIsApplicable,
-                qaStatus: nextQa ? nextQa.status ?? null : call.qaStatus,
-                qaNotApplicableReason: nextQa
-                  ? nextQa.notApplicableReason ?? null
-                  : call.qaNotApplicableReason,
-                qaEarnedPoints: nextQa ? nextQa.earnedPoints ?? null : call.qaEarnedPoints,
-                qaPossiblePoints: nextQa ? nextQa.possiblePoints ?? null : call.qaPossiblePoints,
+                qaScore: nextQa.score ?? null,
+                qaIsApplicable: nextQa.isApplicable ?? null,
+                qaStatus: nextQa.status ?? null,
+                qaNotApplicableReason: nextQa.notApplicableReason ?? null,
+                qaEarnedPoints: nextQa.earnedPoints ?? null,
+                qaPossiblePoints: nextQa.possiblePoints ?? null,
               }
             : call,
         ),
       );
-      await refreshCalls(settings, { silent: true });
-      if (nextQa?.score != null) {
+      if (nextQa.score != null) {
         setStatusMessage(t("QA score recalculated: {{score}}.", {
           score: formatQaScore(nextQa.score, activeQaScoreMaximum),
         }));
       }
+      await refreshCalls(settings, { silent: true, signal });
     } catch (error) {
+      if (signal.aborted) return;
       if (isUnauthorizedError(error)) {
         handleUnauthorizedSession();
         return;
       }
 
       setQaRecalculateError(
-        error instanceof Error ? error.message : "Unable to recalculate QA score.",
+        error instanceof Error && error.message.length <= 540 && !/[<>]|&lt;/i.test(error.message)
+          ? error.message : t("Unable to recalculate QA score."),
       );
     } finally {
-      setQaRecalculating(false);
+      if (qaRecalculationRef.current === controller) {
+        qaRecalculationRef.current = null;
+        setQaRecalculating(false);
+      }
     }
   };
 

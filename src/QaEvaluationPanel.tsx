@@ -44,7 +44,7 @@ export function QaEvaluationPanel({
   onSaveManualCorrection,
   onApplicabilityChange,
 }: QaEvaluationPanelProps) {
-  const { enumLabel } = useI18n();
+  const { enumLabel, t } = useI18n();
   const evaluation = qa?.evaluation;
   // Corrections use the scoring snapshot saved with this evaluation on the server.
   const scoreMaximum = evaluation ? evaluation.scoreMaximum ?? DEFAULT_QA_SCORE_MAXIMUM : qaScoreMaximum;
@@ -199,6 +199,10 @@ export function QaEvaluationPanel({
     return null;
   }
 
+  const recalculationNotice = isRecalculating ? (
+    <p className="qa-panel-copy" role="status">{t("Recalculating QA. The result will appear here when it is ready.")}</p>
+  ) : recalculateError ? <p className="error-text" role="alert">{recalculateError}</p> : null;
+
   if (!qa) {
     return (
       <section className="qa-panel qa-panel-compact">
@@ -227,14 +231,14 @@ export function QaEvaluationPanel({
             </button>
           </div>
         </div>
-        {!isCollapsed ? (
+        {recalculationNotice}
+        {!isCollapsed && !recalculationNotice ? (
           <p className="qa-panel-copy">
             {isCompleted
               ? "QA is not available for this completed call yet. You can trigger recalculation any time."
               : "QA scoring is not available for this call."}
           </p>
         ) : null}
-        {recalculateError ? <p className="error-text">{recalculateError}</p> : null}
       </section>
     );
   }
@@ -252,7 +256,7 @@ export function QaEvaluationPanel({
             onChange={onApplicabilityChange}
           />
           {canRecalculate ? (
-            <button type="button" className="secondary-button small-button" onClick={onRecalculate} disabled={isRecalculating}>
+            <button type="button" className="secondary-button small-button" onClick={onRecalculate} disabled={isRecalculating || isEditing}>
               {isRecalculating ? "Recalculating..." : "Recalculate QA Score"}
             </button>
           ) : null}
@@ -261,7 +265,7 @@ export function QaEvaluationPanel({
               type="button"
               className="secondary-button small-button"
               onClick={isEditing ? closeEditing : startEditing}
-              disabled={isSaving}
+              disabled={isSaving || isRecalculating}
             >
               {isEditing ? "Close edit mode" : "Edit QA"}
             </button>
@@ -277,6 +281,7 @@ export function QaEvaluationPanel({
         </div>
       </div>
 
+      {recalculationNotice}
       {!isCollapsed ? (
         <>
           <p className="qa-panel-copy">
@@ -454,7 +459,7 @@ export function QaEvaluationPanel({
                         </article>
                       );
                     })
-                  ) : (
+                  ) : recalculationNotice ? null : (
                     <div className="empty-state compact-empty-state">
                       <h3>No QA question results yet</h3>
                       <p>Run QA scoring or wait for the backend to finish evaluating this call.</p>
@@ -483,14 +488,13 @@ export function QaEvaluationPanel({
               </>
             ) : null}
 
-            {!qaNotApplicable && generatedAtLabel ? (
+            {!qaNotApplicable && evaluation?.generatedAtUtc && generatedAtLabel ? (
               <p className="qa-generated-label">Generated {generatedAtLabel}</p>
             ) : null}
           </div>
         </>
       ) : null}
 
-      {recalculateError ? <p className="error-text">{recalculateError}</p> : null}
       {saveError ? <p className="error-text" role="alert">{saveError}</p> : null}
       {saveSuccess ? <p className="qa-success-text" role="status">{saveSuccess}</p> : null}
     </section>
