@@ -111,6 +111,18 @@ describe("QaProfilePage scoring settings", () => {
     for (let i = 0; i < 3; i++) await userEvent.click(screen.getByRole("button", { name: "Next" }));
   }
 
+  it("explains the same repeat-call rules in settings and in the wizard", async () => {
+    mockWizard();
+    renderPage(undefined, { wizardSettings });
+    const help = screen.getByText(/same customer phone number at this company in the previous 30 days/).textContent!;
+    expect(help).toContain("transcript");
+    expect(help).toContain("General checks are still evaluated.");
+    await userEvent.selectOptions(await openTarget(), "template");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText(help)).toBeTruthy();
+  });
+
   it("creates a target profile inline with the current session and leaves the home profile untouched", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     const send = mockWizard();

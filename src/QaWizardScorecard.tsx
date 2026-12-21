@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useI18n } from "./i18n";
+import { REPEAT_CALL_HELP, useI18n } from "./i18n";
 import { QaQuestionEditor } from "./QaQuestionEditor";
 import { newId, validWeight, type WizardDraft } from "./qaWizardProfile";
 import type { QaQuestionDefinition, QaScoringMode, QaSectionDefinition } from "./types";
@@ -126,9 +126,13 @@ export function QaWizardScorecard({ draft, onChange }: QaWizardScorecardProps) {
           </label>
 
           <label className="qa-scoring-toggle">
-            <span className="qa-field-label">{t("Enable second-call detection")}</span>
+            <span>
+              <span className="qa-field-label">{t("Enable second-call detection")}</span>
+              <small className="qa-field-helper">{t(REPEAT_CALL_HELP)}</small>
+            </span>
             <input
               type="checkbox"
+              aria-label={t("Enable second-call detection")}
               checked={draft.repeatContactAutoPassEnabled}
               onChange={(event) => onChange({ ...draft, repeatContactAutoPassEnabled: event.target.checked })}
             />

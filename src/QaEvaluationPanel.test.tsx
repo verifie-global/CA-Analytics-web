@@ -39,6 +39,75 @@ const renderSectionPanel = (qa = createSectionQaResult()) => {
   return { ...rendered, onSaveManualCorrection };
 };
 
+const allExcluded = (status: string) => {
+  const qa = createSectionQaResult();
+  qa.status = status;
+  qa.score = null;
+  qa.earnedPoints = 0;
+  qa.evaluation!.questionResults = qa.evaluation!.questionResults.map((question) => ({
+    ...question, score: 0, isApplicable: false, reason: "The condition did not occur.",
+  }));
+  return qa;
+};
+
+const allExcludedMessage = "No QA questions applied to this call.";
+const scoreCard = (label: string) => within(screen.getByText(label).closest("article")!);
+
+describe("QaEvaluationPanel with no applicable questions", () => {
+  it.each(["all_not_applicable", "incomplete"])("keeps automatic exclusions reviewable for status %s", (status) => {
+    renderSectionPanel(allExcluded(status));
+    expect(scoreCard("QA score").getByText("N/A")).toBeTruthy();
+    expect(screen.queryByText("0 / 100")).toBeNull();
+    expect(screen.getByText(allExcludedMessage)).toBeTruthy();
+    expect(screen.queryByText("Sections with no applicable questions")).toBeNull();
+    const question = within(screen.getByText("Question a1").closest("article")!);
+    expect(question.getByText("The condition did not occur.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Edit QA" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Mark as not applicable for QA" })).toBeTruthy();
+  });
+
+  it("switches between all N/A and an incomplete zero-point preview as answers change", () => {
+    const view = renderSectionPanel(allExcluded("all_not_applicable"));
+    fireEvent.click(screen.getByRole("button", { name: "Edit QA" }));
+    expect(scoreCard("Preview QA score").getByText("N/A")).toBeTruthy();
+    expect(screen.getByText(allExcludedMessage)).toBeTruthy();
+    const answer = within(screen.getByText("Question a1").closest("article")!).getByLabelText("Result");
+
+    fireEvent.change(answer, { target: { value: "0" } });
+    expect(scoreCard("Preview QA score").getByText("0 / 100")).toBeTruthy();
+    expect(screen.queryByText(allExcludedMessage)).toBeNull();
+    expect(screen.getByText("A QA score requires at least one applicable question in every section.")).toBeTruthy();
+    expect(screen.getByText("1 changed question")).toBeTruthy();
+
+    fireEvent.change(answer, { target: { value: "not_applicable" } });
+    expect(scoreCard("Preview QA score").getByText("N/A")).toBeTruthy();
+    expect(screen.getByText(allExcludedMessage)).toBeTruthy();
+    expect(screen.queryByText("0 / 100")).toBeNull();
+    expect(screen.getByText("0 changed questions")).toBeTruthy();
+    expect(view.onSaveManualCorrection).not.toHaveBeenCalled();
+  });
+
+  it.each(["empty", "unspecified"])("does not infer all N/A from %s applicability data", (kind) => {
+    const qa = allExcluded("incomplete");
+    if (kind === "empty") qa.evaluation!.questionResults = [];
+    else delete qa.evaluation!.questionResults[0].isApplicable;
+    renderSectionPanel(qa);
+    expect(screen.queryByText(allExcludedMessage)).toBeNull();
+    expect(scoreCard("QA score").getByText("0 / 100")).toBeTruthy();
+  });
+
+  it("preserves manual call exclusion and the restore action even when every answer is excluded", () => {
+    const qa = allExcluded("not_applicable");
+    qa.isApplicable = false;
+    qa.notApplicableReason = "Internal call";
+    renderSectionPanel(qa);
+    expect(scoreCard("QA score").getByText("QA not applicable")).toBeTruthy();
+    expect(screen.queryByText(allExcludedMessage)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit QA" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Mark as applicable for QA" })).toBeTruthy();
+  });
+});
+
 describe("QaEvaluationPanel section scoring edits", () => {
   it("shows partial points with the full denominator and names only sections without applicable questions", () => {
     const qa = createSectionQaResult();

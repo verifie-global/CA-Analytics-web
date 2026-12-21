@@ -128,9 +128,19 @@ export function QaEvaluationPanel({
     scoringMode,
   ]);
 
-  const showIncompleteSections = usesSectionScoring && !qaNotApplicable && (isEditing
+  // Older evaluations used "incomplete" both for partial scores and for entirely excluded checks.
+  // Keep question-level exclusions distinct from marking the whole call ineligible for QA.
+  const savedStatus = qa?.status?.trim().toLowerCase();
+  const noApplicableQuestions = !qaNotApplicable && savedStatus !== "pending" && (evaluation?.questionResults.length
+    ? evaluation.questionResults.every((question) =>
+        (isEditing ? drafts[question.id]?.isApplicable ?? question.isApplicable : question.isApplicable) === false)
+    : savedStatus === "all_not_applicable");
+  const showIncompleteSections = usesSectionScoring && !qaNotApplicable && !noApplicableQuestions && (isEditing
     ? preview.score == null
-    : qa?.score == null && qa?.status?.trim().toLowerCase() === "incomplete");
+    : qa?.score == null && savedStatus === "incomplete");
+  const badgeStatus = noApplicableQuestions ? "all_not_applicable"
+    : showIncompleteSections ? "incomplete"
+    : savedStatus === "all_not_applicable" ? undefined : savedStatus;
 
   const startEditing = () => {
     if (!canManageQaScore) {
@@ -302,7 +312,7 @@ export function QaEvaluationPanel({
                   earnedPoints={isEditing ? preview.earnedPoints : qa.earnedPoints}
                   possiblePoints={isEditing ? preview.possiblePoints : qa.possiblePoints}
                   isApplicable={qa.isApplicable}
-                  status={showIncompleteSections ? "incomplete" : qa.status}
+                  status={badgeStatus}
                   notApplicableReason={qa.notApplicableReason}
                   maximumScore={scoreMaximum}
                 />
@@ -313,7 +323,7 @@ export function QaEvaluationPanel({
                     ? "Passed-question weight"
                     : "Earned points"}
                 </label>
-                <strong>{qaNotApplicable ? "N/A" : formatQaScoreNumber(isEditing ? preview.earnedPoints : qa.earnedPoints)}</strong>
+                <strong>{qaNotApplicable || noApplicableQuestions ? "N/A" : formatQaScoreNumber(isEditing ? preview.earnedPoints : qa.earnedPoints)}</strong>
               </article>
               <article className="routing-card">
                 <label>
@@ -321,7 +331,7 @@ export function QaEvaluationPanel({
                     ? "Total penalty weight"
                     : "Possible points"}
                 </label>
-                <strong>{qaNotApplicable ? "N/A" : formatQaScoreNumber(isEditing ? preview.possiblePoints : qa.possiblePoints)}</strong>
+                <strong>{qaNotApplicable || noApplicableQuestions ? "N/A" : formatQaScoreNumber(isEditing ? preview.possiblePoints : qa.possiblePoints)}</strong>
               </article>
               <article className="routing-card">
                 <label>{qaNotApplicable ? "Reason" : "Resolution status"}</label>
@@ -333,7 +343,9 @@ export function QaEvaluationPanel({
               </article>
             </div>
 
-            {showIncompleteSections ? (
+            {noApplicableQuestions ? (
+              <p className="qa-panel-copy">{t("No QA questions applied to this call.")}</p>
+            ) : showIncompleteSections ? (
               <div className="qa-panel-copy">
                 <p>{t("A QA score requires at least one applicable question in every section.")}</p>
                 {preview.incompleteSections?.length ? (
@@ -407,9 +419,9 @@ export function QaEvaluationPanel({
                     orderedQuestionResults.map((question) => {
                       const draft = drafts[question.id];
                       const shownScore = isEditing ? draft?.score ?? question.score : question.score;
-                      const applicable = !usesSectionScoring || (isEditing
+                      const applicable = !noApplicableQuestions && (!usesSectionScoring || (isEditing
                         ? draft?.isApplicable ?? question.isApplicable ?? true
-                        : question.isApplicable ?? true);
+                        : question.isApplicable ?? true));
                       const passed = shownScore > 0;
                       return (
                         <article key={question.id || question.title} className={`qa-question-result ${draft && (draft.score !== question.score || draft.reason !== question.reason || (usesSectionScoring && draft.isApplicable !== (question.isApplicable ?? true))) ? "qa-question-changed" : ""}`}>

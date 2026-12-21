@@ -6,6 +6,22 @@ import { QaScoreBadge } from "./QaScoreBadge";
 afterEach(cleanup);
 
 describe("QaScoreBadge", () => {
+  it.each([true, false])("shows N/A for all excluded questions, preserving manual exclusions (compact=%s)", (compact) => {
+    const view = render(
+      <QaScoreBadge compact={compact} status="all_not_applicable" isApplicable
+        score={null} earnedPoints={0} possiblePoints={100} />,
+    );
+    expect(screen.getByText("N/A")).toBeTruthy();
+    expect(screen.queryByText("0 / 100")).toBeNull();
+
+    view.rerender(
+      <QaScoreBadge compact={compact} status="not_applicable" isApplicable={false}
+        notApplicableReason="Internal call" />,
+    );
+    expect(screen.getByText(compact ? "Not applicable" : "QA not applicable")).toBeTruthy();
+    expect(screen.queryByText("N/A")).toBeNull();
+  });
+
   it.each([true, false])("shows partial earned points over the full possible weight (compact=%s)", (compact) => {
     const props = { compact, score: null, status: "incomplete", maximumScore: 120, possiblePoints: 100 };
     const view = render(<QaScoreBadge {...props} earnedPoints={45} />);

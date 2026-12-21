@@ -25,7 +25,13 @@ export const BUILTIN_LOCALIZATION_OPTIONS: UiLocalizationOptionsResponse = {
   ],
 };
 
+export const REPEAT_CALL_HELP = "A repeat call can be identified from the transcript or a completed call from the same customer phone number at this company in the previous 30 days. First-contact checks may pass automatically. General checks are still evaluated.";
+
 const messages = {
+  "No QA questions applied to this call.": {
+    hy: "Այս զանգի համար QA-ի ոչ մի հարց կիրառելի չէր։",
+    ru: "Ни один из вопросов QA не применим к этому звонку.",
+  },
   "Incomplete": { hy: "Թերի", ru: "Оценка неполная" },
   "Partial QA points. Some sections have no applicable questions.": {
     hy: "QA-ի մասնակի միավորներ։ Որոշ բաժիններում կիրառելի հարցեր չկան։",
@@ -523,7 +529,10 @@ const messages = {
   "Sets the maximum score used for company QA evaluations.": { hy: "Սահմանում է ընկերության QA գնահատումների առավելագույն միավորը։", ru: "Задает максимальную оценку для QA компании." },
   "Subtract failed-question weights": { hy: "Հանել չանցած հարցերի կշիռները", ru: "Вычитать вес непройденных вопросов" },
   "We could not load the current QA profile.": { hy: "Չհաջողվեց բեռնել ընթացիկ QA պրոֆիլը։", ru: "Не удалось загрузить текущий профиль QA." },
-  "When enabled, repeat or follow-up calls can automatically pass repeat-sensitive QA checks such as customer name, source, need discovery, preferences, appointment CTA, and WhatsApp follow-up.": { hy: "Միացնելու դեպքում կրկնակի կամ հետադարձ զանգերը կարող են ավտոմատ անցնել կրկնությանը զգայուն QA ստուգումները՝ հաճախորդի անուն, աղբյուր, կարիքների բացահայտում, նախապատվություններ, հանդիպման կոչ և WhatsApp հետադարձ կապ։", ru: "Если включено, повторные звонки могут автоматически проходить зависящие от повторения проверки QA: имя клиента, источник, выявление потребностей, предпочтения, призыв назначить встречу и связь через WhatsApp." },
+  [REPEAT_CALL_HELP]: {
+    hy: "Կրկնակի զանգը որոշվում է զրույցի տեքստից կամ եթե վերջին 30 օրվա ընթացքում այս ընկերությունում նույն հաճախորդի հեռախոսահամարից ավարտված զանգ է եղել։ Առաջին կապին վերաբերող ստուգումները կարող են ավտոմատ համարվել անցած։ Ընդհանուր ստուգումները շարունակում են գնահատվել։",
+    ru: "Повторный звонок можно определить по тексту разговора или по завершённому звонку с того же номера клиента в этой компании за предыдущие 30 дней. Проверки, относящиеся к первому обращению, могут засчитываться автоматически. Общие критерии по-прежнему оцениваются.",
+  },
   "Greeting and introduction": { hy: "Ողջույն և ներկայացում", ru: "Приветствие и представление" },
   "The agent opened the call professionally.": { hy: "Օպերատորը պրոֆեսիոնալ կերպով սկսեց զանգը։", ru: "Оператор профессионально начал разговор." },
   "Admins have unrestricted access to all agents.": { hy: "Ադմինիստրատորներն ունեն անսահմանափակ հասանելիություն բոլոր օպերատորներին։", ru: "Администраторы имеют неограниченный доступ ко всем операторам." },
@@ -1224,7 +1233,11 @@ Object.keys(catalogs.en).forEach((key) => {
 
 const translatedNodes = new WeakMap<Node, TranslationKey>();
 
-const translateTextValue = (value: string, locale: LocaleCode, knownKey?: TranslationKey) => {
+const translateTextValue = (
+  value: string,
+  locale: LocaleCode,
+  knownKey?: TranslationKey,
+): { key: TranslationKey; value: string } | null => {
   const leading = value.match(/^\s*/)?.[0] ?? "";
   const trailing = value.match(/\s*$/)?.[0] ?? "";
   const normalized = value.trim().replace(/\s+/g, " ");

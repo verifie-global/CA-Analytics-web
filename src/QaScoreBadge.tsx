@@ -53,7 +53,19 @@ export function QaScoreBadge({
     );
   }
 
-  if (status?.trim().toLowerCase() === "pending") {
+  const normalizedStatus = status?.trim().toLowerCase();
+  if (normalizedStatus === "all_not_applicable") {
+    return (
+      <span
+        className={`qa-badge qa-badge-muted qa-badge-not-applicable ${compact ? "qa-badge-compact" : ""}`}
+        title={t("No QA questions applied to this call.")}
+      >
+        <strong>N/A</strong>
+      </span>
+    );
+  }
+
+  if (normalizedStatus === "pending") {
     return (
       <span className={`qa-badge qa-badge-muted ${compact ? "qa-badge-compact" : ""}`}>
         <strong>Pending QA recalculation</strong>
@@ -62,7 +74,7 @@ export function QaScoreBadge({
   }
 
   if (score == null) {
-    const incomplete = status?.trim().toLowerCase() === "incomplete";
+    const incomplete = normalizedStatus === "incomplete";
     // Keep the saved denominator, including the weights of wholly N/A sections.
     if (incomplete && earnedPoints != null && Number.isFinite(earnedPoints) &&
         possiblePoints != null && Number.isFinite(possiblePoints) && possiblePoints > 0) {

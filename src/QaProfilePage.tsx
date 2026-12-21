@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useI18n } from "./i18n";
+import { REPEAT_CALL_HELP, useI18n } from "./i18n";
 import { QaQuestionEditor } from "./QaQuestionEditor";
 import { QaProfileWizard } from "./QaProfileWizard";
 import {
@@ -321,15 +321,12 @@ export function QaProfilePage({
 
           <label className="qa-scoring-toggle full-width">
             <span>
-              <span className="qa-field-label">Enable second-call detection</span>
-              <small className="qa-field-helper">
-                When enabled, repeat or follow-up calls can automatically pass
-                repeat-sensitive QA checks such as customer name, source, need discovery,
-                preferences, appointment CTA, and WhatsApp follow-up.
-              </small>
+              <span className="qa-field-label">{t("Enable second-call detection")}</span>
+              <small className="qa-field-helper">{t(REPEAT_CALL_HELP)}</small>
             </span>
             <input
               type="checkbox"
+              aria-label={t("Enable second-call detection")}
               checked={repeatContactAutoPassEnabledDraft}
               onChange={(event) => {
                 setRepeatContactAutoPassEnabledDraft(event.target.checked);
