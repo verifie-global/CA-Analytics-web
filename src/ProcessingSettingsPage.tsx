@@ -306,6 +306,17 @@ function ProcessingStageForm({
   );
 }
 
+function knowledgeChecksUrl(baseUrl: string): string | null {
+  try {
+    const url = new URL(baseUrl);
+    if (!/^https?:\/\//i.test(baseUrl) || url.username || url.password || url.search || url.hash) return null;
+    url.pathname = `${url.pathname.replace(/\/+$/, "")}/knowledge-checks/index.html`;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
 export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }: Props) {
   const { t } = useI18n();
   const { baseUrl, companyId, accessToken } = settings;
@@ -325,6 +336,9 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
   const saveState = saveResult?.scope === scope ? saveResult : null;
   const loaded = data?.scope === scope ? data : null;
   const { value: processingSettings, drafts } = loaded ?? {};
+  const knowledgeUrl = processingSettings && accessToken && !settings.apiToken && !sttSettings.forbidden
+    ? knowledgeChecksUrl(baseUrl)
+    : null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -458,9 +472,20 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
 
   return (
     <section className="panel processing-settings-page">
-      <header className="section-heading">
-        <h1>{t("Processing Settings")}</h1>
-        <p>{t("Configure the endpoints, models, and credentials used to process calls.")}</p>
+      <header className="section-heading processing-settings-header">
+        <div>
+          <h1>{t("Processing Settings")}</h1>
+          <p>{t("Configure the endpoints, models, and credentials used to process calls.")}</p>
+        </div>
+        {knowledgeUrl && (
+          <div className="processing-knowledge">
+            <a className="processing-knowledge-link" href={knowledgeUrl} target="_blank" rel="noopener noreferrer"
+              aria-describedby="knowledge-sign-in">
+              {t("Knowledge checks")} <span aria-hidden="true">↗</span>
+            </a>
+            <small id="knowledge-sign-in">{t("Opens in a new tab. Sign in again to continue.")}</small>
+          </div>
+        )}
       </header>
 
       {!loaded ? (
