@@ -41,6 +41,7 @@ import DemoCallPage from "./DemoCallPage";
 import { QaEvaluationPanel } from "./QaEvaluationPanel";
 import { QaProfilePage } from "./QaProfilePage";
 import { QaScoreBadge } from "./QaScoreBadge";
+import { KnowledgeIssues } from "./KnowledgeCallReview";
 import { CallSummaryReportPage } from "./CallSummaryReportPage";
 import { WorkflowAutomationsPage } from "./WorkflowAutomationsPage";
 import { UserManagementPage } from "./UserManagementPage";
@@ -1831,6 +1832,7 @@ function App() {
     "Enter your company ID and API token to get started.",
   );
   const [callsLoading, setCallsLoading] = useState(false);
+  const gridRequestId = useRef(0);
   const [detailLoading, setDetailLoading] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
   const [authChecking, setAuthChecking] = useState(false);
@@ -1975,6 +1977,10 @@ function App() {
             : "/";
     window.history.pushState({}, "", nextPath);
     setCurrentRoute(route);
+    // Pick up on-demand checks when the reviewer returns from the QA profile.
+    if (currentRoute === "qa-profile" && route === "dashboard" && canReviewKnowledge) {
+      void refreshCalls(settings);
+    }
   };
 
   useEffect(() => {
@@ -2501,6 +2507,7 @@ function App() {
     () => Boolean(settings.baseUrl && settings.companyId && settings.accessToken),
     [settings],
   );
+  const canReviewKnowledge = settings.userId != null && !!settings.accessToken && !settings.apiToken;
   const canManageQaScore = hasAdminAccess;
   const canManageProcessing = hasAdminAccess && !settings.apiToken && settings.userId != null;
   const activeQaScoreMaximum =
@@ -2554,6 +2561,8 @@ function App() {
       return;
     }
 
+    const requestId = ++gridRequestId.current;
+    const superseded = () => requestId !== gridRequestId.current || options?.signal?.aborted;
     if (!options?.silent) {
       setCallsLoading(true);
       setErrorMessage("");
@@ -2562,7 +2571,7 @@ function App() {
     try {
       const activeFilters = options?.filtersOverride ?? filters;
       const result = await fetchCalls(activeSettings, activeFilters);
-      if (options?.signal?.aborted) return;
+      if (superseded()) return;
       const nextCalls = result.items;
       setCalls(nextCalls);
       setCallsTotal(result.total);
@@ -2579,7 +2588,7 @@ function App() {
           return [sentiment, sentimentResult.total] as const;
         }),
       );
-      if (options?.signal?.aborted) return;
+      if (superseded()) return;
       const nextSentimentTotals = { ...emptySentimentTotals };
 
       sentimentTotalEntries.forEach((entry) => {
@@ -2617,19 +2626,20 @@ function App() {
         setDetail(null);
       }
     } catch (error) {
-      if (options?.signal?.aborted) return;
+      if (superseded()) return;
       if (isUnauthorizedError(error)) {
         handleUnauthorizedSession();
         return;
       }
 
       if (!options?.silent) {
+        if (options?.filtersOverride && options.filtersOverride.onlyKnowledgeIssues !== filters.onlyKnowledgeIssues) {
+          setFilters(current => ({ ...current, onlyKnowledgeIssues: filters.onlyKnowledgeIssues, page: filters.page }));
+        }
         setErrorMessage(error instanceof Error ? error.message : "Unable to load calls.");
       }
     } finally {
-      if (!options?.silent) {
-        setCallsLoading(false);
-      }
+      if (requestId === gridRequestId.current) setCallsLoading(false);
     }
   };
 
@@ -3548,7 +3558,10 @@ function App() {
     restoredAccessTokenRef.current = "";
     setSettings(defaultSettings);
     setDraftSettings(defaultSettings);
+    ++gridRequestId.current;
+    setCallsLoading(false);
     setCalls([]);
+    setFilters(current => ({ ...current, onlyKnowledgeIssues: false }));
     setCallsTotal(null);
     setCallScoreSummary(null);
     setSentimentTotals(emptySentimentTotals);
@@ -3599,7 +3612,10 @@ function App() {
     restoredAccessTokenRef.current = "";
     setSettings(defaultSettings);
     setDraftSettings(defaultSettings);
+    ++gridRequestId.current;
+    setCallsLoading(false);
     setCalls([]);
+    setFilters(current => ({ ...current, onlyKnowledgeIssues: false }));
     setCallsTotal(null);
     setCallScoreSummary(null);
     setSentimentTotals(emptySentimentTotals);
@@ -4745,6 +4761,21 @@ function App() {
             </div>
 
             <div className="explorer-actions">
+              {canReviewKnowledge && (
+                <label className="knowledge-issue-toggle" title={t("Only current checks with a contradiction to an approved policy")}>
+                  <input
+                    type="checkbox"
+                    checked={!!filters.onlyKnowledgeIssues}
+                    disabled={callsLoading || !canQueryApi}
+                    onChange={event => {
+                      const nextFilters = { ...filters, onlyKnowledgeIssues: event.target.checked, page: 1 };
+                      setFilters(nextFilters);
+                      void refreshCalls(settings, { filtersOverride: nextFilters });
+                    }}
+                  />
+                  {t("Knowledge issues only")}
+                </label>
+              )}
               <button
                 type="button"
                 className="export-button button-with-icon"
@@ -4891,12 +4922,21 @@ function App() {
               <div className="list-column">
                 {calls.length === 0 ? (
                   <div className="empty-state">
-                    <h3>No calls loaded yet</h3>
-                    <p>
-                      {settings.userRole?.toLowerCase() === "user"
-                        ? "No agents have been assigned to your account. Contact your administrator."
-                        : "Save your connection settings, then load or upload a call."}
-                    </p>
+                    {canReviewKnowledge && filters.onlyKnowledgeIssues ? (
+                      <>
+                        <h3>{callsLoading ? t("Loading...") : t("No knowledge issues found")}</h3>
+                        {!callsLoading && <p>{t("No current contradictions match these filters. Clear Knowledge issues only to see other calls.")}</p>}
+                      </>
+                    ) : (
+                      <>
+                        <h3>No calls loaded yet</h3>
+                        <p>
+                          {settings.userRole?.toLowerCase() === "user"
+                            ? "No agents have been assigned to your account. Contact your administrator."
+                            : "Save your connection settings, then load or upload a call."}
+                        </p>
+                      </>
+                    )}
                   </div>
                 ) : (
                   <div className="calls-grid" role="table" aria-label="Conversations">
@@ -4930,6 +4970,14 @@ function App() {
                                 <span className={`source-badge ${isTextConversation(call) ? "source-badge-text" : "source-badge-voice"}`}>
                                   {getConversationSourceLabel(call)}
                                 </span>
+                                {canReviewKnowledge && (call.knowledgeContradictionCount ?? 0) > 0 && (
+                                  <span className="call-knowledge-flag" title={t("Open the call to review the agent’s statement and the approved policy")}>
+                                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                                      <path d="M8 2 1.5 14h13L8 2ZM8 6.5v3M8 12v-.25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                                    </svg>
+                                    {t("Knowledge issues")} · {call.knowledgeContradictionCount}
+                                  </span>
+                                )}
                                 {isTextConversation(call) && getProviderChannelLabel(call) ? (
                                   <span className="source-provider-channel" data-i18n-skip>{getProviderChannelLabel(call)}</span>
                                 ) : null}
@@ -5060,6 +5108,11 @@ function App() {
                     </div>
                     {textFinalizeError ? <p className="error-text text-finalize-error" role="alert">{textFinalizeError}</p> : null}
                   </header>
+
+                  {canReviewKnowledge && selectedId === detail.conversationId &&
+                    calls.some(call => call.conversationId === selectedId && (call.knowledgeContradictionCount ?? 0) > 0) && (
+                      <KnowledgeIssues settings={settings} conversationId={selectedId} />
+                    )}
 
                   <section className="conversation-summary-card" aria-label="Conversation summarization">
                     <dl className="conversation-summary-meta">

@@ -5,6 +5,7 @@ import type { AppSettings } from "./types";
 import "./KnowledgeCallReview.css";
 
 type Props = { settings: AppSettings; version: number; canRun: boolean };
+type IssueProps = { settings: AppSettings; conversationId: string };
 type Status = "not_checked" | "pending" | "running" | "completed" | "failed" | "skipped";
 type Verdict = "contradicted" | "unverified" | "supported";
 type Finding = {
@@ -42,9 +43,9 @@ const text = {
     check: "Check now", retry: "Check again", replace: "Checking again replaces these findings.",
     not_checked: "Not checked", pending: "Queued", running: "Checking", completed: "Completed",
     failed: "Failed", skipped: "Skipped", contradictions: "Contradictions", outdated: "Outdated",
-    stale: "The knowledge base has changed since this check.", version: "Knowledge base v",
+    stale: "The call or knowledge base has changed since this check.", version: "Knowledge base v",
     noStatements: "No checkable agent statements found.", turn: "Agent · Turn",
-    all: "All", contradicted: "Contradicted", unverified: "Unverified", supported: "Supported",
+    contradicted: "Contradicted", showAll: "Clear the filter to see all completed calls.",
   },
   hy: {
     calls: "Ավարտված զանգեր", only: "Միայն հակասություններով", refresh: "Թարմացնել զանգերը",
@@ -55,9 +56,9 @@ const text = {
     check: "Ստուգել հիմա", retry: "Կրկին ստուգել", replace: "Կրկնակի ստուգումը կփոխարինի այս արդյունքները։",
     not_checked: "Չի ստուգվել", pending: "Հերթում է", running: "Ստուգվում է", completed: "Ավարտված",
     failed: "Ձախողվել է", skipped: "Բաց է թողնվել", contradictions: "Հակասություններ", outdated: "Հնացած",
-    stale: "Այս ստուգումից հետո գիտելիքների բազան փոխվել է։", version: "Բազայի տարբերակ ",
+    stale: "Այս ստուգումից հետո զանգը կամ գիտելիքների բազան փոխվել է։", version: "Բազայի տարբերակ ",
     noStatements: "Օպերատորի խոսքում ստուգելի պնդումներ չեն հայտնաբերվել։", turn: "Օպերատոր · Հատված",
-    all: "Բոլորը", contradicted: "Հակասող", unverified: "Չհաստատված", supported: "Հաստատված",
+    contradicted: "Հակասող", showAll: "Բոլոր ավարտված զանգերը տեսնելու համար անջատեք զտիչը։",
   },
   ru: {
     calls: "Завершённые звонки", only: "Только с противоречиями", refresh: "Обновить список",
@@ -68,16 +69,34 @@ const text = {
     check: "Проверить", retry: "Проверить снова", replace: "Повторная проверка заменит эти результаты.",
     not_checked: "Без проверки", pending: "В очереди", running: "Проверяется", completed: "Проверено",
     failed: "Ошибка", skipped: "Пропущено", contradictions: "Противоречия", outdated: "Устарело",
-    stale: "После этой проверки база знаний изменилась.", version: "Версия базы знаний ",
+    stale: "После проверки изменились данные звонка или база знаний.", version: "Версия базы знаний ",
     noStatements: "В речи оператора не найдено утверждений для проверки.", turn: "Оператор · Реплика",
-    all: "Все", contradicted: "Противоречит", unverified: "Без подтверждения", supported: "Подтверждено",
+    contradicted: "Противоречит", showAll: "Снимите фильтр, чтобы увидеть все завершённые звонки.",
   },
 };
 
 const options = { cache: "no-store", redirect: "error", credentials: "omit" } as const;
 const pageSize = 8;
 const waiting = (result?: Result) => result?.status === "running" || result?.status === "pending";
-const count = (result: Result) => result.findings.filter(item => item.verdict === "contradicted").length;
+const current = (check: Check) => check.status === "completed" && check.isStale === false;
+const contradictions = (result: Result) => current(result)
+  ? result.findings.filter(item => item.verdict === "contradicted") : [];
+const validId = (id: string) => !!id.trim() && id.length <= 100 && id.trim() !== "." && id.trim() !== "..";
+
+function companyRoot(settings: AppSettings) {
+  const id = Number(settings.companyId);
+  if (!Number.isSafeInteger(id) || id <= 0 || !settings.accessToken || settings.apiToken) return null;
+  return "/api/companies/" + id + "/";
+}
+
+function requestCheck(settings: AppSettings, root: string, id: string, signal: AbortSignal, version?: number) {
+  return request<Result>(settings, root + "calls/" + encodeURIComponent(id) + "/knowledge-check", {
+    ...options, signal,
+    ...(version !== undefined && {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version }),
+    }),
+  });
+}
 
 function timeRange({ startMs, endMs }: Finding) {
   if (startMs === null || !Number.isFinite(startMs) || startMs < 0) return "";
@@ -88,11 +107,64 @@ function timeRange({ startMs, endMs }: Finding) {
 
 export function KnowledgeCallReview(props: Props) {
   const { settings, version } = props;
-  const company = Number(settings.companyId);
-  if (!Number.isSafeInteger(company) || company <= 0 || !settings.accessToken) return null;
+  const root = companyRoot(settings);
+  if (!root) return null;
   // Forget the selected call, pending requests and findings on every session or policy change.
-  const key = JSON.stringify([company, settings.baseUrl, settings.userId, settings.accessToken, version]);
-  return <Review key={key} {...props} root={"/api/companies/" + company + "/"} />;
+  const key = JSON.stringify([root, settings.baseUrl, settings.userId, settings.accessToken, version]);
+  return <Review key={key} {...props} root={root} />;
+}
+
+export function KnowledgeIssues(props: IssueProps) {
+  const { settings, conversationId } = props;
+  const root = companyRoot(settings);
+  if (!root) return null;
+  const key = JSON.stringify([root, settings.baseUrl, settings.userId, settings.accessToken, conversationId]);
+  return <CallIssues key={key} {...props} root={root} />;
+}
+
+function CallIssues({ settings, conversationId, root }: IssueProps & { root: string }) {
+  const { locale } = useI18n();
+  const t = text[locale];
+  const [session] = useState(settings);
+  const [refresh, setRefresh] = useState(0);
+  const [result, setResult] = useState<Result>();
+  const [error, setError] = useState<"mismatch" | "error">();
+
+  useEffect(() => {
+    if (!validId(conversationId)) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    requestCheck(session, root, conversationId, signal).then(data => {
+      if (signal.aborted) return;
+      if (data.conversationId !== conversationId) setError("mismatch");
+      else if (!Array.isArray(data.findings)) setError("error");
+      else setResult(data);
+    }).catch(() => { if (!signal.aborted) setError("error"); });
+    return () => controller.abort();
+  }, [session, root, conversationId, refresh]);
+
+  if (!validId(conversationId)) return <p role="alert">{t.invalid}</p>;
+  const items = result ? contradictions(result) : [];
+  return (
+    <section className="knowledge-review kr-issues" aria-label={t.contradictions}>
+      <div className="kr-controls">
+        <strong>{t.contradictions}{result && current(result) && " · " + items.length}</strong>
+        <button type="button" className="secondary-button small-button" disabled={!result && !error}
+          onClick={() => { setResult(undefined); setError(undefined); setRefresh(value => value + 1); }}>
+          {t.refreshResult}
+        </button>
+      </div>
+      {error ? <p role="alert">{t[error]}</p> : !result ? <p role="status">{t.loading}</p>
+        : result.isStale ? <p className="kr-stale" role="status">{t.stale}</p>
+        : !current(result) ? <p role="status">{t[result.status]}</p>
+        : !items.length ? <p role="status">{t.noMatches}</p>
+        : <>
+          <small>{[result.checkedAt && new Date(result.checkedAt).toLocaleString(locale),
+            t.version + result.knowledgeVersion].filter(Boolean).join(" · ")}</small>
+          <Findings items={items} />
+        </>}
+    </section>
+  );
 }
 
 function Review({ settings, version, canRun, root }: Props & { root: string }) {
@@ -100,7 +172,7 @@ function Review({ settings, version, canRun, root }: Props & { root: string }) {
   const t = text[locale];
   const date = (value: string) => new Date(value).toLocaleString(locale);
   const [page, setPage] = useState(1);
-  const [only, setOnly] = useState(false);
+  const [only, setOnly] = useState(true);
   const [refresh, setRefresh] = useState(0);
   const [calls, setCalls] = useState<Page>();
   const [listError, setListError] = useState("");
@@ -128,7 +200,7 @@ function Review({ settings, version, canRun, root }: Props & { root: string }) {
   }, [settings, root, page, only, refresh, t]);
 
   const load = useCallback(async (id: string, action: "open" | "run" | "poll") => {
-    if (!id || id.length > 100 || id === "." || id === "..") {
+    if (!validId(id)) {
       setInvalid(true);
       return;
     }
@@ -144,21 +216,17 @@ function Review({ settings, version, canRun, root }: Props & { root: string }) {
       setResult(undefined);
     }
     try {
-      const path = root + "calls/" + encodeURIComponent(id) + "/knowledge-check";
-      const data = await request<Result>(settings, path, {
-        ...options, signal: controller.signal,
-        ...(action === "run" && {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version }),
-        }),
-      });
+      const data = await requestCheck(settings, root, id, controller.signal, action === "run" ? version : undefined);
       if (controller.signal.aborted) return;
       if (data.conversationId !== id) throw new Error(t.mismatch);
-      setResult(data);
+      if (!Array.isArray(data.findings)) throw new Error(t.error);
+      const stale = data.isStale || (data.status === "completed" && data.knowledgeVersion !== version);
+      setResult({ ...data, isStale: stale });
       // Refresh the page once on completion, including calls that dropped out of the filter.
       if (action !== "open" && !waiting(data)) setRefresh(value => value + 1);
       else setCalls(current => current && {
         ...current, items: current.items.map(item => item.conversationId === id
-          ? { ...item, status: data.status, isStale: data.isStale, contradictionCount: count(data) } : item),
+          ? { ...item, status: data.status, isStale: stale, contradictionCount: stale ? 0 : contradictions(data).length } : item),
       });
     } catch (error) {
       if (!controller.signal.aborted) setResultError(error instanceof Error ? error.message : t.error);
@@ -177,6 +245,8 @@ function Review({ settings, version, canRun, root }: Props & { root: string }) {
 
   const pages = Math.ceil((calls?.total ?? 0) / pageSize);
   const loading = !result && !resultError;
+  const visibleCalls = calls?.items.filter(call => !only || (current(call) && call.contradictionCount > 0));
+  const items = result ? contradictions(result) : [];
   return (
     <div className="knowledge-review">
       <section aria-label={t.calls}>
@@ -192,15 +262,18 @@ function Review({ settings, version, canRun, root }: Props & { root: string }) {
           }} />{t.only}
         </label>
         {listError ? <p role="alert">{listError}</p> : !calls ? <p role="status">{t.loading}</p>
-          : !calls.items.length && <p>{only ? t.noMatches : t.empty}</p>}
+          : !visibleCalls?.length && <>
+            <p>{only ? t.noMatches : t.empty}</p>
+            {only && <small>{t.showAll}</small>}
+          </>}
         <div className="kr-list">
-          {calls?.items.map(call => (
+          {visibleCalls?.map(call => (
             <button type="button" className="secondary-button" key={call.conversationId}
               aria-current={selected === call.conversationId} onClick={() => void load(call.conversationId, "open")}>
               <strong>{call.conversationName || call.conversationId}</strong>
               <span>{[call.agentName, date(call.createdAt)].filter(Boolean).join(" · ")}</span>
-              <span data-verdict={call.contradictionCount ? "contradicted" : undefined}>
-                {t[call.status]}{call.status === "completed" && " · " + t.contradictions + " " + call.contradictionCount}
+              <span data-verdict={current(call) && call.contradictionCount ? "contradicted" : undefined}>
+                {t[call.status]}{current(call) && " · " + t.contradictions + " " + call.contradictionCount}
                 {call.isStale && " · " + t.outdated}
               </span>
             </button>
@@ -235,10 +308,10 @@ function Review({ settings, version, canRun, root }: Props & { root: string }) {
               result.checkedAt && t.version + result.knowledgeVersion].filter(Boolean).join(" · ")}
           </p>
           {result?.isStale && <p className="kr-stale">{t.stale}</p>}
-          {result?.status === "completed" && (result.findings.length ? <>
+          {result && current(result) && (items.length ? <>
             {canRun && <small>{t.replace}</small>}
-            <Findings items={result.findings} />
-          </> : <p>{t.noStatements}</p>)}
+            <Findings items={items} />
+          </> : <p>{result.findings.length ? t.noMatches : t.noStatements}</p>)}
         </>}
       </section>
     </div>
@@ -247,24 +320,16 @@ function Review({ settings, version, canRun, root }: Props & { root: string }) {
 
 function Findings({ items }: { items: Finding[] }) {
   const t = text[useI18n().locale];
-  const [filter, setFilter] = useState<Verdict | "all">("all");
   return <>
-    <div className="kr-controls">
-      {(["all", "contradicted", "unverified", "supported"] as const).map(option => {
-        const total = items.filter(item => option === "all" || item.verdict === option).length;
-        return total > 0 && <button className="secondary-button small-button" type="button" key={option}
-          aria-pressed={filter === option} onClick={() => setFilter(option)}>{t[option]} {total}</button>;
-      })}
-    </div>
-    {items.map((item, index) => (filter === "all" || filter === item.verdict) && (
+    {items.map((item, index) => (
       <article key={index}>
         <div className="kr-controls">
-          <strong data-verdict={item.verdict}>{t[item.verdict]}</strong>
+          <strong data-verdict={item.verdict}>{t.contradicted}</strong>
           <span>{t.turn} {item.turn}{timeRange(item)}</span>
         </div>
-        <blockquote>{item.quote}</blockquote>
-        <p>{item.explanation}</p>
-        {item.sourceTitle && item.sourceQuote && <div className="kr-source">
+        <blockquote data-i18n-skip>{item.quote}</blockquote>
+        <p data-i18n-skip>{item.explanation}</p>
+        {item.sourceTitle && item.sourceQuote && <div className="kr-source" data-i18n-skip>
           <strong>{item.sourceTitle}</strong>
           <p>{item.sourceQuote}</p>
         </div>}

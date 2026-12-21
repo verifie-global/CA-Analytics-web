@@ -1,6 +1,7 @@
 export type Sentiment = "positive" | "neutral" | "negative" | string;
 
 export type CallFilters = {
+  onlyKnowledgeIssues?: boolean;
   page: number;
   pageSize: number;
   search: string;
@@ -381,6 +382,7 @@ export type UpdateCompanyUserRequest = Pick<
 >;
 
 export type CallSummary = {
+  knowledgeContradictionCount?: number | null;
   conversationId: string;
   conversationName?: string;
   originalAudioFileName?: string;

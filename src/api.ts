@@ -1061,6 +1061,7 @@ const normalizeCallSummary = (item: unknown): CallSummary => {
     qaScore: readNumber(record, "qaScore") ?? readNumber(qa, "score"),
     qaIsApplicable,
     qaStatus,
+    knowledgeContradictionCount: readNullableNumber(record, "knowledgeContradictionCount") ?? null,
     qaNotApplicableReason:
       readString(record, "qaNotApplicableReason") ??
       readString(qa, "notApplicableReason") ??
@@ -1625,6 +1626,7 @@ const buildCallsFilterQuery = (filters: CallFilters, includePagination = true) =
   if (filters.createdToUtc) query.set("createdToUtc", filters.createdToUtc);
   if (filters.status) query.set("Status", filters.status);
   if (filters.sentiment) query.set("Sentiment", filters.sentiment);
+  if (filters.onlyKnowledgeIssues) query.set("onlyKnowledgeIssues", "true");
   if (filters.minQaScore) query.set("minQaScore", filters.minQaScore);
   if (filters.maxQaScore) query.set("maxQaScore", filters.maxQaScore);
   setMultiValueFilterParam(query, "agentNames", filters.agentNames, "agentName", filters.agentName);
@@ -1672,7 +1674,7 @@ const numberOrUndefined = (value: string) => {
 };
 
 const setAskFilterValue = (
-  target: Record<string, string | number | string[]>,
+  target: Record<string, string | number | string[] | boolean>,
   key: string,
   value: string | string[] | undefined,
 ) => {
@@ -1691,7 +1693,8 @@ const setAskFilterValue = (
 };
 
 const buildAskFilters = (filters: CallFilters) => {
-  const askFilters: Record<string, string | number | string[]> = {};
+  const askFilters: Record<string, string | number | string[] | boolean> = {};
+  if (filters.onlyKnowledgeIssues) askFilters.onlyKnowledgeIssues = true;
 
   setAskFilterValue(askFilters, "search", filters.search);
   setAskFilterValue(askFilters, "conversationId", filters.conversationId);
