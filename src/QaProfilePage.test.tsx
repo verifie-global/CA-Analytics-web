@@ -191,7 +191,7 @@ describe("QaProfilePage scoring settings", () => {
   async function openImporter() {
     renderPage(undefined, { knowledgeSettings: wizardSettings });
     fireEvent.click(screen.getByRole("button", { name: "Knowledge checks" }));
-    const company = await screen.findByRole("combobox", { name: "Company" }) as HTMLSelectElement;
+    const company = await screen.findByRole("combobox", { name: "Company" }, { timeout: 10_000 }) as HTMLSelectElement;
     const files = document.querySelector<HTMLInputElement>('.qa-knowledge input[type="file"]:not([webkitdirectory])')!;
     const folder = document.querySelector<HTMLInputElement>('.qa-knowledge input[webkitdirectory]')!;
     return { files, folder, company };
@@ -211,7 +211,7 @@ describe("QaProfilePage scoring settings", () => {
     fireEvent.change(folder, { target: { files: [first] } });
     expect(await screen.findByDisplayValue("Sales / 2026 / price")).toBeTruthy();
     fireEvent.change(folder, { target: { files: [second, first] } });
-    expect(await screen.findByText("This text is already in the knowledge base.")).toBeTruthy();
+    expect(await screen.findByText("Already included (1)")).toBeTruthy();
     expect(screen.getByDisplayValue("Travel / price")).toBeTruthy();
     expect(screen.getAllByDisplayValue("Sales / 2026 / price")).toHaveLength(1);
     expect(screen.getByDisplayValue("Policy for 1")).toBeTruthy();
@@ -247,37 +247,89 @@ describe("QaProfilePage scoring settings", () => {
       new Headers(init.headers).get("Authorization") === "Bearer current-session")).toBe(true);
   });
 
-  it("keeps valid files, names skipped paths and never truncates an oversized policy", async () => {
+  it("reimports a 32-document folder without duplicating the first 22 or losing unsaved edits", async () => {
+    const documents = Array.from({ length: 32 }, (_, i) => {
+      const name = "Правила " + (i + 1) + ".docx";
+      return documentFile(name, "Регламент/" + name);
+    });
+    const policy = (name: string) => name + "\n" + "Ж".repeat(documents.slice(0, 22).some(f => f.name === name) ? 1300 : 4500);
+    const send = mockKnowledge({ entries: [], extract: file => extracted(policy(file.name)) });
+    const { folder } = await openImporter();
+    expect(screen.getByText(/all saved policies.*30,000 characters.*same speaker turns.*separate charge/)).toBeTruthy();
+    fireEvent.change(folder, { target: { files: documents.slice(0, 22) } });
+    await screen.findByText("Added to draft (22)");
+    fireEvent.change(screen.getByLabelText("Title 1"), { target: { value: "Изменённый заголовок" } });
+    fireEvent.change(folder, { target: { files: documents } });
+    await screen.findByText("Added to draft (10)");
+    expect(screen.getByText("Already included (22)")).toBeTruthy();
+    expect(screen.queryByText(/Skipped items/)).toBeNull();
+    expect(screen.getByText(/32 \/ 200 entries .* 2,000,000 characters including titles/)).toBeTruthy();
+    expect(send.mock.calls.some(([, init]) => init.method === "PUT")).toBe(false);
+    fireEvent.click(screen.getByText("Save knowledge base"));
+    await screen.findByText("Knowledge base saved for Home (#1).");
+    const write = send.mock.calls.find(([, init]) => init.method === "PUT")!;
+    const entries: { title: string; text: string }[] = JSON.parse(String(write[1].body)).entries;
+    expect(entries[0].title).toBe("Изменённый заголовок");
+    expect(entries.map(e => e.text)).toEqual(documents.map(file => policy(file.name)));
+    expect(entries.reduce((sum, e) => sum + e.text.length, 0)).toBeGreaterThan(70_000);
+  });
+
+  it("counts titles when importing and saving at the two-million-character boundary", async () => {
+    // Leave exactly ten characters available. The first file is one character over.
+    const entries = [{ title: "A", text: "А".repeat(1_999_989) }];
+    const send = mockKnowledge({ entries, extract: file => extracted("Б".repeat(file.name === "long.txt" ? 7 : 9)) });
+    const { files } = await openImporter();
+    fireEvent.change(files, { target: { files: [documentFile("long.txt"), documentFile("b.txt")] } });
+    await screen.findByText("Would exceed 2,000,000 characters.");
+    expect(screen.getByText("2 / 200 entries · 2,000,000 / 2,000,000 characters including titles")).toBeTruthy();
+    const title = screen.getByLabelText("Title 2");
+    fireEvent.change(title, { target: { value: "bb" } });
+    fireEvent.click(screen.getByText("Save knowledge base"));
+    expect(screen.getByText("Use up to 200 entries and 2,000,000 characters including titles.")).toBeTruthy();
+    expect(send.mock.calls.some(([, init]) => init.method === "PUT")).toBe(false);
+    fireEvent.change(title, { target: { value: "b" } });
+    fireEvent.click(screen.getByText("Save knowledge base"));
+    await screen.findByText("Knowledge base saved for Home (#1).");
+    const write = send.mock.calls.find(([, init]) => init.method === "PUT")!;
+    const saved = JSON.parse(String(write[1].body)).entries;
+    expect(saved[0].text.length).toBe(1_999_989);
+    expect(saved[1]).toEqual({ title: "b", text: "Б".repeat(9) });
+  });
+
+  it("keeps valid files and names skipped paths and extraction failures", async () => {
     const send = mockKnowledge({ extract: file => {
       if (file.name === "complex.xls") return extracted("", 413);
       if (file.name === "protected.doc") return extracted("", 422);
-      return extracted(file.name === "long.txt" ? "X".repeat(30000) : "Good");
+      return extracted("Good");
     } });
     const { files } = await openImporter();
     const big = documentFile("big.docx");
     Object.defineProperty(big, "size", { value: 5 * 1024 * 1024 + 1 });
-    fireEvent.change(files, { target: { files: [big, ...["image.png", "complex.xls", "protected.doc", "long.txt", "short.txt"].map(name => documentFile(name))] } });
+    fireEvent.change(files, { target: { files: [big, ...["image.png", "complex.xls", "protected.doc", "short.txt"].map(name => documentFile(name))] } });
     expect(await screen.findByDisplayValue("Good")).toBeTruthy();
-    expect(screen.getByText("Skipped items (5)")).toBeTruthy();
+    expect(screen.getByText("Skipped items (4)")).toBeTruthy();
     const skipped = screen.getAllByRole("listitem").map(node => node.textContent);
     expect(skipped).toEqual(expect.arrayContaining([
       expect.stringMatching(/big.docx.*5 MB/), expect.stringMatching(/image.png.*Unsupported/),
       expect.stringMatching(/complex.xls.*complex/), expect.stringMatching(/protected.doc.*password/),
-      expect.stringMatching(/long.txt.*30,000/),
     ]));
-    expect(screen.queryByDisplayValue(/^X+/)).toBeNull();
-    expect(send.mock.calls.filter(([, init]) => init.method === "POST")).toHaveLength(4);
+    expect(send.mock.calls.filter(([, init]) => init.method === "POST")).toHaveLength(3);
   });
 
-  it("stops before uploading files beyond the 50-entry limit", async () => {
-    const entries = Array.from({ length: 49 }, (_, i) => ({ title: String(i), text: "Text " + i }));
+  it("saves 200 entries and stops before uploading more files", async () => {
+    const entries = Array.from({ length: 199 }, (_, i) => ({ title: String(i), text: "Text " + i }));
     const send = mockKnowledge({ entries, extract: file => extracted(file.name) });
     const { files } = await openImporter();
     fireEvent.change(files, { target: { files: [documentFile("one.txt"), documentFile("two.txt")] } });
-    expect(await screen.findByText("Limit of 50 entries reached.")).toBeTruthy();
+    expect(await screen.findByText("Limit of 200 entries reached.", {}, { timeout: 10_000 })).toBeTruthy();
     expect(screen.getByDisplayValue("one.txt")).toBeTruthy();
     expect(screen.queryByDisplayValue("two.txt")).toBeNull();
     expect(send.mock.calls.filter(([, init]) => init.method === "POST")).toHaveLength(1);
+    expect((screen.getByText("Add entry") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText("Save knowledge base"));
+    await screen.findByText("Knowledge base saved for Home (#1).", {}, { timeout: 10_000 });
+    const write = send.mock.calls.find(([, init]) => init.method === "PUT")!;
+    expect(JSON.parse(String(write[1].body)).entries).toHaveLength(200);
   });
 
   it("locks the company during extraction, lets Stop abort, and retains only completed files", async () => {
@@ -301,6 +353,7 @@ describe("QaProfilePage scoring settings", () => {
     renderPage(undefined, { knowledgeSettings: { ...wizardSettings, userRole: "reviewer" } });
     fireEvent.click(screen.getByRole("button", { name: "Knowledge checks" }));
     expect(await screen.findByLabelText("Conversation ID")).toBeTruthy();
+    expect(screen.getByText(/all saved policies.*30,000 characters.*same speaker turns.*separate charge/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Save knowledge base" })).toBeNull();
     expect(send.mock.calls.every(([url]) => url.includes("/companies/1/knowledge-"))).toBe(true);
   });

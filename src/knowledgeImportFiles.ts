@@ -1,3 +1,5 @@
+import { knowledgeLimits } from "./knowledgeLimits";
+
 export const KNOWLEDGE_IMPORT_ACCEPT = ".txt,.docx,.doc,.xlsx,.xls,.pdf";
 const extensions = new Set(KNOWLEDGE_IMPORT_ACCEPT.split(","));
 const maxBytes = 5 * 1024 * 1024;
@@ -20,9 +22,9 @@ function relativePath(raw: string) {
 // Keep the filename and as many nearby directory names as fit in a QA title.
 function titleHint(path: string) {
   const parts = path.slice(0, path.lastIndexOf(".")).split("/");
-  let title = parts.pop()!.slice(0, 160).replace(/[\uD800-\uDBFF]$/, "").trim();
+  let title = parts.pop()!.slice(0, knowledgeLimits.title).replace(/[\uD800-\uDBFF]$/, "").trim();
   for (const parent of parts.reverse()) {
-    if (parent.length + 3 + title.length > 160) break;
+    if (parent.length + 3 + title.length > knowledgeLimits.title) break;
     title = parent + " / " + title;
   }
   return title;

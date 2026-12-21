@@ -2,18 +2,20 @@ import { useEffect, useState, type ReactNode } from "react";
 import { request, type RequestError } from "./api";
 import { useI18n, type TranslationKey } from "./i18n";
 import { KnowledgeCallReview } from "./KnowledgeCallReview";
+import {
+  knowledgeCharacters, knowledgeLimitLabels, knowledgeLimits, type KnowledgeEntry,
+} from "./knowledgeLimits";
 import { QaKnowledgeImport } from "./QaKnowledgeImport";
 import { getWizardCompanies, type WizardCompany } from "./qaWizardApi";
 import type { AppSettings } from "./types";
 import "./QaKnowledgePanel.css";
 
-type Entry = { title: string; text: string };
 type KnowledgeBase = {
   companyId: number;
   version: number;
   automaticEnabled: boolean;
   canEdit: boolean;
-  entries: Entry[] | null;
+  entries: KnowledgeEntry[] | null;
   entryCount: number;
   available: boolean;
   provider: string;
@@ -21,7 +23,7 @@ type KnowledgeBase = {
   providerChanged: boolean;
   redactionEnabled: boolean;
 };
-type Draft = { entries: Entry[]; automaticEnabled: boolean };
+type Draft = { entries: KnowledgeEntry[]; automaticEnabled: boolean };
 type Props = { settings: AppSettings; onClose: () => void };
 
 const options = { cache: "no-store", redirect: "error", credentials: "omit" } as const;
@@ -38,15 +40,14 @@ function validationError(draft: Draft, available: boolean): TranslationKey | nul
   if (draft.automaticEnabled && !draft.entries.length) return "Add approved text before enabling automatic checks.";
   if (draft.automaticEnabled && !available) return "Configure the QA model before enabling automatic checks.";
   const titles = new Set<string>();
-  let length = 0;
   for (const entry of draft.entries) {
     const title = entry.title.trim().toLowerCase();
-    if (!title || titles.has(title) || entry.title.length > 160 || !entry.text.trim())
+    if (!title || titles.has(title) || entry.title.length > knowledgeLimits.title || !entry.text.trim())
       return "Each entry needs a unique title and approved text.";
     titles.add(title);
-    length += entry.title.trim().length + entry.text.trim().length;
   }
-  return draft.entries.length > 50 || length > 30000 ? "Use up to 50 entries and 30,000 characters in total." : null;
+  return draft.entries.length > knowledgeLimits.entries || knowledgeCharacters(draft.entries) > knowledgeLimits.characters
+    ? "Use up to {{maxEntries}} entries and {{maxCharacters}} characters including titles." : null;
 }
 
 export function QaProfileHeader({ knowledge = false, onSwitch, busy, children }: {
@@ -79,7 +80,8 @@ export function QaProfileHeader({ knowledge = false, onSwitch, busy, children }:
 }
 
 export function QaKnowledgePanel({ settings, onClose }: Props) {
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
+  const limitLabels = knowledgeLimitLabels(formatNumber);
   // The parent keys this panel by user, session, API and home company. Changing the
   // selected policy owner must never change the identity used for requests.
   const [session] = useState(settings);
@@ -102,7 +104,10 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
   const companyLabel = company ? label(company) : session.companyName
     ? label({ name: session.companyName, id: home }) : t("Company {{companyId}}", { companyId: home });
   const dirty = !!draft && (base?.automaticEnabled !== draft.automaticEnabled ||
-    JSON.stringify(base?.entries) !== JSON.stringify(draft.entries));
+    base?.entries?.length !== draft.entries.length || draft.entries.some((entry, i) => {
+      const original = base?.entries?.[i];
+      return entry.title !== original?.title || entry.text !== original?.text;
+    }));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -189,7 +194,7 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
 
   const canRun = !!base?.available && !base.providerChanged && base.entryCount > 0 && !dirty && !conflict;
   const reviewing = ownCompany && base && (!base.canEdit || review);
-  const characterCount = draft?.entries.reduce((sum, e) => sum + e.title.trim().length + e.text.trim().length, 0) ?? 0;
+  const characterCount = draft ? knowledgeCharacters(draft.entries) : 0;
 
   return (
     <section className="panel qa-settings-panel qa-knowledge" aria-label={t("Knowledge checks")}>
@@ -219,7 +224,7 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
           )}
           <div className="qa-knowledge-notice">
             <strong>{base.available ? `${base.provider} / ${base.model}` : t("QA model unavailable")}</strong>
-            <p>{t("Each check sends the saved policies and speaker turns to this QA model. Charges may apply.")}</p>
+            <p>{t("Each check sends all saved policies to this QA model in batches of up to {{batchCharacters}} characters. Each batch includes the same speaker turns and may incur a separate charge. Larger knowledge bases take longer to check.", limitLabels)}</p>
             <p>{base.redactionEnabled ? t("External redaction applies to speaker turns only.")
               : t("Redaction is off. Speaker turns may contain personal data.")}</p>
             {base.providerChanged && <p role="alert">{t("Checks are paused. An administrator must review the processing settings and save the knowledge base again.")}</p>}
@@ -257,19 +262,20 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
               />
               <fieldset disabled={!!busy}>
                 <div className="qa-knowledge-actions">
-                  <button type="button" className="secondary-button" disabled={draft.entries.length >= 50}
+                  <button type="button" className="secondary-button" disabled={draft.entries.length >= knowledgeLimits.entries}
                     onClick={() => edit({ ...draft, entries: [...draft.entries, { title: "", text: "" }] })}>{t("Add entry")}</button>
-                  <small>{draft.entries.length} / 50 · {characterCount} / 30,000</small>
-                  <small>{t("Use up to 50 entries and 30,000 characters in total.")}</small>
+                  <small>{t("{{entries}} / {{maxEntries}} entries · {{characters}} / {{maxCharacters}} characters including titles", {
+                    ...limitLabels, entries: formatNumber(draft.entries.length), characters: formatNumber(characterCount),
+                  })}</small>
                 </div>
                 {draft.entries.map((entry, i) => {
-                  const change = (patch: Partial<Entry>) => edit({
+                  const change = (patch: Partial<KnowledgeEntry>) => edit({
                     ...draft, entries: draft.entries.map((item, index) => index === i ? { ...item, ...patch } : item),
                   });
                   return (
                     <article className="qa-knowledge-entry" key={i}>
                       <label>{t("Title")} {i + 1}
-                        <input value={entry.title} maxLength={160} onChange={e => change({ title: e.target.value })} />
+                        <input value={entry.title} maxLength={knowledgeLimits.title} onChange={e => change({ title: e.target.value })} />
                       </label>
                       <label>{t("Approved text")} {i + 1}
                         <textarea value={entry.text} rows={5} onChange={e => change({ text: e.target.value })} />
@@ -295,7 +301,7 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
           {saved && <p role="status">{t("Knowledge base saved for {{company}}.", { company: companyLabel })}</p>}
         </>
       )}
-      {error && <div role="alert" className="error-text">{t(error)}{" "}
+      {error && <div role="alert" className="error-text">{t(error, limitLabels)}{" "}
         {!base && <button type="button" onClick={() => reload(selected)}>{t("Retry")}</button>}
       </div>}
     </section>

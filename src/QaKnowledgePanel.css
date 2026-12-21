@@ -132,8 +132,11 @@
 }
 
 .qa-knowledge-report details summary {
-  color: var(--danger);
   margin: 0;
+}
+
+.qa-knowledge-report .qa-knowledge-errors summary {
+  color: var(--danger);
 }
 
 .qa-knowledge-report ul {

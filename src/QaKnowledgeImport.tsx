@@ -2,23 +2,25 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import type { RequestError } from "./api";
 import { useI18n, type TranslationKey } from "./i18n";
 import {
+  entryCharacters, knowledgeCharacters, knowledgeLimitLabels, knowledgeLimits, type KnowledgeEntry,
+} from "./knowledgeLimits";
+import {
   collectKnowledgeDrop, collectKnowledgeFiles, KNOWLEDGE_IMPORT_ACCEPT,
   type KnowledgeImportResult, type KnowledgeSkipReason,
 } from "./knowledgeImportFiles";
 import { extractWizardScript } from "./qaWizardApi";
 import type { AppSettings } from "./types";
 
-type Entry = { title: string; text: string };
 type Props = {
   settings: AppSettings;
   companyId: number;
-  entries: Entry[];
+  entries: KnowledgeEntry[];
   disabled: boolean;
   onBusy: (busy: boolean) => void;
-  onAppend: (entries: Entry[]) => void;
+  onAppend: (entries: KnowledgeEntry[]) => void;
 };
 type Issue = { path: string; message: TranslationKey };
-type Report = { added: number; issues: Issue[]; stopped: boolean };
+type Report = { added: number; duplicates: string[]; issues: Issue[]; stopped: boolean };
 const skippedMessages: Record<KnowledgeSkipReason, TranslationKey> = {
   unsupported: "Unsupported file type.",
   hidden: "Hidden or temporary file.",
@@ -27,19 +29,20 @@ const skippedMessages: Record<KnowledgeSkipReason, TranslationKey> = {
   limit: "Folder scan limit reached. Select smaller folders.",
 };
 
-function uniqueTitle(hint: string, entries: Entry[]) {
+function uniqueTitle(hint: string, entries: KnowledgeEntry[]) {
   const titles = new Set(entries.map(e => e.title.trim().toLowerCase()));
   const stem = hint.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim();
   let title = stem;
   for (let n = 2; titles.has(title.toLowerCase()); n++) {
     const suffix = " (" + n + ")";
-    title = stem.slice(0, 160 - suffix.length).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + suffix;
+    title = stem.slice(0, knowledgeLimits.title - suffix.length).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + suffix;
   }
   return title;
 }
 
 export function QaKnowledgeImport({ settings, companyId, entries, disabled, onBusy, onAppend }: Props) {
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
+  const limitLabels = knowledgeLimitLabels(formatNumber);
   const filePicker = useRef<HTMLInputElement>(null);
   const folderPicker = useRef<HTMLInputElement | null>(null);
   const job = useRef<AbortController | null>(null);
@@ -60,9 +63,10 @@ export function QaKnowledgeImport({ settings, companyId, entries, disabled, onBu
     const { signal } = controller;
     const next = [...entries];
     const issues: Issue[] = [];
+    const duplicates: string[] = [];
     const normalized = (text: string) => text.trim().replace(/\r\n?/g, "\n");
     const seen = new Set(entries.map(e => normalized(e.text)));
-    let length = entries.reduce((n, e) => n + e.title.trim().length + e.text.trim().length, 0);
+    let length = knowledgeCharacters(entries);
     setReport(undefined);
     setProgress({ index: 0, total: 0, path: "" });
     onBusy(true);
@@ -75,8 +79,9 @@ export function QaKnowledgeImport({ settings, companyId, entries, disabled, onBu
       // Extract sequentially. A failed or oversized document must not discard earlier imports.
       for (const [index, { file, path, title }] of files.entries()) {
         if (signal.aborted) break;
-        if (next.length >= 50 || length >= 30000) {
-          issues.push({ path, message: next.length >= 50 ? "Limit of 50 entries reached." : "Would exceed 30,000 characters." });
+        if (next.length >= knowledgeLimits.entries || length >= knowledgeLimits.characters) {
+          issues.push({ path, message: next.length >= knowledgeLimits.entries
+            ? "Limit of {{maxEntries}} entries reached." : "Would exceed {{maxCharacters}} characters." });
           continue;
         }
         setProgress({ index: index + 1, total: files.length, path });
@@ -85,15 +90,16 @@ export function QaKnowledgeImport({ settings, companyId, entries, disabled, onBu
           if (signal.aborted) break;
           const key = normalized(text);
           const name = uniqueTitle(title, next);
-          const size = name.length + text.trim().length;
+          const entry = { title: name, text };
+          const size = entryCharacters(entry);
           if (!key || text.includes("\0") || !name) {
             issues.push({ path, message: "No readable text." });
           } else if (seen.has(key)) {
-            issues.push({ path, message: "This text is already in the knowledge base." });
-          } else if (length + size > 30000) {
-            issues.push({ path, message: "Would exceed 30,000 characters." });
+            duplicates.push(path);
+          } else if (length + size > knowledgeLimits.characters) {
+            issues.push({ path, message: "Would exceed {{maxCharacters}} characters." });
           } else {
-            next.push({ title: name, text });
+            next.push(entry);
             length += size;
             seen.add(key);
           }
@@ -119,7 +125,7 @@ export function QaKnowledgeImport({ settings, companyId, entries, disabled, onBu
         const added = next.length - entries.length;
         if (added) onAppend(next);
         setProgress(undefined);
-        setReport({ added, issues, stopped: signal.aborted });
+        setReport({ added, duplicates, issues, stopped: signal.aborted });
         onBusy(false);
       }
     }
@@ -159,7 +165,7 @@ export function QaKnowledgeImport({ settings, companyId, entries, disabled, onBu
             ref={node => { folderPicker.current = node; node?.setAttribute("webkitdirectory", ""); }} onChange={pick} />
           <span>{t("Drop files or folders here. Subfolders are included.")}</span>
         </div>
-        <small>{t("TXT, DOC, DOCX, XLS, XLSX or text PDF up to 5 MB each. Import more folders to add to this draft.")}</small>
+        <small>{t("TXT, DOC, DOCX, XLS, XLSX or text PDF up to 5 MB each. You can import the same folder again. Identical text is added only once.")}</small>
         <small>{t("Review imported text and remove private details before saving.")}</small>
       </div>
       {progress && (
@@ -174,11 +180,17 @@ export function QaKnowledgeImport({ settings, companyId, entries, disabled, onBu
         <div className="qa-knowledge-report">
           <span role="status">{report.stopped && t("Import stopped.") + " "}
             {t("Added to draft ({{count}})", { count: report.added })}</span>
+          {!!report.duplicates.length && (
+            <details>
+              <summary>{t("Already included ({{count}})", { count: report.duplicates.length })}</summary>
+              <ul>{report.duplicates.map((path, i) => <li key={i}>{path}</li>)}</ul>
+            </details>
+          )}
           {!!report.issues.length && (
-            <details open>
+            <details open className="qa-knowledge-errors">
               <summary>{t("Skipped items ({{count}})", { count: report.issues.length })}</summary>
               <ul>{report.issues.map(({ path, message }, i) => (
-                <li key={i}>{path && <strong>{path} · </strong>}{t(message)}</li>
+                <li key={i}>{path && <strong>{path} · </strong>}{t(message, limitLabels)}</li>
               ))}</ul>
             </details>
           )}
