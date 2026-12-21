@@ -26,6 +26,11 @@ export const BUILTIN_LOCALIZATION_OPTIONS: UiLocalizationOptionsResponse = {
 };
 
 const messages = {
+  "Setup wizard": { hy: "Կարգավորման օգնական", ru: "Мастер настройки" },
+  "Save or reset changes before opening the wizard.": { hy: "Մինչև օգնականը բացելը պահպանեք կամ չեղարկեք փոփոխությունները։", ru: "Сохраните или сбросьте изменения перед открытием мастера." },
+  "QA section": { hy: "Գնահատման բաժին", ru: "Раздел оценки" },
+  "Choose a section": { hy: "Ընտրեք բաժինը", ru: "Выберите раздел" },
+  "Assign each enabled question to a section and keep at least one enabled question per section.": { hy: "Յուրաքանչյուր ակտիվ հարց կցեք բաժնի։ Յուրաքանչյուր բաժնում պահեք առնվազն մեկ ակտիվ հարց։", ru: "Укажите раздел для каждого активного вопроса и оставьте в каждом разделе хотя бы один активный вопрос." },
   "STT endpoint": { hy: "Խոսքի ճանաչման ծառայության հասցե", ru: "URL службы распознавания речи" },
   "Speaker diarization": { hy: "Խոսնակների տարանջատում", ru: "Разделение говорящих" },
   "Text redaction": { hy: "Տեքստի ապանույնականացում", ru: "Обезличивание текста" },

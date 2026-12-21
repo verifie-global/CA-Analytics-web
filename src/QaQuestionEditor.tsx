@@ -1,6 +1,8 @@
-import type { QaQuestionDefinition } from "./types";
+import { useI18n } from "./i18n";
+import type { QaQuestionDefinition, QaSectionDefinition } from "./types";
 
 type QaQuestionEditorProps = {
+  sections?: QaSectionDefinition[];
   question: QaQuestionDefinition;
   index: number;
   onChange: (nextQuestion: QaQuestionDefinition) => void;
@@ -10,6 +12,7 @@ type QaQuestionEditorProps = {
 };
 
 export function QaQuestionEditor({
+  sections,
   question,
   index,
   onChange,
@@ -17,6 +20,7 @@ export function QaQuestionEditor({
   titleError,
   weightError,
 }: QaQuestionEditorProps) {
+  const { t } = useI18n();
   return (
     <article className="qa-question-editor">
       <div className="editor-group-head">
@@ -40,7 +44,8 @@ export function QaQuestionEditor({
           <span className="qa-field-label">Weight</span>
           <input
             type="number"
-            min="1"
+            min="0.01"
+            step="0.01"
             aria-label="Weight"
             value={question.weight}
             onChange={(event) =>
@@ -49,6 +54,22 @@ export function QaQuestionEditor({
           />
           {weightError ? <span className="field-error">{weightError}</span> : null}
         </label>
+
+        {sections?.length ? (
+          <label className="full-width">
+            <span className="qa-field-label">{t("QA section")}</span>
+            <select
+              value={question.sectionId ?? ""}
+              aria-label={t("QA section")}
+              onChange={(event) => onChange({ ...question, sectionId: event.target.value })}
+            >
+              <option value="" disabled>{t("Choose a section")}</option>
+              {sections.map((section) => (
+                <option key={section.id} value={section.id}>{section.title}</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
 
         <label className="full-width">
           <span className="qa-field-label">Title</span>

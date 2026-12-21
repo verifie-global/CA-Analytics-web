@@ -3916,6 +3916,18 @@ details.scroll-toggle > summary {
   white-space: nowrap;
 }
 
+.qa-wizard-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.qa-wizard-heading .section-heading {
+  margin: 0;
+}
+
 .qa-settings-panel,
 .qa-settings-form {
   display: grid;
@@ -4041,6 +4053,7 @@ details.scroll-toggle > summary {
 .qa-question-grid textarea,
 .qa-settings-grid input,
 .qa-settings-grid select,
+.qa-question-grid select,
 .qa-question-grid input {
   color: var(--ink);
   font-size: 0.95rem;

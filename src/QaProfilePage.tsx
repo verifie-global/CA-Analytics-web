@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useI18n } from "./i18n";
 import { QaQuestionEditor } from "./QaQuestionEditor";
 import {
   DEFAULT_QA_SCORE_MAXIMUM,
@@ -13,6 +14,8 @@ import type {
 } from "./types";
 
 type QaProfilePageProps = {
+  wizardBaseUrl?: string;
+  onReload?: () => void;
   profile: QaProfile | null;
   qaScoringSettings: QaScoringSettings | null;
   loading: boolean;
@@ -27,11 +30,26 @@ type QaProfilePageProps = {
   onSaveQaScoringSettings: (update: QaScoringSettingsUpdate) => Promise<void>;
 };
 
-const createQuestionId = () =>
-  `question-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+function getWizardUrl(baseUrl?: string) {
+  if (!baseUrl) return;
+  try {
+    const url = new URL(baseUrl, window.location.origin);
+    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) return;
+    url.pathname = url.pathname.replace(/\/+$/, "") + "/qa-profile-wizard/index.html";
+    url.search = "";
+    url.hash = "";
+    return url.href;
+  } catch {
+    return;
+  }
+}
 
-const createEmptyQuestion = (): QaQuestionDefinition => ({
+const createQuestionId = () =>
+  `question_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+const createEmptyQuestion = (sectionId?: string): QaQuestionDefinition => ({
   id: createQuestionId(),
+  sectionId,
   title: "",
   description: "",
   weight: 10,
@@ -72,6 +90,8 @@ const qaDefinitionFields: Array<{ key: QaTextareaFieldKey; label: string }> = [
 ];
 
 export function QaProfilePage({
+  wizardBaseUrl,
+  onReload,
   profile,
   qaScoringSettings,
   loading,
@@ -85,6 +105,9 @@ export function QaProfilePage({
   onSave,
   onSaveQaScoringSettings,
 }: QaProfilePageProps) {
+  const { t } = useI18n();
+  const wizardUrl = getWizardUrl(wizardBaseUrl);
+  const [wizardOpened, setWizardOpened] = useState(false);
   const [draftProfile, setDraftProfile] = useState<QaProfile | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [qaScoreMaximumDraft, setQaScoreMaximumDraft] = useState(
@@ -94,6 +117,18 @@ export function QaProfilePage({
     useState<QaScoringMode>(DEFAULT_QA_SCORING_MODE);
   const [durationDraft, setDurationDraft] = useState("");
   const [scoringSettingsDirty, setScoringSettingsDirty] = useState(false);
+  const hasEdits = isDirty || scoringSettingsDirty;
+  const busy = loading || saving || qaScoringSettingsLoading || qaScoringSettingsSaving;
+
+  useEffect(() => {
+    if (!wizardOpened || !onReload || hasEdits || busy) return;
+    const reload = () => {
+      setWizardOpened(false);
+      onReload();
+    };
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [wizardOpened, onReload, hasEdits, busy]);
   const [repeatContactAutoPassEnabledDraft, setRepeatContactAutoPassEnabledDraft] =
     useState(false);
 
@@ -130,7 +165,11 @@ export function QaProfilePage({
     }));
   }, [draftProfile]);
 
-  const hasValidationErrors = questionErrors.some((item) => item.title || item.weight);
+  const sections = draftProfile?.definition.sections ?? [];
+  const enabled = draftProfile?.definition.questions.filter((q) => q.isEnabled) ?? [];
+  const invalidSections = sections.some((s) => !enabled.some((q) => q.sectionId === s.id)) ||
+    (sections.length > 0 && enabled.some((q) => !sections.some((s) => s.id === q.sectionId)));
+  const hasValidationErrors = invalidSections || questionErrors.some((item) => item.title || item.weight);
   const parsedQaScoreMaximum = Number(qaScoreMaximumDraft);
   const qaScoreMaximumValidationError =
     qaScoreMaximumDraft.trim() === "" ||
@@ -195,10 +234,27 @@ export function QaProfilePage({
 
   return (
     <section className="panel qa-settings-panel">
-      <div className="section-heading">
-        <h2>Company QA Profile</h2>
-        <p>Configure the business rules and weighted questions used to score company conversations.</p>
+      <div className="qa-wizard-heading">
+        <div className="section-heading">
+          <h2>Company QA Profile</h2>
+          <p>Configure the business rules and weighted questions used to score company conversations.</p>
+        </div>
+        {wizardUrl && (
+          <button
+            type="button"
+            disabled={hasEdits || busy}
+            onClick={() => {
+              setWizardOpened(true);
+              window.open(wizardUrl, "_blank", "noopener,noreferrer");
+            }}
+          >
+            {t("Setup wizard")} <span aria-hidden="true">↗</span>
+          </button>
+        )}
       </div>
+      {wizardUrl && hasEdits && (
+        <p className="qa-settings-status">{t("Save or reset changes before opening the wizard.")}</p>
+      )}
 
       <div className="qa-scoring-settings-block">
         <div className="editor-group-head">
@@ -434,7 +490,7 @@ export function QaProfilePage({
                   ...draftProfile,
                   definition: {
                     ...draftProfile.definition,
-                    questions: [...draftProfile.definition.questions, createEmptyQuestion()],
+                    questions: [...draftProfile.definition.questions, createEmptyQuestion(sections[0]?.id)],
                   },
                 });
                 setIsDirty(true);
@@ -450,8 +506,14 @@ export function QaProfilePage({
             </p>
           ) : null}
 
+          {invalidSections && (
+            <p className="field-error" role="alert">
+              {t("Assign each enabled question to a section and keep at least one enabled question per section.")}
+            </p>
+          )}
           {draftProfile.definition.questions.map((question, index) => (
             <QaQuestionEditor
+              sections={sections}
               key={question.id || `question-${index}`}
               question={question}
               index={index}

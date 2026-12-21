@@ -1896,6 +1896,7 @@ function App() {
   const [recordedAudioFile, setRecordedAudioFile] = useState<File | null>(null);
   const [recordingUploading, setRecordingUploading] = useState(false);
   const [qaProfile, setQaProfile] = useState<QaProfile | null>(null);
+  const [qaReload, setQaReload] = useState(0);
   const [qaProfileLoading, setQaProfileLoading] = useState(false);
   const [qaProfileSaving, setQaProfileSaving] = useState(false);
   const [qaProfileError, setQaProfileError] = useState("");
@@ -2286,7 +2287,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthorized, settings]);
+  }, [isAuthorized, settings, qaReload]);
 
   useEffect(() => {
     if (!isAuthorized || currentRoute !== "qa-profile") {
@@ -2328,7 +2329,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [currentRoute, isAuthorized, settings]);
+  }, [currentRoute, isAuthorized, settings, qaReload]);
 
   useEffect(
     () => () => {
@@ -4702,6 +4703,8 @@ function App() {
           )
         ) : currentRoute === "qa-profile" ? (
           <QaProfilePage
+            wizardBaseUrl={canManageProcessing ? settings.baseUrl : undefined}
+            onReload={() => setQaReload((value) => value + 1)}
             profile={qaProfile}
             qaScoringSettings={qaScoringSettings}
             loading={qaProfileLoading}
