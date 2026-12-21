@@ -6,13 +6,28 @@ import { QaScoreBadge } from "./QaScoreBadge";
 afterEach(cleanup);
 
 describe("QaScoreBadge", () => {
+  it.each([true, false])("shows partial earned points over the full possible weight (compact=%s)", (compact) => {
+    const props = { compact, score: null, status: "incomplete", maximumScore: 120, possiblePoints: 100 };
+    const view = render(<QaScoreBadge {...props} earnedPoints={45} />);
+    const partial = screen.getByText("45 / 100");
+    expect(partial.closest("[title]")?.getAttribute("title")).toMatch(/partial/i);
+    expect(screen.queryByText(/\/ 120/)).toBeNull();
+
+    view.rerender(<QaScoreBadge {...props} earnedPoints={0} />);
+    expect(screen.getByText("0 / 100")).toBeTruthy();
+
+    view.rerender(<QaScoreBadge {...props} earnedPoints={null} possiblePoints={null} />);
+    expect(screen.getByText("Incomplete")).toBeTruthy();
+  });
+
   it.each([true, false])("distinguishes incomplete, unscored and zero results (compact=%s)", (compact) => {
     const view = render(<QaScoreBadge compact={compact} score={null} status="incomplete" />);
     expect(screen.getByText("Incomplete")).toBeTruthy();
     expect(screen.queryByText("Not scored")).toBeNull();
 
-    view.rerender(<QaScoreBadge compact={compact} score={null} />);
+    view.rerender(<QaScoreBadge compact={compact} score={null} earnedPoints={45} possiblePoints={100} />);
     expect(screen.getByText("Not scored")).toBeTruthy();
+    expect(screen.queryByText("45 / 100")).toBeNull();
 
     view.rerender(<QaScoreBadge compact={compact} score={0} status="scored" />);
     expect(screen.getByText("0 / 100")).toBeTruthy();

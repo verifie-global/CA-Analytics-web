@@ -4964,6 +4964,8 @@ function App() {
                             </span>
                             <QaScoreBadge
                               score={call.qaScore}
+                              earnedPoints={call.qaEarnedPoints}
+                              possiblePoints={call.qaPossiblePoints}
                               isApplicable={call.qaIsApplicable}
                               status={call.qaStatus}
                               notApplicableReason={call.qaNotApplicableReason}

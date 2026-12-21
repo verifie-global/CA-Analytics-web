@@ -40,7 +40,7 @@ const renderSectionPanel = (qa = createSectionQaResult()) => {
 };
 
 describe("QaEvaluationPanel section scoring edits", () => {
-  it("names only sections without applicable questions before entering edit mode", () => {
+  it("shows partial points with the full denominator and names only sections without applicable questions", () => {
     const qa = createSectionQaResult();
     qa.status = "incomplete";
     qa.score = null;
@@ -52,7 +52,8 @@ describe("QaEvaluationPanel section scoring edits", () => {
     );
 
     renderSectionPanel(qa);
-    expect(screen.getByText("Incomplete")).toBeTruthy();
+    expect(screen.getByText("29.17 / 100")).toBeTruthy();
+    expect(screen.queryByText("58.33 / 100")).toBeNull();
     expect(screen.getByText("Section c")).toBeTruthy();
     expect(screen.getByText("Section d")).toBeTruthy();
     expect(screen.queryByText("Section a")).toBeNull();
@@ -145,7 +146,7 @@ describe("QaEvaluationPanel section scoring edits", () => {
 
     fireEvent.change(questionCard.getByLabelText("Result"), { target: { value: "not_applicable" } });
 
-    expect(view.getByText("Not scored")).toBeTruthy();
+    expect(view.getByText("54.17 / 100")).toBeTruthy();
     expect(view.getByText("A QA score requires at least one applicable question in every section.")).toBeTruthy();
     expect(view.queryByText("79.17 / 100")).toBeNull();
     expect(view.getByText("1 changed question")).toBeTruthy();

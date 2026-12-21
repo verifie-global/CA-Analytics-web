@@ -8,6 +8,8 @@ import { useI18n } from "./i18n";
 
 type QaScoreBadgeProps = {
   score?: number | null;
+  earnedPoints?: number | null;
+  possiblePoints?: number | null;
   isApplicable?: boolean | null;
   status?: string | null;
   notApplicableReason?: string | null;
@@ -28,6 +30,8 @@ const getQaScoreTone = (
 
 export function QaScoreBadge({
   score,
+  earnedPoints,
+  possiblePoints,
   isApplicable,
   status,
   notApplicableReason,
@@ -58,9 +62,22 @@ export function QaScoreBadge({
   }
 
   if (score == null) {
+    const incomplete = status?.trim().toLowerCase() === "incomplete";
+    // Keep the saved denominator, including the weights of wholly N/A sections.
+    if (incomplete && earnedPoints != null && Number.isFinite(earnedPoints) &&
+        possiblePoints != null && Number.isFinite(possiblePoints) && possiblePoints > 0) {
+      return (
+        <span
+          className={`qa-badge qa-badge-muted ${compact ? "qa-badge-compact" : ""}`}
+          title={t("Partial QA points. Some sections have no applicable questions.")}
+        >
+          <strong>{formatQaScore(earnedPoints, possiblePoints)}</strong>
+        </span>
+      );
+    }
     return (
       <span className="qa-badge qa-badge-muted">
-        {status?.trim().toLowerCase() === "incomplete" ? t("Incomplete") : t("Not scored")}
+        {incomplete ? t("Incomplete") : t("Not scored")}
       </span>
     );
   }

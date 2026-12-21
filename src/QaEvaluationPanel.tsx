@@ -299,8 +299,10 @@ export function QaEvaluationPanel({
                 <label>{isEditing ? "Preview QA score" : "QA score"}</label>
                 <QaScoreBadge
                   score={isEditing ? preview.score : qa.score}
+                  earnedPoints={isEditing ? preview.earnedPoints : qa.earnedPoints}
+                  possiblePoints={isEditing ? preview.possiblePoints : qa.possiblePoints}
                   isApplicable={qa.isApplicable}
-                  status={qa.status}
+                  status={showIncompleteSections ? "incomplete" : qa.status}
                   notApplicableReason={qa.notApplicableReason}
                   maximumScore={scoreMaximum}
                 />

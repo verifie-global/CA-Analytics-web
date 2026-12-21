@@ -27,6 +27,10 @@ export const BUILTIN_LOCALIZATION_OPTIONS: UiLocalizationOptionsResponse = {
 
 const messages = {
   "Incomplete": { hy: "Թերի", ru: "Оценка неполная" },
+  "Partial QA points. Some sections have no applicable questions.": {
+    hy: "QA-ի մասնակի միավորներ։ Որոշ բաժիններում կիրառելի հարցեր չկան։",
+    ru: "Частичные баллы QA. В некоторых разделах нет применимых вопросов.",
+  },
   "A QA score requires at least one applicable question in every section.": {
     hy: "QA գնահատականը հաշվարկելու համար յուրաքանչյուր բաժնում պետք է լինի առնվազն մեկ կիրառելի հարց։",
     ru: "Для расчёта итоговой оценки QA в каждом разделе нужен хотя бы один применимый вопрос.",
