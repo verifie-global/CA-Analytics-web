@@ -85,12 +85,19 @@ describe("QaProfilePage scoring settings", () => {
     apiToken: "", accessToken: "current-session",
   };
 
-  function mockKnowledge(options: { readOnly?: boolean; conflict?: boolean; wrongCompany?: boolean } = {}) {
+  function mockKnowledge(options: {
+    readOnly?: boolean; conflict?: boolean; wrongCompany?: boolean;
+    entries?: { title: string; text: string }[];
+    extract?: (file: File, signal?: AbortSignal | null) => Response | Promise<Response>;
+  } = {}) {
     const send = vi.fn(async (url: string, init: RequestInit) => {
       const id = Number(url.match(/companies\/(\d+)/)?.[1]);
       const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
       if (url.endsWith("/wizard/companies")) return json([{ id: 1, name: "Home" }, { id: 9, name: "Target" }]);
-      if (url.endsWith("/wizard/extract")) return json({ text: "Imported terms" });
+      if (url.endsWith("/wizard/extract")) {
+        const file = (init.body as FormData).get("file") as File;
+        return options.extract?.(file, init.signal) ?? json({ text: "Imported terms" });
+      }
       if (url.includes("/knowledge-checks?")) return json({ total: 0, items: [] });
       if (!url.endsWith("/knowledge-base")) return json({}, 404);
       if (options.conflict && init.method === "PUT") return json({ message: "Changed" }, 409);
@@ -98,8 +105,9 @@ describe("QaProfilePage scoring settings", () => {
       return json({
         companyId: options.wrongCompany ? id + 1 : id,
         canEdit: !options.readOnly, version: saved ? 8 : 7, automaticEnabled: saved?.automaticEnabled ?? false,
-        entries: options.readOnly ? null : saved?.entries ?? [{ title: "Terms", text: "Policy for " + id }],
-        entryCount: 1, available: true, provider: "Test", model: "QA", providerChanged: false, redactionEnabled: true,
+        entries: options.readOnly ? null : saved?.entries ?? options.entries ?? [{ title: "Terms", text: "Policy for " + id }],
+        entryCount: saved?.entries.length ?? options.entries?.length ?? 1,
+        available: true, provider: "Test", model: "QA", providerChanged: false, redactionEnabled: true,
       });
     });
     vi.stubGlobal("fetch", send);
@@ -171,6 +179,121 @@ describe("QaProfilePage scoring settings", () => {
     expect(await screen.findByText(/Copy your edits before reloading/)).toBeTruthy();
     expect(screen.getByDisplayValue("Imported terms")).toBeTruthy();
     expect(save.disabled).toBe(true);
+  });
+
+  const documentFile = (name: string, relativePath?: string) => {
+    const file = new File([name], name);
+    if (relativePath) Object.defineProperty(file, "webkitRelativePath", { value: relativePath });
+    return file;
+  };
+  const extracted = (text: string, status = 200) => new Response(JSON.stringify({ text }), { status });
+
+  async function openImporter() {
+    renderPage(undefined, { knowledgeSettings: wizardSettings });
+    fireEvent.click(screen.getByRole("button", { name: "Knowledge checks" }));
+    const company = await screen.findByRole("combobox", { name: "Company" }) as HTMLSelectElement;
+    const files = document.querySelector<HTMLInputElement>('.qa-knowledge input[type="file"]:not([webkitdirectory])')!;
+    const folder = document.querySelector<HTMLInputElement>('.qa-knowledge input[webkitdirectory]')!;
+    return { files, folder, company };
+  }
+
+  it("appends files and successive nested folder picks to the same unsaved draft", async () => {
+    const send = mockKnowledge({ extract: file => extracted(file.webkitRelativePath || file.name) });
+    const { files, folder } = await openImporter();
+    expect(files.multiple && folder.multiple).toBe(true);
+    const extensions = [".txt", ".doc", ".docx", ".xls", ".xlsx", ".pdf"];
+    expect(files.accept.split(",").sort()).toEqual(extensions.sort());
+    fireEvent.change(files, { target: { files: extensions.map(ext => documentFile("terms" + ext)) } });
+    expect(await screen.findByText("Added to draft (6)")).toBeTruthy();
+    expect(screen.getByDisplayValue("terms (2)")).toBeTruthy();
+    const first = documentFile("price.xls", "Sales/2026/price.xls");
+    const second = documentFile("price.xls", "Travel/price.xls");
+    fireEvent.change(folder, { target: { files: [first] } });
+    expect(await screen.findByDisplayValue("Sales / 2026 / price")).toBeTruthy();
+    fireEvent.change(folder, { target: { files: [second, first] } });
+    expect(await screen.findByText("This text is already in the knowledge base.")).toBeTruthy();
+    expect(screen.getByDisplayValue("Travel / price")).toBeTruthy();
+    expect(screen.getAllByDisplayValue("Sales / 2026 / price")).toHaveLength(1);
+    expect(screen.getByDisplayValue("Policy for 1")).toBeTruthy();
+    expect(send.mock.calls.some(([, init]) => init.method === "PUT")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Save knowledge base" }));
+    expect(await screen.findByText("Knowledge base saved for Home (#1).")).toBeTruthy();
+    const write = send.mock.calls.find(([, init]) => init.method === "PUT")!;
+    expect(JSON.parse(String(write[1].body)).entries).toHaveLength(9);
+  });
+
+  it("drops two directories together using the selected company and no other tenant", async () => {
+    const send = mockKnowledge({ extract: file => extracted(file.name) });
+    const { company } = await openImporter();
+    fireEvent.change(company, { target: { value: "9" } });
+    await screen.findByDisplayValue("Policy for 9");
+    const items = ["North", "South"].map(name => {
+      const file = documentFile(name + ".doc");
+      const batch = [{ name: file.name, isDirectory: false, file: (receive: (value: File) => void) => receive(file) }];
+      return {
+        kind: "file",
+        webkitGetAsEntry: () => ({
+          name, isDirectory: true,
+          createReader: () => ({ readEntries: (receive: (items: unknown[]) => void) => receive(batch.splice(0)) }),
+        }),
+      };
+    });
+    fireEvent.drop(document.querySelector(".qa-knowledge-drop")!, { dataTransfer: { items } });
+    expect(await screen.findByDisplayValue("South / South")).toBeTruthy();
+    expect(screen.getByDisplayValue("North / North")).toBeTruthy();
+    const posts = send.mock.calls.filter(([, init]) => init.method === "POST");
+    expect(posts).toHaveLength(2);
+    expect(posts.every(([url, init]) => url.endsWith("/companies/9/qa-profile/wizard/extract") &&
+      new Headers(init.headers).get("Authorization") === "Bearer current-session")).toBe(true);
+  });
+
+  it("keeps valid files, names skipped paths and never truncates an oversized policy", async () => {
+    const send = mockKnowledge({ extract: file => {
+      if (file.name === "complex.xls") return extracted("", 413);
+      if (file.name === "protected.doc") return extracted("", 422);
+      return extracted(file.name === "long.txt" ? "X".repeat(30000) : "Good");
+    } });
+    const { files } = await openImporter();
+    const big = documentFile("big.docx");
+    Object.defineProperty(big, "size", { value: 5 * 1024 * 1024 + 1 });
+    fireEvent.change(files, { target: { files: [big, ...["image.png", "complex.xls", "protected.doc", "long.txt", "short.txt"].map(name => documentFile(name))] } });
+    expect(await screen.findByDisplayValue("Good")).toBeTruthy();
+    expect(screen.getByText("Skipped items (5)")).toBeTruthy();
+    const skipped = screen.getAllByRole("listitem").map(node => node.textContent);
+    expect(skipped).toEqual(expect.arrayContaining([
+      expect.stringMatching(/big.docx.*5 MB/), expect.stringMatching(/image.png.*Unsupported/),
+      expect.stringMatching(/complex.xls.*complex/), expect.stringMatching(/protected.doc.*password/),
+      expect.stringMatching(/long.txt.*30,000/),
+    ]));
+    expect(screen.queryByDisplayValue(/^X+/)).toBeNull();
+    expect(send.mock.calls.filter(([, init]) => init.method === "POST")).toHaveLength(4);
+  });
+
+  it("stops before uploading files beyond the 50-entry limit", async () => {
+    const entries = Array.from({ length: 49 }, (_, i) => ({ title: String(i), text: "Text " + i }));
+    const send = mockKnowledge({ entries, extract: file => extracted(file.name) });
+    const { files } = await openImporter();
+    fireEvent.change(files, { target: { files: [documentFile("one.txt"), documentFile("two.txt")] } });
+    expect(await screen.findByText("Limit of 50 entries reached.")).toBeTruthy();
+    expect(screen.getByDisplayValue("one.txt")).toBeTruthy();
+    expect(screen.queryByDisplayValue("two.txt")).toBeNull();
+    expect(send.mock.calls.filter(([, init]) => init.method === "POST")).toHaveLength(1);
+  });
+
+  it("locks the company during extraction, lets Stop abort, and retains only completed files", async () => {
+    const send = mockKnowledge({ extract: (file, signal) => file.name === "two.doc"
+      ? new Promise((_, reject) => signal?.addEventListener("abort", () => reject(new Error("aborted"))))
+      : extracted(file.name) });
+    const { files, company } = await openImporter();
+    fireEvent.change(files, { target: { files: ["one.doc", "two.doc", "three.doc"].map(name => documentFile(name)) } });
+    expect(await screen.findByText(/Importing 2 of 3.*two.doc/)).toBeTruthy();
+    expect(company.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(await screen.findByText(/Import stopped/)).toBeTruthy();
+    expect(company.disabled).toBe(false);
+    expect(screen.getByDisplayValue("one.doc")).toBeTruthy();
+    expect(send.mock.calls.filter(([, init]) => init.method === "POST")).toHaveLength(2);
+    expect(send.mock.calls.some(([, init]) => init.method === "PUT")).toBe(false);
   });
 
   it("only offers home call review when the server withholds editing permission", async () => {

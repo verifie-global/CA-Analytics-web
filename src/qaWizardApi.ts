@@ -31,10 +31,10 @@ export const getWizardProfile = (settings: AppSettings, id: number, signal?: Abo
 export const getWizardGenerator = (settings: AppSettings, id: number) =>
   request<WizardGenerator>(settings, path(id) + "/generator", options);
 
-export function extractWizardScript(settings: AppSettings, id: number, file: File) {
+export function extractWizardScript(settings: AppSettings, id: number, file: File, signal?: AbortSignal) {
   const body = new FormData();
   body.append("file", file);
-  return request<{ text: string }>(settings, path(id) + "/extract", { ...options, method: "POST", body });
+  return request<{ text: string }>(settings, path(id) + "/extract", { ...options, method: "POST", body, signal });
 }
 
 export const generateWizardDraft = (settings: AppSettings, id: number, input: {

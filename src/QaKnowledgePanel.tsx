@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { request, type RequestError } from "./api";
 import { useI18n, type TranslationKey } from "./i18n";
 import { KnowledgeCallReview } from "./KnowledgeCallReview";
-import { extractWizardScript, getWizardCompanies, type WizardCompany } from "./qaWizardApi";
+import { QaKnowledgeImport } from "./QaKnowledgeImport";
+import { getWizardCompanies, type WizardCompany } from "./qaWizardApi";
 import type { AppSettings } from "./types";
 import "./QaKnowledgePanel.css";
 
@@ -96,7 +97,6 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
   const [error, setError] = useState<TranslationKey>();
   const [conflict, setConflict] = useState(false);
   const [saved, setSaved] = useState(false);
-  const filePicker = useRef<HTMLInputElement>(null);
   const ownCompany = selected === home;
   const company = companies.find(item => item.id === selected);
   const companyLabel = company ? label(company) : session.companyName
@@ -129,11 +129,11 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
   }, [canSelect, session, home, listAttempt]);
 
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && busy !== "import") return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [dirty, busy]);
 
   const mayLeave = () => !busy && (!dirty || window.confirm(t("Discard unsaved knowledge changes?")));
   function reload(next: number) {
@@ -153,23 +153,6 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
     setDraft(next);
     setSaved(false);
     if (!conflict) setError(undefined);
-  }
-
-  async function importText(file: File) {
-    if (!draft || busy || draft.entries.length >= 50) return;
-    if (file.size > 5 * 1024 * 1024) return setError("File exceeds 5 MB.");
-    setBusy("import");
-    setError(undefined);
-    setSaved(false);
-    try {
-      const { text } = await extractWizardScript(session, selected, file);
-      if (!text.trim()) throw new Error("Empty text");
-      edit({ ...draft, entries: [...draft.entries, { title: file.name.replace(/\.[^.]*$/, "").slice(0, 160), text }] });
-    } catch {
-      setError("Import failed. Paste the approved text or try a different file.");
-    } finally {
-      setBusy(null);
-    }
   }
 
   async function save() {
@@ -259,16 +242,26 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
                   </label>
                   <small>{t("Only calls created after activation are checked on completion.")}</small>
                 </div>
+              </fieldset>
+              <QaKnowledgeImport
+                key={selected}
+                settings={session}
+                companyId={selected}
+                entries={draft.entries}
+                disabled={!!busy || conflict || base.companyId !== selected}
+                onBusy={importing => {
+                  setBusy(importing ? "import" : null);
+                  if (importing) { setError(undefined); setSaved(false); }
+                }}
+                onAppend={entries => edit({ ...draft, entries })}
+              />
+              <fieldset disabled={!!busy}>
                 <div className="qa-knowledge-actions">
                   <button type="button" className="secondary-button" disabled={draft.entries.length >= 50}
                     onClick={() => edit({ ...draft, entries: [...draft.entries, { title: "", text: "" }] })}>{t("Add entry")}</button>
-                  <button type="button" className="secondary-button" disabled={draft.entries.length >= 50 || conflict}
-                    onClick={() => filePicker.current?.click()}>{t("Import text")}</button>
-                  <input type="file" hidden ref={filePicker} accept=".txt,.docx,.pdf"
-                    onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void importText(f); }} />
                   <small>{draft.entries.length} / 50 · {characterCount} / 30,000</small>
+                  <small>{t("Use up to 50 entries and 30,000 characters in total.")}</small>
                 </div>
-                <small>{t("Import TXT, DOCX or text PDF up to 5 MB. Review the text and remove private details before saving.")}</small>
                 {draft.entries.map((entry, i) => {
                   const change = (patch: Partial<Entry>) => edit({
                     ...draft, entries: draft.entries.map((item, index) => index === i ? { ...item, ...patch } : item),
@@ -299,7 +292,6 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
               </fieldset>
             </form>
           )}
-          {busy === "import" && <p role="status">{t("Loading…")}</p>}
           {saved && <p role="status">{t("Knowledge base saved for {{company}}.", { company: companyLabel })}</p>}
         </>
       )}
