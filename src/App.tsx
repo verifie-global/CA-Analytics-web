@@ -4713,6 +4713,7 @@ function App() {
           )
         ) : currentRoute === "qa-profile" ? (
           <QaProfilePage
+            knowledgeSettings={settings.userId != null && settings.accessToken && !settings.apiToken ? settings : undefined}
             wizardSettings={canManageProcessing ? settings : undefined}
             onReload={() => setQaReload((value) => value + 1)}
             profile={qaProfile}

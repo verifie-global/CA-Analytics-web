@@ -69,30 +69,6 @@ describe("ProcessingSettingsPage", () => {
 
   afterEach(cleanup);
 
-  it("opens Knowledge checks on the configured API without forwarding the session", async () => {
-    const account = { ...settings, baseUrl: "https://analytics.example.com:8443/gateway/" };
-    render(<ProcessingSettingsPage settings={account} sttSettings={sttSettings} />);
-    const link = await screen.findByRole("link", { name: "Knowledge checks" });
-    expect(link.getAttribute("href")).toBe("https://analytics.example.com:8443/gateway/knowledge-checks/index.html");
-    expect(link.getAttribute("target")).toBe("_blank");
-    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
-  });
-
-  it.each(["javascript:alert(1)", "https://user:secret@example.com/", "https://example.com/?token=secret",
-    "https://example.com/#secret", "invalid", "ftp://example.com/"])(
-    "omits the link when the API address is unsafe (%s)", async (baseUrl) => {
-      render(<ProcessingSettingsPage settings={{ ...settings, baseUrl }} sttSettings={sttSettings} />);
-      await screen.findByRole("form", { name: "QA evaluation" });
-      expect(screen.queryByRole("link", { name: "Knowledge checks" })).toBeNull();
-    },
-  );
-
-  it("withholds the link when an administrator session is unavailable", async () => {
-    render(<ProcessingSettingsPage settings={settings} sttSettings={{ ...sttSettings, forbidden: true }} />);
-    await screen.findByRole("form", { name: "QA evaluation" });
-    expect(screen.queryByRole("link", { name: "Knowledge checks" })).toBeNull();
-  });
-
   it("shows the STT configuration alongside the processing stages", async () => {
     render(<ProcessingSettingsPage settings={settings} sttSettings={sttSettings} />);
 

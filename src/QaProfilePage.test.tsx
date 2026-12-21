@@ -85,6 +85,117 @@ describe("QaProfilePage scoring settings", () => {
     apiToken: "", accessToken: "current-session",
   };
 
+  function mockKnowledge(options: { readOnly?: boolean; conflict?: boolean; wrongCompany?: boolean } = {}) {
+    const send = vi.fn(async (url: string, init: RequestInit) => {
+      const id = Number(url.match(/companies\/(\d+)/)?.[1]);
+      const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
+      if (url.endsWith("/wizard/companies")) return json([{ id: 1, name: "Home" }, { id: 9, name: "Target" }]);
+      if (url.endsWith("/wizard/extract")) return json({ text: "Imported terms" });
+      if (url.includes("/knowledge-checks?")) return json({ total: 0, items: [] });
+      if (!url.endsWith("/knowledge-base")) return json({}, 404);
+      if (options.conflict && init.method === "PUT") return json({ message: "Changed" }, 409);
+      const saved = init.method === "PUT" ? JSON.parse(String(init.body)) : null;
+      return json({
+        companyId: options.wrongCompany ? id + 1 : id,
+        canEdit: !options.readOnly, version: saved ? 8 : 7, automaticEnabled: saved?.automaticEnabled ?? false,
+        entries: options.readOnly ? null : saved?.entries ?? [{ title: "Terms", text: "Policy for " + id }],
+        entryCount: 1, available: true, provider: "Test", model: "QA", providerChanged: false, redactionEnabled: true,
+      });
+    });
+    vi.stubGlobal("fetch", send);
+    return send;
+  }
+
+  it("edits only the selected company's knowledge with the original session and no QA profile", async () => {
+    const send = mockKnowledge();
+    const saveScores = renderPage(undefined, { profile: null, knowledgeSettings: wizardSettings });
+    fireEvent.click(screen.getByRole("button", { name: "Knowledge checks" }));
+    const company = await screen.findByRole("combobox", { name: "Company" });
+    expect((company as HTMLSelectElement).value).toBe("1");
+    fireEvent.change(screen.getByLabelText("Approved text 1"), { target: { value: "Unsaved" } });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.change(company, { target: { value: "9" } });
+    expect(screen.getByDisplayValue("Unsaved")).toBeTruthy();
+    expect((company as HTMLSelectElement).value).toBe("1");
+    fireEvent.change(company, { target: { value: "9" } });
+    expect(await screen.findByDisplayValue("Policy for 9")).toBeTruthy();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "Review calls" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Approved text 1"), { target: { value: "Returns in 30 days" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Check new calls automatically" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save knowledge base" }));
+    expect(await screen.findByText("Knowledge base saved for Target (#9).")).toBeTruthy();
+    const writes = send.mock.calls.filter(([, init]) => init.method === "PUT");
+    expect(writes).toHaveLength(1);
+    const [url, init] = writes[0];
+    expect(url).toBe("https://api.example.test/api/companies/9/knowledge-base");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer current-session");
+    expect(JSON.parse(String(init.body))).toEqual({
+      version: 7, automaticEnabled: true, entries: [{ title: "Terms", text: "Returns in 30 days" }],
+      expectedProvider: "Test", expectedModel: "QA", redactionEnabled: true,
+    });
+    expect(send.mock.calls.some(([path]) => path.includes("/knowledge-checks?"))).toBe(false);
+    expect(wizardSettings.companyId).toBe("1");
+    expect(saveScores).not.toHaveBeenCalled();
+  });
+
+  it("opens the inline knowledge panel from the QA profile hash and returns without signing in again", async () => {
+    mockKnowledge();
+    window.history.replaceState({}, "", "/settings/qa-profile#knowledge-checks");
+    try {
+      renderPage(undefined, { knowledgeSettings: wizardSettings });
+      expect(await screen.findByDisplayValue("Policy for 1")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Review calls" }));
+      expect(await screen.findByLabelText("Conversation ID")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Knowledge checks", pressed: true })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "QA scoring", pressed: false }));
+      expect(window.location.hash).toBe("");
+      expect(screen.getByRole("button", { name: "Knowledge checks", pressed: false })).toBeTruthy();
+    } finally {
+      window.history.replaceState({}, "", "/");
+    }
+  });
+
+  it("keeps imported knowledge changes after a version conflict and prevents stale writes", async () => {
+    const send = mockKnowledge({ conflict: true });
+    renderPage(undefined, { knowledgeSettings: { ...wizardSettings, companyId: "9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Knowledge checks" }));
+    await screen.findByDisplayValue("Policy for 9");
+    expect(screen.queryByRole("combobox", { name: "Company" })).toBeNull();
+    const file = new File(["Imported terms"], "policy.txt", { type: "text/plain" });
+    fireEvent.change(document.querySelector('.qa-knowledge input[type="file"]')!, { target: { files: [file] } });
+    expect(await screen.findByDisplayValue("Imported terms")).toBeTruthy();
+    expect(send.mock.calls.some(([url]) => url.endsWith("/companies/9/qa-profile/wizard/extract"))).toBe(true);
+    const save = screen.getByRole("button", { name: "Save knowledge base" }) as HTMLButtonElement;
+    fireEvent.click(save);
+    expect(await screen.findByText(/Copy your edits before reloading/)).toBeTruthy();
+    expect(screen.getByDisplayValue("Imported terms")).toBeTruthy();
+    expect(save.disabled).toBe(true);
+  });
+
+  it("only offers home call review when the server withholds editing permission", async () => {
+    const send = mockKnowledge({ readOnly: true });
+    renderPage(undefined, { knowledgeSettings: { ...wizardSettings, userRole: "reviewer" } });
+    fireEvent.click(screen.getByRole("button", { name: "Knowledge checks" }));
+    expect(await screen.findByLabelText("Conversation ID")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save knowledge base" })).toBeNull();
+    expect(send.mock.calls.every(([url]) => url.includes("/companies/1/knowledge-"))).toBe(true);
+  });
+
+  it("rejects a knowledge response for the wrong company", async () => {
+    mockKnowledge({ wrongCompany: true });
+    renderPage(undefined, { knowledgeSettings: wizardSettings });
+    fireEvent.click(screen.getByRole("button", { name: "Knowledge checks" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save knowledge base" })).toBeNull();
+    expect(screen.queryByLabelText("Conversation ID")).toBeNull();
+  });
+
+  it("does not expose knowledge management with company API credentials", () => {
+    renderPage(undefined, { knowledgeSettings: { ...wizardSettings, apiToken: "company" } });
+    expect(screen.queryByRole("button", { name: "Knowledge checks" })).toBeNull();
+  });
+
   function mockWizard(configured = false, conflict = false) {
     const send = vi.fn(async (url: string, init: RequestInit) => {
       const id = Number(url.match(/companies\/(\d+)/)?.[1]);

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { REPEAT_CALL_HELP, useI18n } from "./i18n";
 import { QaQuestionEditor } from "./QaQuestionEditor";
 import { QaProfileWizard } from "./QaProfileWizard";
+import { QaKnowledgePanel, QaProfileHeader } from "./QaKnowledgePanel";
 import {
   DEFAULT_QA_SCORE_MAXIMUM,
   DEFAULT_QA_SCORING_MODE,
@@ -16,6 +17,7 @@ import type {
 } from "./types";
 
 type QaProfilePageProps = {
+  knowledgeSettings?: AppSettings;
   wizardSettings?: AppSettings;
   onReload?: () => void;
   profile: QaProfile | null;
@@ -78,6 +80,7 @@ const qaDefinitionFields: Array<{ key: QaTextareaFieldKey; label: string }> = [
 ];
 
 export function QaProfilePage({
+  knowledgeSettings,
   wizardSettings,
   onReload,
   profile,
@@ -95,6 +98,17 @@ export function QaProfilePage({
 }: QaProfilePageProps) {
   const { t } = useI18n();
   const [wizardSession, setWizardSession] = useState<AppSettings | null>(null);
+  const [knowledgeOpen, setKnowledgeOpen] = useState(() => window.location.hash === "#knowledge-checks");
+  useEffect(() => {
+    const openFromHash = () => {
+      if (!wizardSession && window.location.hash === "#knowledge-checks") setKnowledgeOpen(true);
+    };
+    window.addEventListener("hashchange", openFromHash);
+    return () => window.removeEventListener("hashchange", openFromHash);
+  }, [wizardSession]);
+  const hasKnowledgeAccess = knowledgeSettings?.accessToken && !knowledgeSettings.apiToken &&
+    knowledgeSettings.userId != null && Number.isSafeInteger(Number(knowledgeSettings.companyId)) &&
+    Number(knowledgeSettings.companyId) > 0;
   const canOpenWizard = wizardSettings?.accessToken && !wizardSettings.apiToken && wizardSettings.userId != null;
   const [draftProfile, setDraftProfile] = useState<QaProfile | null>(null);
   const [isDirty, setIsDirty] = useState(false);
@@ -201,15 +215,34 @@ export function QaProfilePage({
     );
   }
 
-  const wizardButton = canOpenWizard && (
-    <button type="button" disabled={hasEdits || busy} onClick={() => setWizardSession(wizardSettings)}>
-      {t("Setup wizard")}
-    </button>
+  if (knowledgeOpen && hasKnowledgeAccess && knowledgeSettings) {
+    return (
+      <QaKnowledgePanel
+        key={JSON.stringify([knowledgeSettings.companyId, knowledgeSettings.userId, knowledgeSettings.baseUrl, knowledgeSettings.accessToken])}
+        settings={knowledgeSettings}
+        onClose={() => {
+          if (window.location.hash === "#knowledge-checks")
+            window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+          setKnowledgeOpen(false);
+        }}
+      />
+    );
+  }
+
+  const profileHeader = (
+    <QaProfileHeader onSwitch={hasKnowledgeAccess ? () => setKnowledgeOpen(true) : undefined}>
+      {canOpenWizard && (
+        <button type="button" disabled={hasEdits || busy} onClick={() => setWizardSession(wizardSettings)}>
+          {t("Setup wizard")}
+        </button>
+      )}
+    </QaProfileHeader>
   );
 
   if (loading && !draftProfile) {
     return (
       <section className="panel qa-settings-panel">
+        {profileHeader}
         <div className="empty-state">
           <h3>Loading QA profile</h3>
           <p>Fetching your company QA tuning profile.</p>
@@ -221,10 +254,10 @@ export function QaProfilePage({
   if (!draftProfile) {
     return (
       <section className="panel qa-settings-panel">
+        {profileHeader}
         <div className="empty-state">
           <h3>QA profile not available</h3>
           <p>We could not load the current QA profile.</p>
-          {wizardButton}
         </div>
       </section>
     );
@@ -232,13 +265,7 @@ export function QaProfilePage({
 
   return (
     <section className="panel qa-settings-panel">
-      <div className="qa-wizard-heading">
-        <div className="section-heading">
-          <h2>Company QA Profile</h2>
-          <p>Configure the business rules and weighted questions used to score company conversations.</p>
-        </div>
-        {wizardButton}
-      </div>
+      {profileHeader}
       {canOpenWizard && hasEdits && (
         <p className="qa-settings-status">{t("Save or reset changes before opening the wizard.")}</p>
       )}
