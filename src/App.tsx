@@ -3034,10 +3034,7 @@ function App() {
     setQaRecalculateError("");
 
     try {
-      const result = await recalculateQaScore(settings, detail.conversationId, signal, locale);
-      if (signal.aborted) return;
-      // Older APIs may return 204. Only then do we need another call-detail request.
-      const nextQa = result ?? (await fetchCallDetail(settings, detail.conversationId, signal)).qa;
+      const nextQa = await recalculateQaScore(settings, detail.conversationId, signal, locale, detail.qa ?? null);
       if (signal.aborted) return;
       if (!nextQa) {
         setQaRecalculateError(t("Unable to confirm the QA result. Refresh the call in a few minutes before trying again."));

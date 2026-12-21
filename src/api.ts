@@ -2213,70 +2213,138 @@ function qaErrorMessage(body: unknown) {
     ? message : undefined;
 }
 
+// A transport failure does not tell us whether the worker accepted or saved a request.
+// Only these ambiguous failures may trigger a read-only status check.
+class UnconfirmedQaResult extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+  }
+}
+
+type QaReply = { jobId: string } | { qa: QaResult | null };
+
+async function readQaReply(
+  settings: AppSettings, path: string, conversationId: string,
+  method: "GET" | "POST", signal: AbortSignal, unavailable: string,
+): Promise<QaReply> {
+  let response: Response;
+  let text: string;
+  try {
+    response = await fetch(buildUrl(settings, path), {
+      method,
+      headers: authHeaders(settings, method === "POST" ? { Prefer: "respond-async" } : undefined),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+      cache: "no-store",
+      redirect: "error",
+    });
+    text = (await response.text()).trim();
+  } catch {
+    signal.throwIfAborted();
+    throw new UnconfirmedQaResult(unavailable);
+  }
+  signal.throwIfAborted();
+  const { status } = response;
+  if (status === 204 || (status === 200 && !text)) return { qa: null };
+  let body: unknown;
+  try { body = JSON.parse(text); } catch { /* Never show gateway markup. */ }
+  const invalid = new UnconfirmedQaResult(`${unavailable} (HTTP ${status})`, status);
+  if (!response.ok) {
+    const message = qaErrorMessage(body);
+    if (message) throw createRequestError(`${message} (HTTP ${status})`, status);
+    if ([502, 503, 504].includes(status)) throw invalid;
+    throw createRequestError(invalid.message, status);
+  }
+
+  const record = asRecord(body);
+  if ((record.companyId != null && String(record.companyId) !== String(settings.companyId)) ||
+      (record.conversationId != null && record.conversationId !== conversationId))
+    throw createRequestError(invalid.message, status);
+  if (status === 202) {
+    const id = readString(record, "jobId");
+    if (!id || !/^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(id))
+      throw createRequestError(invalid.message, status);
+    return { jobId: id };
+  }
+
+  // Legacy synchronous APIs can return a direct result instead of the wrapper.
+  const qa = asRecord(record.qa ?? record);
+  if (!["score", "qaScore", "isApplicable", "evaluation"].some(key => key in qa)) throw invalid;
+  return { qa: normalizeRecalculatedQaResult(body) };
+}
+
+function isNewQaEvaluation(qa: QaResult | null, previous: QaResult | null): qa is QaResult {
+  if (!qa || qa.manualCorrection || qa.status === "pending" || !qa.evaluation?.generatedAtUtc) return false;
+  const generated = Date.parse(qa.evaluation.generatedAtUtc);
+  const prior = previous?.evaluation?.generatedAtUtc;
+  return Number.isFinite(generated) && (!prior || generated > Date.parse(prior));
+}
+
 export async function recalculateQaScore(
   settings: AppSettings,
   conversationId: string,
   signal?: AbortSignal,
   locale: LocaleCode = settings.preferredLocale ?? "en",
+  // Pass null for an unscored call. Without a baseline we cannot confirm freshness.
+  previousQa?: QaResult | null,
 ): Promise<QaResult | null> {
   const path = `/api/companies/${settings.companyId}/calls/${encodeURIComponent(conversationId)}/qa-score/recalculate`;
   const timeout = AbortSignal.timeout(15 * 60_000);
   const active = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const unavailable = translate(locale, "Unable to confirm the QA result. Refresh the call in a few minutes before trying again.");
+  const disconnected = translate(locale, "Connection lost. Reopen the call after reconnecting to check for a saved score.");
+  active.throwIfAborted();
+  if (typeof navigator !== "undefined" && navigator.onLine === false)
+    throw new Error(translate(locale, "You are offline. Reconnect before starting QA recalculation."));
+
   let jobId: string | undefined;
   let retries = 0;
+  let checks = 0;
+  let recovering: UnconfirmedQaResult | undefined;
   try {
     for (;;) {
       active.throwIfAborted();
-      if (jobId) await qaPollDelay(active);
-      let response: Response;
-      let text: string;
+      if (jobId || recovering) await qaPollDelay(active);
+      // A POST is never replayed, even when its response was lost.
+      const suffix = recovering ? "/current" : jobId ? "/" + jobId : "";
+      if (recovering) checks++;
+      let reply: QaReply;
       try {
-        // Never replay the POST. A disconnected client cannot tell if the job was accepted.
-        response = await fetch(buildUrl(settings, jobId ? `${path}/${jobId}` : path), {
-          method: jobId ? "GET" : "POST",
-          headers: authHeaders(settings, jobId ? undefined : { Prefer: "respond-async" }),
-          signal: active,
-          cache: "no-store",
-          redirect: "error",
-        });
-        text = (await response.text()).trim();
-      } catch {
-        active.throwIfAborted();
-        if (jobId && retries++ < 2) continue;
-        throw new Error(unavailable);
-      }
-      active.throwIfAborted();
-      const { status } = response;
-      if (status === 204 || (status === 200 && !text)) return null;
-      let body: unknown;
-      try { body = JSON.parse(text); } catch { /* Ignore gateway HTML and malformed responses. */ }
-      const message = qaErrorMessage(body);
-      const invalidResponse = createRequestError(`${unavailable} (HTTP ${status})`, status);
-      if (!response.ok) {
-        if (message) throw createRequestError(`${message} (HTTP ${status})`, status);
-        if (jobId && [502, 503, 504].includes(status) && retries++ < 2) continue;
-        throw invalidResponse;
-      }
-
-      const record = asRecord(body);
-      if (status === 202) {
-        const id = readString(record, "jobId");
-        if (!id || !/^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(id) ||
-            (jobId && id !== jobId)) throw invalidResponse;
-        jobId = id;
-        retries = 0;
+        reply = await readQaReply(settings, path + suffix, conversationId, suffix ? "GET" : "POST", active, unavailable);
+      } catch (error) {
+        // A restart can clear the job ID while the saved evaluation remains in the database.
+        if (jobId && !recovering && previousQa !== undefined && checks < 3 &&
+            (error as RequestError)?.status === 404) {
+          recovering = new UnconfirmedQaResult(unavailable, 404);
+          continue;
+        }
+        if (!(error instanceof UnconfirmedQaResult)) throw error;
+        if (!recovering && jobId && retries++ < 2) continue;
+        if (previousQa === undefined) throw error;
+        if (checks >= 3) {
+          if (recovering?.status) throw recovering;
+          if (error.status) throw error;
+          throw new Error(disconnected);
+        }
+        recovering ??= error;
         continue;
       }
 
-      // Older deployments return a synchronous score, either wrapped in qa or directly.
-      const qa = asRecord(record.qa ?? record);
-      if (!["score", "qaScore", "isApplicable", "evaluation"].some((key) => key in qa)) {
-        throw invalidResponse;
+      if ("jobId" in reply) {
+        if (jobId && reply.jobId !== jobId) throw new Error(unavailable);
+        jobId = reply.jobId;
+        recovering = undefined;
+        retries = 0;
+        continue;
       }
-      return normalizeRecalculatedQaResult(body);
+      if (!recovering && (reply.qa || previousQa === undefined)) return reply.qa;
+      if (previousQa !== undefined && isNewQaEvaluation(reply.qa, previousQa)) return reply.qa;
+      // A lost acknowledgement can precede queue admission. Give it a short grace period.
+      if (checks >= 3)
+        throw new Error(translate(locale, "No active QA job or new result was found. You can try again."));
+      recovering ??= new UnconfirmedQaResult(unavailable);
     }
   } catch (error) {
+    signal?.throwIfAborted();
     if (timeout.aborted) throw new Error(unavailable);
     throw error;
   }

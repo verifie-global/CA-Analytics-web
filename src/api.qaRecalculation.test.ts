@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { recalculateQaScore } from "./api";
 import { createSectionQaResult } from "./qaSectionScoring.testFixtures";
+import type { QaResult } from "./types";
 
 const settings = {
   baseUrl: "https://api.example.test/",
@@ -153,5 +154,151 @@ describe("recalculateQaScore", () => {
     await expect(result).rejects.toMatchObject({ name: "AbortError" });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("recovering a QA recalculation when the previous result is known", () => {
+  const generated = (generatedAtUtc: string): QaResult => {
+    const qa = createSectionQaResult();
+    return { ...qa, evaluation: { ...qa.evaluation!, generatedAtUtc } };
+  };
+  const previous = generated("2026-12-21T11:00:00Z");
+  const newer = generated("2026-12-21T11:01:00Z");
+  const current = (qa: QaResult) => Response.json({ companyId: 123, conversationId: callId, qa });
+  const noJob = () => new Response(null, { status: 204 });
+  const checkRequests = (send: ReturnType<typeof mockRequests>, ...gets: string[]) => {
+    expect(send.mock.calls.map(([url, init]) => [url, init?.method ?? "GET"])).toEqual([
+      [path, "POST"],
+      ...gets.map((suffix) => [path + "/" + suffix, "GET"]),
+    ]);
+  };
+
+  it("finds the running job after a lost POST response and resumes polling it", async () => {
+    vi.useFakeTimers();
+    const send = mockRequests()
+      .mockRejectedValueOnce(new TypeError("Network connection lost"))
+      .mockResolvedValueOnce(pending())
+      .mockResolvedValueOnce(Response.json({ qa: newer }));
+    const result = recalculateQaScore(settings, callId, undefined, "en", null);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(send).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2001);
+    await expect(result).resolves.toMatchObject(newer);
+    checkRequests(send, "current", jobId);
+    expect(new Headers(send.mock.calls[1][1]?.headers).get("Authorization")).toBe("Bearer jwt-token");
+  });
+
+  it.each([
+    ["unchanged", newer],
+    ["null", { ...newer, status: "incomplete", score: null, earnedPoints: 45 }],
+  ] as const)("recovers a newer evaluation after failed job polls even when the score is %s", async (_, qa) => {
+    vi.useFakeTimers();
+    const send = mockRequests(pending(), gateway(502), gateway(503), gateway(504), current(qa));
+    const result = recalculateQaScore(settings, callId, undefined, "en", previous);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(result).resolves.toMatchObject(qa);
+    checkRequests(send, jobId, jobId, jobId, "current");
+  });
+
+  it.each([
+    ["no saved result", noJob],
+    ["the previous evaluation", () => current(previous)],
+    ["an older evaluation", () => current(generated("2026-12-21T10:59:00Z"))],
+    ["an undated evaluation", () => current(createSectionQaResult())],
+    ["a manual correction", () => current({ ...newer, manualCorrection: { reason: "Reviewed" } })],
+    ["a pending evaluation", () => current({ ...newer, status: "pending", score: null })],
+  ] as const)("stops after three checks when the call has %s", async (_, response) => {
+    vi.useFakeTimers();
+    const send = mockRequests(gateway(504), response(), response(), response());
+    const failed = expect(recalculateQaScore(settings, callId, undefined, "en", previous))
+      .rejects.toThrow(/No active QA job/);
+    await vi.advanceTimersByTimeAsync(5999);
+    checkRequests(send, "current", "current");
+    await vi.advanceTimersByTimeAsync(1);
+    await failed;
+    checkRequests(send, "current", "current", "current");
+  });
+
+  it("recovers a saved score when a restart clears the job ID", async () => {
+    vi.useFakeTimers();
+    const send = mockRequests(pending(), Response.json({ message: "Job unavailable" }, { status: 404 }), current(newer));
+    const result = recalculateQaScore(settings, callId, undefined, "en", previous);
+    await vi.advanceTimersByTimeAsync(4000);
+    await expect(result).resolves.toMatchObject(newer);
+    checkRequests(send, jobId, "current");
+  });
+
+  it("recovers a saved evaluation after the POST response body disconnects", async () => {
+    vi.useFakeTimers();
+    const broken = pending();
+    vi.spyOn(broken, "text").mockRejectedValueOnce(new TypeError("Interrupted"));
+    const send = mockRequests(broken, current(newer));
+    const result = recalculateQaScore(settings, callId, undefined, "en", null);
+    await vi.advanceTimersByTimeAsync(2000);
+    await expect(result).resolves.toMatchObject(newer);
+    checkRequests(send, "current");
+  });
+
+  it("makes no request when the browser is already offline", async () => {
+    vi.stubGlobal("navigator", { onLine: false });
+    const send = mockRequests();
+    await expect(recalculateQaScore(settings, callId, undefined, "en", null)).rejects.toThrow(/offline/);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("does not retry scoring if the connection stays down", async () => {
+    vi.useFakeTimers();
+    const send = mockRequests().mockRejectedValue(new TypeError("Network lost"));
+    const failed = expect(recalculateQaScore(settings, callId, undefined, "en", previous))
+      .rejects.toThrow(/Connection lost/);
+    await vi.advanceTimersByTimeAsync(6000);
+    await failed;
+    checkRequests(send, "current", "current", "current");
+  });
+
+  it("surfaces expired authentication during recovery immediately", async () => {
+    vi.useFakeTimers();
+    const send = mockRequests(gateway(502), Response.json({ message: "Unauthorized" }, { status: 401 }));
+    const failed = expect(recalculateQaScore(settings, callId, undefined, "en", previous))
+      .rejects.toMatchObject({ status: 401 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await failed;
+    checkRequests(send, "current");
+  });
+
+  it("cancels the remaining recovery checks when the user leaves the call", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const send = mockRequests(gateway(502), noJob());
+    const result = recalculateQaScore(settings, callId, controller.signal, "en", previous);
+    await vi.advanceTimersByTimeAsync(2500);
+    controller.abort();
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    await vi.advanceTimersByTimeAsync(10_000);
+    checkRequests(send, "current");
+  });
+
+  it.each([true, false])("never recovers from a JSON provider error (polling = %s)", async (polling) => {
+    vi.useFakeTimers();
+    const message = "The QA provider rejected the request.";
+    const error = Response.json({ message }, { status: 502 });
+    const send = polling ? mockRequests(pending(), error) : mockRequests(error);
+    const failed = expect(recalculateQaScore(settings, callId, undefined, "en", previous))
+      .rejects.toMatchObject({ status: 502, message: expect.stringContaining(message) });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await failed;
+    checkRequests(send, ...(polling ? [jobId] : []));
+  });
+
+  it.each([
+    { companyId: 124, conversationId: callId },
+    { companyId: 123, conversationId: "unrelated" },
+  ])("rejects a result for another company or call (%j)", async (identity) => {
+    vi.useFakeTimers();
+    const send = mockRequests(gateway(504), Response.json({ ...identity, qa: newer }));
+    const failed = expect(recalculateQaScore(settings, callId, undefined, "en", previous)).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await failed;
+    checkRequests(send, "current");
   });
 });
