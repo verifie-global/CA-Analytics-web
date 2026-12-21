@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "./i18n";
 import { QaQuestionEditor } from "./QaQuestionEditor";
+import { QaProfileWizard } from "./QaProfileWizard";
 import {
   DEFAULT_QA_SCORE_MAXIMUM,
   DEFAULT_QA_SCORING_MODE,
 } from "./qaDisplay";
 import type {
+  AppSettings,
   QaProfile,
   QaQuestionDefinition,
   QaScoringMode,
@@ -14,7 +16,7 @@ import type {
 } from "./types";
 
 type QaProfilePageProps = {
-  wizardBaseUrl?: string;
+  wizardSettings?: AppSettings;
   onReload?: () => void;
   profile: QaProfile | null;
   qaScoringSettings: QaScoringSettings | null;
@@ -29,20 +31,6 @@ type QaProfilePageProps = {
   onSave: (profile: QaProfile) => Promise<void>;
   onSaveQaScoringSettings: (update: QaScoringSettingsUpdate) => Promise<void>;
 };
-
-function getWizardUrl(baseUrl?: string) {
-  if (!baseUrl) return;
-  try {
-    const url = new URL(baseUrl, window.location.origin);
-    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) return;
-    url.pathname = url.pathname.replace(/\/+$/, "") + "/qa-profile-wizard/index.html";
-    url.search = "";
-    url.hash = "";
-    return url.href;
-  } catch {
-    return;
-  }
-}
 
 const createQuestionId = () =>
   `question_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -90,7 +78,7 @@ const qaDefinitionFields: Array<{ key: QaTextareaFieldKey; label: string }> = [
 ];
 
 export function QaProfilePage({
-  wizardBaseUrl,
+  wizardSettings,
   onReload,
   profile,
   qaScoringSettings,
@@ -106,8 +94,8 @@ export function QaProfilePage({
   onSaveQaScoringSettings,
 }: QaProfilePageProps) {
   const { t } = useI18n();
-  const wizardUrl = getWizardUrl(wizardBaseUrl);
-  const [wizardOpened, setWizardOpened] = useState(false);
+  const [wizardSession, setWizardSession] = useState<AppSettings | null>(null);
+  const canOpenWizard = wizardSettings?.accessToken && !wizardSettings.apiToken && wizardSettings.userId != null;
   const [draftProfile, setDraftProfile] = useState<QaProfile | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [qaScoreMaximumDraft, setQaScoreMaximumDraft] = useState(
@@ -120,15 +108,6 @@ export function QaProfilePage({
   const hasEdits = isDirty || scoringSettingsDirty;
   const busy = loading || saving || qaScoringSettingsLoading || qaScoringSettingsSaving;
 
-  useEffect(() => {
-    if (!wizardOpened || !onReload || hasEdits || busy) return;
-    const reload = () => {
-      setWizardOpened(false);
-      onReload();
-    };
-    window.addEventListener("focus", reload);
-    return () => window.removeEventListener("focus", reload);
-  }, [wizardOpened, onReload, hasEdits, busy]);
   const [repeatContactAutoPassEnabledDraft, setRepeatContactAutoPassEnabledDraft] =
     useState(false);
 
@@ -210,6 +189,24 @@ export function QaProfilePage({
     setScoringSettingsDirty(false);
   };
 
+  if (canOpenWizard && wizardSession && wizardSession.accessToken === wizardSettings.accessToken &&
+    wizardSession.companyId === wizardSettings.companyId && wizardSession.baseUrl === wizardSettings.baseUrl &&
+    wizardSession.userId === wizardSettings.userId) {
+    return (
+      <QaProfileWizard
+        settings={wizardSession}
+        onClose={() => setWizardSession(null)}
+        onHomeSaved={onReload}
+      />
+    );
+  }
+
+  const wizardButton = canOpenWizard && (
+    <button type="button" disabled={hasEdits || busy} onClick={() => setWizardSession(wizardSettings)}>
+      {t("Setup wizard")}
+    </button>
+  );
+
   if (loading && !draftProfile) {
     return (
       <section className="panel qa-settings-panel">
@@ -227,6 +224,7 @@ export function QaProfilePage({
         <div className="empty-state">
           <h3>QA profile not available</h3>
           <p>We could not load the current QA profile.</p>
+          {wizardButton}
         </div>
       </section>
     );
@@ -239,20 +237,9 @@ export function QaProfilePage({
           <h2>Company QA Profile</h2>
           <p>Configure the business rules and weighted questions used to score company conversations.</p>
         </div>
-        {wizardUrl && (
-          <button
-            type="button"
-            disabled={hasEdits || busy}
-            onClick={() => {
-              setWizardOpened(true);
-              window.open(wizardUrl, "_blank", "noopener,noreferrer");
-            }}
-          >
-            {t("Setup wizard")} <span aria-hidden="true">↗</span>
-          </button>
-        )}
+        {wizardButton}
       </div>
-      {wizardUrl && hasEdits && (
+      {canOpenWizard && hasEdits && (
         <p className="qa-settings-status">{t("Save or reset changes before opening the wizard.")}</p>
       )}
 

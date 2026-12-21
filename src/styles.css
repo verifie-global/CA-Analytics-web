@@ -3928,6 +3928,39 @@ details.scroll-toggle > summary {
   margin: 0;
 }
 
+.qa-setup-step {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.qa-settings-panel .qa-settings-form,
+.qa-settings-panel .qa-settings-grid > *,
+.qa-settings-panel .qa-question-editor-list,
+.qa-settings-panel .editor-group-head > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.qa-settings-panel details summary {
+  cursor: pointer;
+  margin-bottom: 0.9rem;
+}
+
+.qa-settings-panel details select {
+  width: auto;
+  max-width: 50%;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .qa-settings-panel .editor-group-head,
+  .qa-settings-panel .modal-actions {
+    flex-wrap: wrap;
+  }
+}
+
 .qa-settings-panel,
 .qa-settings-form {
   display: grid;

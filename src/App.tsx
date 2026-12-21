@@ -4703,7 +4703,7 @@ function App() {
           )
         ) : currentRoute === "qa-profile" ? (
           <QaProfilePage
-            wizardBaseUrl={canManageProcessing ? settings.baseUrl : undefined}
+            wizardSettings={canManageProcessing ? settings : undefined}
             onReload={() => setQaReload((value) => value + 1)}
             profile={qaProfile}
             qaScoringSettings={qaScoringSettings}

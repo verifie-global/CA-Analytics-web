@@ -217,7 +217,7 @@ const parseRequestErrorMessage = (text: string, fallback: string) => {
   }
 };
 
-async function request<T>(
+export async function request<T>(
   settings: AppSettings,
   path: string,
   init?: RequestInit,
