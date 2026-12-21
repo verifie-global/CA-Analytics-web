@@ -1077,13 +1077,24 @@ const normalizeCallSummary = (item: unknown): CallSummary => {
   };
 };
 
+// Older audio analyses can have standalone ASR "Eee" turns missing from the
+// full transcript. Keep a single timeline for playback, highlights and emotion.
+const audioFillerTurn = /^[\s\p{P}]*[Ee]{3,}[\s\p{P}]*$/u;
+const audioFillerToken = /(?:^|[^\p{L}\p{M}\p{N}_])[Ee]{3,}(?:$|[^\p{L}\p{M}\p{N}_])/u;
+
 const normalizeCallDetail = (item: unknown): CallDetail => {
   const record = asRecord(item);
   const rawAnalysis = asRecord(record.analysis ?? record.rawAnalysis);
   const demoCall = firstOptionalRecord(record.demoCall, rawAnalysis.demoCall);
   const entities = asRecord(record.entities ?? rawAnalysis.entities);
   const qa = normalizeQaResult(record.qa);
-  const segments = toSegments(
+  const source = readString(record, "source");
+  const modality = readString(record, "modality");
+  const transcript = readString(record, "transcript");
+  const fullText = transcript ?? readString(rawAnalysis, "rawTranscript");
+  const isAudio = modality?.trim().toLowerCase() === "voice" ||
+    (!modality && source?.trim().toLowerCase() === "audio");
+  const turns = toSegments(
     rawAnalysis.pseudoDiarization ??
       record.diarization ??
       record.segments ??
@@ -1091,14 +1102,17 @@ const normalizeCallDetail = (item: unknown): CallDetail => {
       rawAnalysis.diarization ??
       rawAnalysis.segments,
   );
+  const segments = isAudio && fullText?.trim() && !audioFillerToken.test(fullText)
+    ? turns.filter(turn => !audioFillerTurn.test(turn.text))
+    : turns;
 
   return {
     conversationId: readString(record, "conversationId", "id") ?? "unknown",
     conversationName: readString(record, "conversationName"),
     originalAudioFileName: readString(record, "originalAudioFileName"),
     status: readString(record, "status") ?? "Unknown",
-    source: readString(record, "source"),
-    modality: readString(record, "modality"),
+    source,
+    modality,
     textConnectorAccountId: nullableText(
       record,
       "textConnectorAccountId",
@@ -1123,7 +1137,7 @@ const normalizeCallDetail = (item: unknown): CallDetail => {
     customerInfo: normalizePartyInfo(record.customerInfo),
     isInbound: readBoolean(record, "isInbound") ?? null,
     transcript:
-      readString(record, "transcript") ??
+      transcript ??
       readString(rawAnalysis, "summary", "rawTranscript") ??
       segments.map((segment) => segment.text).join("\n"),
     redactedTranscript: readString(record, "redactedTranscript"),

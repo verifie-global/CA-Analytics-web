@@ -38,6 +38,68 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("voice turns in call details", () => {
+  const load = (fields: Record<string, unknown>) => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ conversationId: "voice-1", ...fields })));
+    return fetchCallDetail(settings, "voice-1");
+  };
+
+  it("removes only standalone repeated E artifacts while retaining role labels and playback positions", async () => {
+    const transcript = "Hello. Yes. Սա ճիշտ է։ Order #42.";
+    const pseudoDiarization = [
+      { speaker: "AGENT", text: "Hello.", startMs: 150, endMs: 800 },
+      { speaker: "CUSTOMER", text: "Eee", startMs: 900, endMs: 1100 },
+      { speaker: "AGENT", text: "eeeeee", startMs: 1100, endMs: 1600 },
+      { speaker: "CUSTOMER", text: " Eee… ", startMs: 1700, endMs: 1850 },
+      { speaker: "CUSTOMER", text: "Eee, yes", startMs: 2000, endMs: 2700 },
+      { speaker: "AGENT", text: "է", startMs: 2800, endMs: 3000 },
+      { speaker: "CUSTOMER", text: "ee", startMs: 3100, endMs: 3200 },
+      { speaker: "AGENT", text: "Order #42.", startMs: 3500, endMs: 4100 },
+    ];
+    const detail = await load({
+      source: "audio", transcript, analysis: { pseudoDiarization },
+      diarization: [{ speaker: "Speaker 1", text: "Raw fallback" }],
+    });
+
+    expect(detail.transcript).toBe(transcript);
+    expect(detail.segments).toMatchObject([
+      { role: "AGENT", text: "Hello.", startMs: 150, endMs: 800 },
+      { role: "CUSTOMER", text: "Eee, yes", startMs: 2000, endMs: 2700 },
+      { role: "AGENT", text: "է", startMs: 2800, endMs: 3000 },
+      { role: "CUSTOMER", text: "ee", startMs: 3100, endMs: 3200 },
+      { role: "AGENT", text: "Order #42.", startMs: 3500, endMs: 4100 },
+    ]);
+    expect(detail.analysis?.pseudoDiarization).toEqual(pseudoDiarization);
+  });
+
+  it("applies the same rule to fallback diarization and ignores repeated E inside a word", async () => {
+    const detail = await load({
+      modality: "voice",
+      transcript: "I agreeee.",
+      diarization: [
+        { speakerLabel: "CUSTOMER", transcript: "eEeE", start: 0, end: 0.5 },
+        { speakerLabel: "AGENT", transcript: "I agreeee.", start: 1.25, end: 2 },
+      ],
+    });
+    expect(detail.segments).toMatchObject([
+      { role: "AGENT", text: "I agreeee.", startMs: 1250, endMs: 2000 },
+    ]);
+  });
+
+  it.each([
+    { modality: "text", transcript: "Hello." },
+    { source: "transcript", transcript: "Hello." },
+    { source: "audio" },
+    { modality: "voice", transcript: "Hello. Eee, yes." },
+  ])("keeps standalone Eee without contrary audio transcript evidence for %o", async (fields) => {
+    const detail = await load({
+      ...fields,
+      analysis: { pseudoDiarization: [{ speaker: "CUSTOMER", text: "Eee" }] },
+    });
+    expect(detail.segments).toMatchObject([{ role: "CUSTOMER", text: "Eee" }]);
+  });
+});
+
 describe("call display metadata", () => {
   it("normalizes conversation and original audio names in call-list results", async () => {
     vi.stubGlobal(
