@@ -82,6 +82,70 @@ describe("ProcessingSettingsPage", () => {
     expect((stt.getByLabelText("Default transcription language") as HTMLSelectElement).value).toBe("hy");
   });
 
+  it.each([
+    ["STT endpoint", "stt", "transcribe"],
+    ["Speaker diarization", "diarization", "diarize-emotion"],
+  ] as const)("saves an HTTPS port and a write-only Basic login for %s", async (title, stage, path) => {
+    const url = `https://speech.example.com:8443/${path}`;
+    putSettings.mockResolvedValue({
+      ...snapshot, version: 8,
+      [stage]: { ...emptyStage, url, authType: "basic", hasApiKey: true, apiKeyConfigured: true },
+    });
+    render(<ProcessingSettingsPage settings={settings} sttSettings={sttSettings} />);
+    await screen.findByRole("form", { name: title });
+    const fields = form(title);
+    const change = (label: string, value: string) => fireEvent.change(fields.getByLabelText(label), { target: { value } });
+    change("Endpoint URL", `https://speech.example.com:9443/${path}`);
+    expect((fields.getByLabelText("Port") as HTMLInputElement).value).toBe("9443");
+    change("Port", "8443");
+    expect((fields.getByLabelText("Endpoint URL") as HTMLInputElement).value).toBe(url);
+    change("Authentication", "basic");
+    expect((fields.getByLabelText("Password") as HTMLInputElement).type).toBe("password");
+    change("Username", " speech ");
+    change("Password", "  ");
+    save(title);
+    expect(putSettings).not.toHaveBeenCalled();
+    change("Password", " test:password ");
+    save(title);
+    await fields.findByText("Company login configured");
+    expect(putSettings).toHaveBeenCalledWith(expect.objectContaining(settings), {
+      version: 7,
+      ...(stage === "stt" ? { sttProvider: "custom" } : {}),
+      [stage]: { url, apiKeyMode: "basic", username: "speech", password: " test:password " },
+    }, expect.any(AbortSignal));
+    expect(fields.queryByLabelText("Password")).toBeNull();
+    change("Port", "");
+    expect((fields.getByLabelText("Endpoint URL") as HTMLInputElement).value).toBe(`https://speech.example.com/${path}`);
+    expect(fields.getByText(/Changing the URL or port/)).toBeTruthy();
+    change("Authentication", "basic");
+    expect((fields.getByLabelText("Username") as HTMLInputElement).value).toBe("");
+    expect((fields.getByLabelText("Password") as HTMLInputElement).value).toBe("");
+  });
+
+  it("prevents sending speech logins to invalid destinations and clears discarded credentials", async () => {
+    render(<ProcessingSettingsPage settings={settings} sttSettings={sttSettings} />);
+    await screen.findByRole("form", { name: "STT endpoint" });
+    const fields = form("STT endpoint");
+    const change = (label: string, value: string) => fireEvent.change(fields.getByLabelText(label), { target: { value } });
+    change("Authentication", "basic");
+    change("Username", "user");
+    change("Password", "test-secret");
+    for (const url of ["http://speech.test/stt", "https://user:pass@speech.test/stt",
+      "https://speech.test/stt?token=123", "https://speech.test:65536/stt", "https://speech.test:0/stt"]) {
+      change("Endpoint URL", url);
+      expect(fields.getByRole("alert")).toBeTruthy();
+      save("STT endpoint");
+    }
+    expect(putSettings).not.toHaveBeenCalled();
+    change("Endpoint URL", "https://speech.test/stt");
+    change("Username", "bad:user");
+    expect(fields.getByText(/username cannot contain a colon/)).toBeTruthy();
+    change("Authentication", "none");
+    change("Authentication", "basic");
+    expect((fields.getByLabelText("Password") as HTMLInputElement).value).toBe("");
+    expect(form("QA evaluation").queryByLabelText("Authentication")).toBeNull();
+  });
+
   it("saves an isolated stage patch and preserves drafts in other stages", async () => {
     const next = {
       ...snapshot,
@@ -204,7 +268,7 @@ describe("ProcessingSettingsPage", () => {
 
     const stt = form("STT endpoint");
     fireEvent.change(stt.getByLabelText("Endpoint URL"), { target: { value: "https://unsaved-stt.example.com/transcribe" } });
-    fireEvent.change(stt.getByLabelText("API key"), { target: { value: "replace" } });
+    fireEvent.change(stt.getByLabelText("Authentication"), { target: { value: "replace" } });
     fireEvent.change(stt.getByLabelText("New API key"), { target: { value: "unused-test-key" } });
     fireEvent.change(form("QA evaluation").getByLabelText("Model ID"), { target: { value: "qa-custom" } });
     save("QA evaluation");

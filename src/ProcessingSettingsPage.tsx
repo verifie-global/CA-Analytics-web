@@ -41,13 +41,15 @@ const stages = [
 
 const [sttStage, ...otherStages] = stages;
 
-type CredentialAction = "keep" | "replace" | "inherit" | "none";
+type CredentialAction = "keep" | "replace" | "inherit" | "none" | "basic";
 type Draft = {
   engine: ProcessingRedactionEngine | "";
   url: string;
   model: string;
   credentialAction: CredentialAction;
   key: string;
+  username: string;
+  password: string;
 };
 type Drafts = Record<ProcessingStageName, Draft>;
 type RequestScope = { settings: AppSettings; reload: number };
@@ -74,6 +76,8 @@ const createDraft = (value: ProcessingStageSettings): Draft => ({
   model: value.model ?? "",
   credentialAction: "keep",
   key: "",
+  username: "",
+  password: "",
 });
 
 function createDrafts(value: CompanyProcessingSettings): Drafts {
@@ -90,6 +94,31 @@ function createDrafts(value: CompanyProcessingSettings): Drafts {
 const isExternalRedaction = (draft: Draft, value: ProcessingStageSettings) =>
   (draft.engine || value.defaultEngine) === "external";
 
+// The URL is the only persisted field. Editing the port preserves the path and IPv6 brackets.
+function speechAddress(url: string) {
+  const match = /^(https?:\/\/(?:\[[^\]]+\]|[^\s:/?#@\\]+))(?::(\d+))?(\/[^?#\\\s]*)?$/i.exec(url);
+  if (!match) return null;
+  const [, origin, port = "", path = ""] = match;
+  return { origin, port, path, https: /^https:/i.test(origin) };
+}
+
+function speechValidation(draft: Draft, value: ProcessingStageSettings): TranslationKey | null {
+  const url = draft.url.trim() || value.defaultUrl;
+  const address = url && speechAddress(url);
+  if (url && !address) return "Enter a full URL without credentials, query parameters or fragments.";
+  if (address && address.port && (Number(address.port) < 1 || Number(address.port) > 65535)) {
+    return "Enter a port from 1 to 65535.";
+  }
+  if ((draft.credentialAction === "basic" || draft.credentialAction === "replace") && (!address || !address.https)) {
+    return "Use an HTTPS endpoint to send credentials.";
+  }
+  if (draft.credentialAction === "basic") {
+    if (draft.username.includes(":")) return "The username cannot contain a colon.";
+    if (/\p{Cc}/u.test(draft.username + draft.password)) return "Remove control characters from the login details.";
+  }
+  return null;
+}
+
 function createUpdate(
   stage: StageDefinition,
   draft: Draft,
@@ -103,6 +132,11 @@ function createUpdate(
   if (stage.name !== "redaction" || isExternalRedaction(draft, value)) {
     if (draft.url.trim() !== (value.url ?? "")) update.url = draft.url.trim();
     if (draft.credentialAction === "replace" && draft.key.trim()) update.apiKey = draft.key.trim();
+    if (draft.credentialAction === "basic") {
+      update.apiKeyMode = "basic";
+      update.username = draft.username.trim();
+      update.password = draft.password;
+    }
     if (draft.credentialAction === "inherit" || draft.credentialAction === "none") {
       update.apiKeyMode = draft.credentialAction;
     }
@@ -117,9 +151,9 @@ function createUpdate(
 
 const requestStatus = (error: unknown) => (error as RequestError | null)?.status;
 
-function errorMessage(error: unknown, fallback: TranslationKey, secret?: string): string {
+function errorMessage(error: unknown, fallback: TranslationKey, ...secrets: (string | null | undefined)[]): string {
   if (!(error instanceof Error) || !error.message) return fallback;
-  return secret ? error.message.split(secret).join("[redacted]") : error.message;
+  return secrets.some((secret) => secret && error.message.includes(secret)) ? fallback : error.message;
 }
 
 function ProcessingStageForm({
@@ -144,6 +178,11 @@ function ProcessingStageForm({
   const { t } = useI18n();
   const id = `processing-${stage.name}`;
   const managedStt = stage.name === "stt" && (provider === "gcp" || provider === "vertex");
+  const speech = stage.name === "diarization" || (stage.name === "stt" && provider === "custom");
+  const address = speech ? speechAddress(draft.url.trim() || value.defaultUrl || "") : null;
+  const validation = speech ? speechValidation(draft, value) : null;
+  const needsLogin = draft.credentialAction === "basic" &&
+    (!speech || !draft.username.trim() || !draft.password.trim());
   const externalRedaction = stage.name === "redaction" && isExternalRedaction(draft, value);
   const showEndpoint = !managedStt && (stage.name !== "redaction" || externalRedaction);
   const needsKey = showEndpoint && draft.credentialAction === "replace" && !draft.key.trim();
@@ -151,18 +190,22 @@ function ProcessingStageForm({
   const hasChangedEndpoint = (draft.url.trim() || value.defaultUrl) !== (value.url || value.defaultUrl);
   const update = createUpdate(stage, draft, value);
   const modified = Object.keys(update).length > 0;
-  const credentialStatus = value.apiKeyDisabled
+  const canSave = !locked && !managedStt && !needsKey && !needsLogin && !validation && !missingRedactionUrl && modified;
+  const keyStatus = value.apiKeyDisabled
     ? "API key disabled"
     : value.apiKeyConfigured
       ? "Company API key configured"
       : value.hasApiKey
         ? "Deployment API key in use"
         : "No API key";
+  const credentialStatus = speech && value.authType === "basic"
+    ? value.apiKeyConfigured ? "Company login configured" : "Deployment login in use"
+    : speech && !value.hasApiKey ? "No authentication" : keyStatus;
   const change = (next: Partial<Draft>) => onChange({ ...draft, ...next });
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!locked && !managedStt && !needsKey && !missingRedactionUrl && modified) {
+    if (canSave) {
       onSave(update);
     }
   };
@@ -217,7 +260,40 @@ function ProcessingStageForm({
                     onChange={(event) => change({ url: event.target.value })}
                   />
                 </label>
-                {hasChangedEndpoint && value.apiKeyConfigured && draft.credentialAction === "keep" ? (
+                {speech ? (
+                  <div className="processing-port">
+                    <label className="stt-settings-field" htmlFor={`${id}-port`}>
+                      {t("Port")}
+                      <input
+                        id={`${id}-port`}
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        maxLength={5}
+                        autoComplete="off"
+                        dir="ltr"
+                        disabled={locked || !address}
+                        value={address?.port ?? ""}
+                        placeholder={address && !address.https ? "80" : "443"}
+                        aria-describedby={`${id}-port-help`}
+                        onChange={(event) => {
+                          const port = event.target.value;
+                          if (address && /^\d*$/.test(port)) {
+                            change({ url: address.origin + (port ? `:${port}` : "") + address.path });
+                          }
+                        }}
+                      />
+                    </label>
+                    <p className="processing-stage-help" id={`${id}-port-help`}>
+                      {t("Enter a public HTTPS URL. Leave the port blank for HTTPS port 443.")}
+                    </p>
+                  </div>
+                ) : null}
+                {speech && hasChangedEndpoint && value.hasApiKey && draft.credentialAction === "keep" ? (
+                  <p className="processing-stage-help" role="status">
+                    {t("Changing the URL or port removes the current credentials. Enter new ones if required.")}
+                  </p>
+                ) : !speech && hasChangedEndpoint && value.apiKeyConfigured && draft.credentialAction === "keep" ? (
                   <p className="processing-stage-help">
                     {t("Changing the endpoint clears the saved API key. You can supply a replacement in the same save.")}
                   </p>
@@ -241,7 +317,7 @@ function ProcessingStageForm({
                 ) : null}
 
                 <div className="stt-settings-field">
-                  <label htmlFor={`${id}-credential`}>{t("API key")}</label>
+                  <label htmlFor={`${id}-credential`}>{t(speech ? "Authentication" : "API key")}</label>
                   <select
                     id={`${id}-credential`}
                     value={draft.credentialAction}
@@ -250,15 +326,52 @@ function ProcessingStageForm({
                     onChange={(event) => change({
                       credentialAction: event.target.value as CredentialAction,
                       key: "",
+                      username: "",
+                      password: "",
                     })}
                   >
                     <option value="keep">{t("Keep current setting")}</option>
-                    <option value="replace">{t("Set a new API key")}</option>
+                    {speech ? <option value="basic">{t("Username and password (Basic)")}</option> : null}
+                    <option value="replace">{t(speech ? "API key (Bearer)" : "Set a new API key")}</option>
                     <option value="inherit">{t("Use deployment default")}</option>
-                    <option value="none">{t("Send requests without an API key")}</option>
+                    <option value="none">{t(speech ? "No authentication" : "Send requests without an API key")}</option>
                   </select>
                   <small id={`${id}-credential-status`}>{t(credentialStatus)}</small>
                 </div>
+
+                {speech && draft.credentialAction === "basic" ? (
+                  <>
+                    <label className="stt-settings-field" htmlFor={`${id}-username`}>
+                      {t("Username")}
+                      <input
+                        id={`${id}-username`}
+                        type="text"
+                        dir="ltr"
+                        spellCheck={false}
+                        autoComplete="off"
+                        value={draft.username}
+                        maxLength={256}
+                        disabled={locked}
+                        required
+                        onChange={(event) => change({ username: event.target.value })}
+                      />
+                    </label>
+                    <label className="stt-settings-field" htmlFor={`${id}-password`}>
+                      {t("Password")}
+                      <input
+                        id={`${id}-password`}
+                        type="password"
+                        dir="ltr"
+                        value={draft.password}
+                        autoComplete="new-password"
+                        maxLength={4096}
+                        disabled={locked}
+                        required
+                        onChange={(event) => change({ password: event.target.value })}
+                      />
+                    </label>
+                  </>
+                ) : null}
 
                 {draft.credentialAction === "replace" ? (
                   <label className="stt-settings-field" htmlFor={`${id}-key`}>
@@ -280,6 +393,7 @@ function ProcessingStageForm({
             ) : null}
           </div>
 
+          {validation ? <div className="form-message error-message" role="alert">{t(validation)}</div> : null}
           {state?.error && !state.conflict ? (
             <div className="form-message error-message" role="alert">{t(state.error as TranslationKey)}</div>
           ) : null}
@@ -296,7 +410,7 @@ function ProcessingStageForm({
             >
               {t("Reset")}
             </button>
-            <button type="submit" disabled={locked || needsKey || missingRedactionUrl || !modified}>
+            <button type="submit" disabled={!canSave}>
               {t(state?.pending ? "Saving." : "Save settings")}
             </button>
           </div>
@@ -415,7 +529,7 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
         scope,
         stage,
         conflict: status === 409,
-        error: errorMessage(error, "Unable to save processing settings.", update.apiKey ?? undefined),
+        error: errorMessage(error, "Unable to save processing settings.", update.apiKey, update.password, update.username),
       });
     } finally {
       if (saveInFlight.current === controller) saveInFlight.current = null;

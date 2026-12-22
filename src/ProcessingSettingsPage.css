@@ -49,6 +49,20 @@
   max-width: none;
 }
 
+.processing-port {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  align-items: end;
+  gap: .8rem;
+}
+
+.processing-port input { width: 100%; min-width: 0; }
+.processing-port .processing-stage-help { padding-bottom: .2rem; }
+
+@media (max-width: 440px) {
+  .processing-port { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+}
+
 .processing-stage-actions {
   display: flex;
   justify-content: flex-end;

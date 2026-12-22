@@ -188,6 +188,7 @@ export type ProcessingStageSettings = {
   hasApiKey: boolean;
   apiKeyConfigured: boolean;
   apiKeyDisabled: boolean;
+  authType?: "basic" | "bearer" | "none";
   defaultUrl: string | null;
   defaultModel: string | null;
   defaultEngine: ProcessingRedactionEngine | null;
@@ -200,7 +201,9 @@ export type ProcessingStageSettingsUpdate = {
   engine?: ProcessingRedactionEngine | "" | null;
   // A provided credential replaces the stored value. It is never returned.
   apiKey?: string | null;
-  apiKeyMode?: "inherit" | "none" | null;
+  apiKeyMode?: "inherit" | "none" | "basic" | null;
+  username?: string;
+  password?: string;
 };
 
 export type CompanyProcessingSettings = Record<ProcessingStageName, ProcessingStageSettings> & {
