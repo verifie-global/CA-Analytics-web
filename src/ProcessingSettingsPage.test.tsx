@@ -234,6 +234,25 @@ describe("ProcessingSettingsPage", () => {
     expect(await redaction.findByText("No authentication", { selector: "small" })).toBeTruthy();
   });
 
+  it("discloses inherited Hybrid processing and permits local-only redaction", async () => {
+    const inherited: ProcessingStageSettings = {
+      ...emptyStage, defaultEngine: "hybrid", defaultUrl: "https://pii.example.com:8083/redact",
+      authType: "basic", hasApiKey: true,
+    };
+    getSettings.mockResolvedValue({ ...snapshot, redaction: inherited });
+    putSettings.mockResolvedValueOnce({ ...snapshot, version: 8, redaction: { ...inherited, engine: "gliner" } });
+    render(<ProcessingSettingsPage settings={settings} sttSettings={sttSettings} />);
+    const fields = within(await screen.findByRole("form", { name: "Text redaction" }));
+    const engine = fields.getByLabelText("Redaction engine") as HTMLSelectElement;
+    expect(engine.selectedOptions[0].textContent).toMatch(/default.*Hybrid/);
+    expect(fields.getByText(/paid OpenRouter/)).toBeTruthy();
+    fireEvent.change(engine, { target: { value: "gliner" } });
+    expect(fields.queryByText(/paid OpenRouter/)).toBeNull();
+    save("Text redaction");
+    await fields.findByText("Settings saved.");
+    expect(putSettings.mock.calls[0][1]).toEqual({ version: 7, redaction: { engine: "gliner" } });
+  });
+
   it("shows inherited GLiNER settings, supports disabling, and restores the deployment engine", async () => {
     const inherited: ProcessingStageSettings = {
       ...emptyStage, defaultEngine: "gliner", defaultUrl: "https://pii.example.com:8083/redact",
