@@ -83,18 +83,21 @@ describe("ProcessingSettingsPage", () => {
   });
 
   it.each([
-    ["STT endpoint", "stt", "transcribe"],
-    ["Speaker diarization", "diarization", "diarize-emotion"],
-  ] as const)("saves an HTTPS port and a write-only Basic login for %s", async (title, stage, path) => {
+    ["STT endpoint", "stt", "transcribe", null],
+    ["Speaker diarization", "diarization", "diarize-emotion", null],
+    ["Text redaction", "redaction", "redact", "gliner"],
+    ["Text redaction", "redaction", "batch", "external"],
+  ] as const)("saves an HTTPS port and a write-only Basic login for %s (%s /%s)", async (title, stage, path, engine) => {
     const url = `https://speech.example.com:8443/${path}`;
     putSettings.mockResolvedValue({
       ...snapshot, version: 8,
-      [stage]: { ...emptyStage, url, authType: "basic", hasApiKey: true, apiKeyConfigured: true },
+      [stage]: { ...emptyStage, url, engine, authType: "basic", hasApiKey: true, apiKeyConfigured: true },
     });
     render(<ProcessingSettingsPage settings={settings} sttSettings={sttSettings} />);
     await screen.findByRole("form", { name: title });
     const fields = form(title);
     const change = (label: string, value: string) => fireEvent.change(fields.getByLabelText(label), { target: { value } });
+    if (engine) change("Redaction engine", engine);
     change("Endpoint URL", `https://speech.example.com:9443/${path}`);
     expect((fields.getByLabelText("Port") as HTMLInputElement).value).toBe("9443");
     change("Port", "8443");
@@ -111,7 +114,7 @@ describe("ProcessingSettingsPage", () => {
     expect(putSettings).toHaveBeenCalledWith(expect.objectContaining(settings), {
       version: 7,
       ...(stage === "stt" ? { sttProvider: "custom" } : {}),
-      [stage]: { url, apiKeyMode: "basic", username: "speech", password: " test:password " },
+      [stage]: { ...(engine ? { engine } : {}), url, apiKeyMode: "basic", username: "speech", password: " test:password " },
     }, expect.any(AbortSignal));
     expect(fields.queryByLabelText("Password")).toBeNull();
     change("Port", "");
@@ -221,14 +224,74 @@ describe("ProcessingSettingsPage", () => {
     fireEvent.change(redaction.getByLabelText("Redaction engine"), { target: { value: "external" } });
     expect((redaction.getByRole("button", { name: "Save settings" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(redaction.getByLabelText("Endpoint URL"), { target: { value: endpoint } });
-    fireEvent.change(redaction.getByLabelText("API key"), { target: { value: "none" } });
+    fireEvent.change(redaction.getByLabelText("Authentication"), { target: { value: "none" } });
     save("Text redaction");
     await waitFor(() => expect(putSettings).toHaveBeenCalledWith(
       expect.objectContaining(settings),
       { version: 7, redaction: { engine: "external", url: endpoint, apiKeyMode: "none" } },
       expect.any(AbortSignal),
     ));
-    expect(await redaction.findByText("API key disabled")).toBeTruthy();
+    expect(await redaction.findByText("No authentication", { selector: "small" })).toBeTruthy();
+  });
+
+  it("shows inherited GLiNER settings, supports disabling, and restores the deployment engine", async () => {
+    const inherited: ProcessingStageSettings = {
+      ...emptyStage, defaultEngine: "gliner", defaultUrl: "https://pii.example.com:8083/redact",
+      authType: "basic", hasApiKey: true,
+    };
+    getSettings.mockResolvedValue({ ...snapshot, redaction: inherited });
+    putSettings.mockResolvedValueOnce({ ...snapshot, version: 8, redaction: { ...inherited, engine: "none" } })
+      .mockResolvedValueOnce({ ...snapshot, version: 9, redaction: inherited });
+
+    render(<ProcessingSettingsPage settings={settings} sttSettings={sttSettings} />);
+    const fields = within(await screen.findByRole("form", { name: "Text redaction" }));
+    const engine = fields.getByLabelText("Redaction engine") as HTMLSelectElement;
+    expect(engine.selectedOptions[0].textContent).toMatch(/deployment default.*GLiNER/);
+    expect(fields.getByPlaceholderText(inherited.defaultUrl!)).toBeTruthy();
+    expect((fields.getByLabelText("Port") as HTMLInputElement).value).toBe("8083");
+    expect(fields.getByText(/\/redact.*0\.5/)).toBeTruthy();
+    expect(fields.getByText("Deployment login in use")).toBeTruthy();
+    expect(fields.queryByLabelText("Password")).toBeNull();
+    fireEvent.change(engine, { target: { value: "none" } });
+    expect(fields.queryByLabelText("Endpoint URL")).toBeNull();
+    save("Text redaction");
+    await fields.findByText("Settings saved.");
+    expect(putSettings.mock.calls[0][1]).toEqual({ version: 7, redaction: { engine: "none" } });
+    fireEvent.change(engine, { target: { value: "" } });
+    save("Text redaction");
+    await fields.findByText("Settings saved.");
+    expect(putSettings.mock.calls[1][1]).toEqual({ version: 8, redaction: { engine: "" } });
+    expect(fields.getByText("Deployment login in use")).toBeTruthy();
+  });
+
+  it("rejects insecure GLiNER URLs, clears unsaved logins, and keeps batch away from the GLiNER default", async () => {
+    const defaultUrl = "https://pii.example.com:8083/redact";
+    getSettings.mockResolvedValue({ ...snapshot, redaction: {
+      ...emptyStage, engine: "builtin", defaultEngine: "gliner", defaultUrl,
+    } });
+    render(<ProcessingSettingsPage settings={settings} sttSettings={sttSettings} />);
+    const fields = within(await screen.findByRole("form", { name: "Text redaction" }));
+    const change = (label: string, value: string) => fireEvent.change(fields.getByLabelText(label), { target: { value } });
+    expect((fields.getByLabelText("Redaction engine") as HTMLSelectElement).value).toBe("none");
+    change("Redaction engine", "gliner");
+    change("Endpoint URL", "http://pii.example.com/redact");
+    expect(fields.getByRole("alert").textContent).toMatch(/HTTPS/);
+    save("Text redaction");
+    change("Endpoint URL", "");
+    change("Authentication", "basic");
+    change("Username", "test");
+    change("Password", "test-secret");
+    change("Redaction engine", "external");
+    expect(fields.queryByLabelText("Password")).toBeNull();
+    expect(fields.getByRole("alert").textContent).toMatch(/separate URL/);
+    save("Text redaction");
+    change("Endpoint URL", defaultUrl);
+    save("Text redaction");
+    expect(putSettings).not.toHaveBeenCalled();
+    change("Endpoint URL", "https://batch.example.com/mask");
+    expect(fields.queryByRole("alert")).toBeNull();
+    change("Authentication", "basic");
+    expect((fields.getByLabelText("Password") as HTMLInputElement).value).toBe("");
   });
 
   it("blocks saving after a conflict and reloads a newer version", async () => {

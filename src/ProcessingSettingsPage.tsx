@@ -43,7 +43,7 @@ const [sttStage, ...otherStages] = stages;
 
 type CredentialAction = "keep" | "replace" | "inherit" | "none" | "basic";
 type Draft = {
-  engine: ProcessingRedactionEngine | "";
+  engine: Exclude<ProcessingRedactionEngine, "builtin"> | "";
   url: string;
   model: string;
   credentialAction: CredentialAction;
@@ -70,8 +70,16 @@ type SaveState = {
 };
 type StageDefinition = (typeof stages)[number];
 
+const engineLabels = {
+  none: "Disabled",
+  external: "External redaction service (batch)",
+  gliner: "GLiNER (local PII)",
+} as const satisfies Record<Exclude<ProcessingRedactionEngine, "builtin">, TranslationKey>;
+
+const normalizeEngine = (engine: ProcessingRedactionEngine | null) => engine === "builtin" ? "none" : engine;
+
 const createDraft = (value: ProcessingStageSettings): Draft => ({
-  engine: value.engine ?? "",
+  engine: normalizeEngine(value.engine) ?? "",
   url: value.url ?? "",
   model: value.model ?? "",
   credentialAction: "keep",
@@ -91,24 +99,31 @@ function createDrafts(value: CompanyProcessingSettings): Drafts {
   };
 }
 
+const redactionEngine = (draft: Draft, value: ProcessingStageSettings) =>
+  draft.engine || normalizeEngine(value.defaultEngine) || "none";
+
 const isExternalRedaction = (draft: Draft, value: ProcessingStageSettings) =>
-  (draft.engine || value.defaultEngine) === "external";
+  redactionEngine(draft, value) !== "none";
 
 // The URL is the only persisted field. Editing the port preserves the path and IPv6 brackets.
-function speechAddress(url: string) {
+function endpointAddress(url: string) {
   const match = /^(https?:\/\/(?:\[[^\]]+\]|[^\s:/?#@\\]+))(?::(\d+))?(\/[^?#\\\s]*)?$/i.exec(url);
   if (!match) return null;
   const [, origin, port = "", path = ""] = match;
   return { origin, port, path, https: /^https:/i.test(origin) };
 }
 
-function speechValidation(draft: Draft, value: ProcessingStageSettings): TranslationKey | null {
-  const url = draft.url.trim() || value.defaultUrl;
-  const address = url && speechAddress(url);
+function endpointValidation(
+  draft: Draft,
+  url: string | null,
+  address: ReturnType<typeof endpointAddress>,
+  gliner: boolean,
+): TranslationKey | null {
   if (url && !address) return "Enter a full URL without credentials, query parameters or fragments.";
   if (address && address.port && (Number(address.port) < 1 || Number(address.port) > 65535)) {
     return "Enter a port from 1 to 65535.";
   }
+  if (gliner && address && !address.https) return "Use an HTTPS URL for GLiNER.";
   if ((draft.credentialAction === "basic" || draft.credentialAction === "replace") && (!address || !address.https)) {
     return "Use an HTTPS endpoint to send credentials.";
   }
@@ -125,7 +140,7 @@ function createUpdate(
   value: ProcessingStageSettings,
 ): ProcessingStageSettingsUpdate {
   const update: ProcessingStageSettingsUpdate = {};
-  if (stage.name === "redaction" && draft.engine !== (value.engine ?? "")) {
+  if (stage.name === "redaction" && draft.engine !== (normalizeEngine(value.engine) ?? "")) {
     update.engine = draft.engine;
   }
 
@@ -178,15 +193,20 @@ function ProcessingStageForm({
   const { t } = useI18n();
   const id = `processing-${stage.name}`;
   const managedStt = stage.name === "stt" && (provider === "gcp" || provider === "vertex");
-  const speech = stage.name === "diarization" || (stage.name === "stt" && provider === "custom");
-  const address = speech ? speechAddress(draft.url.trim() || value.defaultUrl || "") : null;
-  const validation = speech ? speechValidation(draft, value) : null;
-  const needsLogin = draft.credentialAction === "basic" &&
-    (!speech || !draft.username.trim() || !draft.password.trim());
   const externalRedaction = stage.name === "redaction" && isExternalRedaction(draft, value);
+  const gliner = externalRedaction && redactionEngine(draft, value) === "gliner";
+  const batchOverride = externalRedaction && !gliner && value.defaultEngine === "gliner";
+  const supportsLogin = externalRedaction || stage.name === "diarization" || (stage.name === "stt" && provider === "custom");
+  const endpoint = draft.url.trim() || (batchOverride ? null : value.defaultUrl);
+  const address = supportsLogin && endpoint ? endpointAddress(endpoint) : null;
+  const validation = batchOverride && (!endpoint || endpoint === value.defaultUrl)
+    ? "Enter a separate URL for batch redaction."
+    : supportsLogin ? endpointValidation(draft, endpoint, address, gliner) : null;
+  const needsLogin = draft.credentialAction === "basic" &&
+    (!supportsLogin || !draft.username.trim() || !draft.password.trim());
   const showEndpoint = !managedStt && (stage.name !== "redaction" || externalRedaction);
   const needsKey = showEndpoint && draft.credentialAction === "replace" && !draft.key.trim();
-  const missingRedactionUrl = externalRedaction && !draft.url.trim() && !value.defaultUrl;
+  const missingRedactionUrl = externalRedaction && !endpoint;
   const hasChangedEndpoint = (draft.url.trim() || value.defaultUrl) !== (value.url || value.defaultUrl);
   const update = createUpdate(stage, draft, value);
   const modified = Object.keys(update).length > 0;
@@ -198,9 +218,9 @@ function ProcessingStageForm({
       : value.hasApiKey
         ? "Deployment API key in use"
         : "No API key";
-  const credentialStatus = speech && value.authType === "basic"
+  const credentialStatus = supportsLogin && value.authType === "basic"
     ? value.apiKeyConfigured ? "Company login configured" : "Deployment login in use"
-    : speech && !value.hasApiKey ? "No authentication" : keyStatus;
+    : supportsLogin && !value.hasApiKey ? "No authentication" : keyStatus;
   const change = (next: Partial<Draft>) => onChange({ ...draft, ...next });
 
   const submit = (event: FormEvent) => {
@@ -233,11 +253,20 @@ function ProcessingStageForm({
                   id={`${id}-engine`}
                   value={draft.engine}
                   disabled={locked}
-                  onChange={(event) => change({ engine: event.target.value as Draft["engine"] })}
+                  onChange={(event) => change({
+                    engine: event.target.value as Draft["engine"],
+                    credentialAction: "keep",
+                    key: "",
+                    username: "",
+                    password: "",
+                  })}
                 >
-                  <option value="">{t("Use deployment default")}</option>
-                  <option value="builtin">{t("Built-in redaction")}</option>
-                  <option value="external">{t("External redaction service")}</option>
+                  <option value="">
+                    {t("Use deployment default")} ({t(engineLabels[normalizeEngine(value.defaultEngine) ?? "none"])})
+                  </option>
+                  <option value="none">{t(engineLabels.none)}</option>
+                  <option value="gliner">{t(engineLabels.gliner)}</option>
+                  <option value="external">{t(engineLabels.external)}</option>
                 </select>
               </label>
             ) : null}
@@ -253,14 +282,14 @@ function ProcessingStageForm({
                     dir="ltr"
                     spellCheck={false}
                     autoComplete="off"
-                    placeholder={value.defaultUrl ?? t("Full endpoint URL")}
+                    placeholder={batchOverride ? t("Full endpoint URL") : value.defaultUrl ?? t("Full endpoint URL")}
                     maxLength={2048}
                     disabled={locked}
                     required={missingRedactionUrl}
                     onChange={(event) => change({ url: event.target.value })}
                   />
                 </label>
-                {speech ? (
+                {supportsLogin ? (
                   <div className="processing-port">
                     <label className="stt-settings-field" htmlFor={`${id}-port`}>
                       {t("Port")}
@@ -285,15 +314,17 @@ function ProcessingStageForm({
                       />
                     </label>
                     <p className="processing-stage-help" id={`${id}-port-help`}>
-                      {t("Enter a public HTTPS URL. Leave the port blank for HTTPS port 443.")}
+                      {gliner
+                        ? t("GLiNER masks personal data using the /redact endpoint at a threshold of 0.5.")
+                        : t("Enter a public HTTPS URL. Leave the port blank for HTTPS port 443.")}
                     </p>
                   </div>
                 ) : null}
-                {speech && hasChangedEndpoint && value.hasApiKey && draft.credentialAction === "keep" ? (
+                {supportsLogin && hasChangedEndpoint && value.hasApiKey && draft.credentialAction === "keep" ? (
                   <p className="processing-stage-help" role="status">
                     {t("Changing the URL or port removes the current credentials. Enter new ones if required.")}
                   </p>
-                ) : !speech && hasChangedEndpoint && value.apiKeyConfigured && draft.credentialAction === "keep" ? (
+                ) : !supportsLogin && hasChangedEndpoint && value.apiKeyConfigured && draft.credentialAction === "keep" ? (
                   <p className="processing-stage-help">
                     {t("Changing the endpoint clears the saved API key. You can supply a replacement in the same save.")}
                   </p>
@@ -317,7 +348,7 @@ function ProcessingStageForm({
                 ) : null}
 
                 <div className="stt-settings-field">
-                  <label htmlFor={`${id}-credential`}>{t(speech ? "Authentication" : "API key")}</label>
+                  <label htmlFor={`${id}-credential`}>{t(supportsLogin ? "Authentication" : "API key")}</label>
                   <select
                     id={`${id}-credential`}
                     value={draft.credentialAction}
@@ -331,15 +362,15 @@ function ProcessingStageForm({
                     })}
                   >
                     <option value="keep">{t("Keep current setting")}</option>
-                    {speech ? <option value="basic">{t("Username and password (Basic)")}</option> : null}
-                    <option value="replace">{t(speech ? "API key (Bearer)" : "Set a new API key")}</option>
+                    {supportsLogin ? <option value="basic">{t("Username and password (Basic)")}</option> : null}
+                    <option value="replace">{t(supportsLogin ? "API key (Bearer)" : "Set a new API key")}</option>
                     <option value="inherit">{t("Use deployment default")}</option>
-                    <option value="none">{t(speech ? "No authentication" : "Send requests without an API key")}</option>
+                    <option value="none">{t(supportsLogin ? "No authentication" : "Send requests without an API key")}</option>
                   </select>
                   <small id={`${id}-credential-status`}>{t(credentialStatus)}</small>
                 </div>
 
-                {speech && draft.credentialAction === "basic" ? (
+                {supportsLogin && draft.credentialAction === "basic" ? (
                   <>
                     <label className="stt-settings-field" htmlFor={`${id}-username`}>
                       {t("Username")}
