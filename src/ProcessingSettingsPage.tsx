@@ -74,6 +74,7 @@ const engineLabels = {
   none: "Disabled",
   external: "External redaction service (batch)",
   gliner: "GLiNER (local PII)",
+  hybrid: "Hybrid (GLiNER + Qwen)",
 } as const satisfies Record<Exclude<ProcessingRedactionEngine, "builtin">, TranslationKey>;
 
 const normalizeEngine = (engine: ProcessingRedactionEngine | null) => engine === "builtin" ? "none" : engine;
@@ -117,13 +118,13 @@ function endpointValidation(
   draft: Draft,
   url: string | null,
   address: ReturnType<typeof endpointAddress>,
-  gliner: boolean,
+  requiresPiiHttps: boolean,
 ): TranslationKey | null {
   if (url && !address) return "Enter a full URL without credentials, query parameters or fragments.";
   if (address && address.port && (Number(address.port) < 1 || Number(address.port) > 65535)) {
     return "Enter a port from 1 to 65535.";
   }
-  if (gliner && address && !address.https) return "Use an HTTPS URL for GLiNER.";
+  if (requiresPiiHttps && address && !address.https) return "Use an HTTPS URL for GLiNER or Hybrid.";
   if ((draft.credentialAction === "basic" || draft.credentialAction === "replace") && (!address || !address.https)) {
     return "Use an HTTPS endpoint to send credentials.";
   }
@@ -195,13 +196,15 @@ function ProcessingStageForm({
   const managedStt = stage.name === "stt" && (provider === "gcp" || provider === "vertex");
   const externalRedaction = stage.name === "redaction" && isExternalRedaction(draft, value);
   const gliner = externalRedaction && redactionEngine(draft, value) === "gliner";
-  const batchOverride = externalRedaction && !gliner && value.defaultEngine === "gliner";
+  const hybrid = externalRedaction && redactionEngine(draft, value) === "hybrid";
+  const batchOverride = externalRedaction && !gliner && !hybrid &&
+    (value.defaultEngine === "gliner" || value.defaultEngine === "hybrid");
   const supportsLogin = externalRedaction || stage.name === "diarization" || (stage.name === "stt" && provider === "custom");
   const endpoint = draft.url.trim() || (batchOverride ? null : value.defaultUrl);
   const address = supportsLogin && endpoint ? endpointAddress(endpoint) : null;
   const validation = batchOverride && (!endpoint || endpoint === value.defaultUrl)
     ? "Enter a separate URL for batch redaction."
-    : supportsLogin ? endpointValidation(draft, endpoint, address, gliner) : null;
+    : supportsLogin ? endpointValidation(draft, endpoint, address, gliner || hybrid) : null;
   const needsLogin = draft.credentialAction === "basic" &&
     (!supportsLogin || !draft.username.trim() || !draft.password.trim());
   const showEndpoint = !managedStt && (stage.name !== "redaction" || externalRedaction);
@@ -265,6 +268,7 @@ function ProcessingStageForm({
                     {t("Use deployment default")} ({t(engineLabels[normalizeEngine(value.defaultEngine) ?? "none"])})
                   </option>
                   <option value="none">{t(engineLabels.none)}</option>
+                  <option value="hybrid">{t(engineLabels.hybrid)}</option>
                   <option value="gliner">{t(engineLabels.gliner)}</option>
                   <option value="external">{t(engineLabels.external)}</option>
                 </select>
@@ -314,7 +318,7 @@ function ProcessingStageForm({
                       />
                     </label>
                     <p className="processing-stage-help" id={`${id}-port-help`}>
-                      {gliner
+                      {hybrid ? t("GLiNER masks first. Qwen checks the remaining text via paid OpenRouter. Missed personal data can reach the provider.") : gliner
                         ? t("GLiNER masks personal data using the /redact endpoint at a threshold of 0.5.")
                         : t("Enter a public HTTPS URL. Leave the port blank for HTTPS port 443.")}
                     </p>

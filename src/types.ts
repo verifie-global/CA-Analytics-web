@@ -179,7 +179,7 @@ export type ProcessingStageName =
   | "qaEvaluation"
   | "analysis";
 
-export type ProcessingRedactionEngine = "none" | "builtin" | "external" | "gliner";
+export type ProcessingRedactionEngine = "none" | "builtin" | "external" | "gliner" | "hybrid";
 
 export type ProcessingStageSettings = {
   url: string | null;
