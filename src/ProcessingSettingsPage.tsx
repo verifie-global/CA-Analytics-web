@@ -315,7 +315,7 @@ function ProcessingStageForm({
                     </label>
                     <p className="processing-stage-help" id={`${id}-port-help`}>
                       {gliner
-                        ? t("GLiNER masks personal data using the /redact endpoint at a threshold of 0.5.")
+                        ? t("GLiNER uses /redact with a default threshold of 0.5. For text containing Armenian letters, the threshold for person names is 0.2.")
                         : t("Enter a public HTTPS URL. Leave the port blank for HTTPS port 443.")}
                     </p>
                   </div>

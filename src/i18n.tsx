@@ -153,7 +153,7 @@ const messages = {
   "Redaction engine": { hy: "Ապանույնականացման եղանակ", ru: "Механизм обезличивания" },
   "Use deployment default": { hy: "Օգտագործել սերվերի լռելյայն կարգավորումը", ru: "Использовать настройку сервера" },
   "GLiNER (local PII)": { hy: "GLiNER (անձնական տվյալների տեղային քողարկում)", ru: "GLiNER (локальное обезличивание)" },
-  "GLiNER masks personal data using the /redact endpoint at a threshold of 0.5.": { hy: "GLiNER-ը քողարկում է անձնական տվյալները /redact հասցեով՝ 0,5 շեմով։", ru: "GLiNER скрывает персональные данные через /redact с порогом 0,5." },
+  "GLiNER uses /redact with a default threshold of 0.5. For text containing Armenian letters, the threshold for person names is 0.2.": { hy: "GLiNER-ը /redact հասցեով կիրառում է 0,5 շեմ։ Եթե տեքստը հայերեն տառեր է պարունակում, անձնանունների հայտնաբերման շեմը 0,2 է։", ru: "По умолчанию GLiNER использует порог 0,5 для /redact. Если в тексте есть армянские буквы, порог для имён людей составляет 0,2." },
   "Use an HTTPS URL for GLiNER.": { hy: "GLiNER-ի համար նշեք HTTPS հասցե։", ru: "Для GLiNER укажите адрес с HTTPS." },
   "Enter a separate URL for batch redaction.": { hy: "Խմբային ապանույնականացման համար նշեք առանձին հասցե։", ru: "Укажите отдельный адрес для пакетного обезличивания." },
   "External redaction service (batch)": { hy: "Արտաքին ապանույնականացման ծառայություն (խմբային)", ru: "Внешний сервис обезличивания (пакетный)" },

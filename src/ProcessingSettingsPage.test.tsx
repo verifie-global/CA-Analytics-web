@@ -249,7 +249,7 @@ describe("ProcessingSettingsPage", () => {
     expect(engine.selectedOptions[0].textContent).toMatch(/deployment default.*GLiNER/);
     expect(fields.getByPlaceholderText(inherited.defaultUrl!)).toBeTruthy();
     expect((fields.getByLabelText("Port") as HTMLInputElement).value).toBe("8083");
-    expect(fields.getByText(/\/redact.*0\.5/)).toBeTruthy();
+    expect(fields.getByText(/\/redact.*0\.5.*Armenian.*person names.*0\.2/)).toBeTruthy();
     expect(fields.getByText("Deployment login in use")).toBeTruthy();
     expect(fields.queryByLabelText("Password")).toBeNull();
     fireEvent.change(engine, { target: { value: "none" } });
