@@ -4,6 +4,7 @@ import type { ChatReply } from "./studioChatApi";
 import type { PhoneCall } from "./studioPhoneApi";
 
 export const phonePcmType = "application/vnd.satisfai.phone-pcm";
+export class PhoneAudioTimeout extends Error {}
 const maxBytes = 24_000 * 2 * 90;
 type Playback = (signal: AbortSignal, scope: string, source?: (value: string) => void) => Promise<ReadableStream<Uint8Array>>;
 // Only the exact validated reply may claim the response. A consumed or expired
@@ -90,6 +91,7 @@ export async function readPhonePcm(response: Response, signal: AbortSignal, scop
         if (owner !== scope || reply.sessionId !== sessionId || reply.turn !== turn) throw new Error("Stale phone audio");
         const source = await line(8);
         check();
+        if (source === "timeout") throw new PhoneAudioTimeout("Pocket audio start timed out");
         if (!["live", "prepared", "overlap"].includes(source)) throw new Error("Invalid phone audio source");
         identify?.(source);
         let bytes = 0;

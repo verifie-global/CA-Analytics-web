@@ -1,4 +1,4 @@
-import { openAsr } from "./studioAsr";
+import { openAsr, type PrepareServerFinal } from "./studioAsr";
 import type { ChatReply, studioChatApi } from "./studioChatApi";
 import { LiveVad } from "./studioMicrophone";
 import { waitForAudioFrame } from "./studioSpeechCheck";
@@ -7,7 +7,7 @@ import { waitForAudioFrame } from "./studioSpeechCheck";
 // in the same stream. The live microphone has no lookahead. At EOF pad with
 // silence so even a trimmed clip pays the normal end-of-speech delay.
 export async function replayPhoneSpeech(samples: Float32Array, api: ReturnType<typeof studioChatApi>,
-    opening: ChatReply, signal: AbortSignal) {
+    opening: ChatReply, signal: AbortSignal, prepare?: PrepareServerFinal) {
   const vad = new LiveVad();
   const clock: number[] = [];
   let asr: ReturnType<typeof openAsr> | undefined;
@@ -33,7 +33,7 @@ export async function replayPhoneSpeech(samples: Float32Array, api: ReturnType<t
     if (event.event === "end" && asr) {
       const speechEnd = clock[i - event.trailingMs / 20];
       const endpoint = clock[i];
-      const text = await asr.finish();
+      const text = await asr.finish(prepare);
       signal.throwIfAborted();
       if (!text.trim()) throw new Error("Empty transcript");
       return { text, speechEnd, endpoint, fallback };

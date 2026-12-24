@@ -8,7 +8,7 @@ import { locales } from "./studioFlowModel";
 import { samplesOf } from "./studioSpeechCheck";
 import { replayPhoneSpeech } from "./studioPhoneReplay";
 import { readPhoneSignal } from "./studioPhoneSignal";
-import { hasPhonePcm } from "./studioPhonePcm";
+import { hasPhonePcm, PhoneAudioTimeout } from "./studioPhonePcm";
 
 type Props = {
   settings: AppSettings; agent: StudioAgent; language: StudioLanguage; enabled: boolean; externalConsent: boolean; consentRoute?: string;
@@ -16,6 +16,9 @@ type Props = {
 };
 
 const strings = {
+  serverFinal: ["The agent received the final transcript directly from the speech server.",
+    "Агент получил итоговый текст напрямую от сервера распознавания.",
+    "Օգնականը վերջնական տեքստը ստացավ անմիջապես խոսքի ճանաչման սերվերից։"],
   start: ["Check without microphone", "Проверить без микрофона", "Ստուգել առանց խոսափողի"],
   note: ["The first 10 seconds of the greeting count as one turn, including pauses between sentences. Model and voice charges may apply.",
     "Первые 10 секунд приветствия считаются одной репликой, включая паузы между предложениями. Возможна плата за модель и речь.",
@@ -26,6 +29,9 @@ const strings = {
   model: ["Waiting for the reply", "Ожидание ответа", "Պատասխանի սպասում"],
   voice: ["Checking the reply audio", "Проверка озвучки ответа", "Պատասխանի ձայնի ստուգում"],
   failed: ["Check stopped at this step", "Проверка остановилась на этапе", "Ստուգումը կանգ առավ այս քայլում"],
+  audioTimeout: ["Pocket did not return speech within 3 seconds. The check stopped.",
+    "За 3 секунды от Pocket не поступила речь. Проверка остановлена.",
+    "Pocket-ից 3 վայրկյանում խոսք չստացվեց։ Ստուգումը դադարեցվեց։"],
   complete: ["Speech, language model and reply audio verified", "Распознавание, модель и озвучка проверены", "Խոսքի ճանաչումը, մոդելը և պատասխանի ձայնը ստուգված են"],
   partial: ["Audio verified. The model did not supply this reply.", "Звук проверен. Модель не сформировала этот ответ.", "Ձայնը ստուգված է։ Այս պատասխանը մոդելը չի ձևավորել։"],
   first: ["Speech end to first audio received", "От конца речи до получения первого звука", "Խոսքի ավարտից մինչև առաջին ձայնի ստացումը"],
@@ -118,7 +124,9 @@ export function EarlyModelNote({ timing }: { timing: EarlyModelTiming }) {
   const t = (key: keyof typeof strings) => strings[key][locales[locale]];
   const { earlyModelStatus: status, earlyModelReason: reason, earlyModelChange: change,
     earlyModelTrigger: trigger, earlyModelPauseMs: pause, modelLeadMs: lead } = timing;
-  if (!status || !["reused", "discarded", "skipped", "unavailable"].includes(status)) return null;
+  const direct = timing.serverFinal === true;
+  if (!status || !["reused", "discarded", "skipped", "unavailable"].includes(status))
+    return direct ? <small>{t("serverFinal")}</small> : null;
   // Never render a raw diagnostic string from the server.
   const match = reason === "exact" || reason === "formatting";
   const detail = typeof reason === "string" && Object.hasOwn(reasons, reason) &&
@@ -129,7 +137,7 @@ export function EarlyModelNote({ timing }: { timing: EarlyModelTiming }) {
     ? triggers[trigger][locales[locale]] : undefined;
   const finalUsed = trigger === "final" && status === "reused";
   const summary = detail && (match || reason === "notStarted") ? detail : t(status);
-  const hasLead = status !== "skipped" && lead != null && Number.isSafeInteger(lead) && lead >= 0;
+  const hasLead = !direct && status !== "skipped" && lead != null && Number.isSafeInteger(lead) && lead >= 0;
   return <small>
     {finalUsed ? t("finalUsed") : <>
       {summary}
@@ -140,7 +148,8 @@ export function EarlyModelNote({ timing }: { timing: EarlyModelTiming }) {
     {launch && pause != null && Number.isSafeInteger(pause) && pause >= 0 &&
       <> {t("modelPause").replace("{ms}", String(pause))}</>}
     {hasLead && <> {t("modelLead").replace("{ms}", String(lead))}</>}
-    {trigger == null && (hasLead || status === "reused") && <> {t("modelOverlap")}</>}
+    {direct && <> {t("serverFinal")}</>}
+    {!direct && trigger == null && (hasLead || status === "reused") && <> {t("modelOverlap")}</>}
   </small>;
 }
 
@@ -162,6 +171,9 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     direction: "inbound", language, voiceConsent: true, useLlm: true, externalConsent,
     ...(early ? { earlyModel: true as const } : {}),
     ...(externalConsent && consentRoute ? { consentRoute } : {}) });
+  const delivery = new AbortController();
+  const cancel = () => delivery.abort();
+  signal.addEventListener("abort", cancel, { once: true });
   try {
     signal.throwIfAborted();
     const answered = await phone.event(signal, ring, { kind: "answer" });
@@ -170,12 +182,21 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     if (!greeting) throw new Error("No greeting audio");
     const frames = await samplesOf(greeting, signal);
     stage("speech");
-    const { text, speechEnd, endpoint, fallback } = await replayPhoneSpeech(frames, audio, answered.reply, signal);
+    let pending: ReturnType<typeof phone.event> | undefined;
+    const { text, speechEnd, endpoint, fallback } = await replayPhoneSpeech(frames, audio, answered.reply, signal,
+      early ? listenId => () => {
+        signal.throwIfAborted();
+        pending = phone.event(delivery.signal, answered, { kind: "speech", listenId, streamSpeech: true });
+        // The HTTP response can win the race. Keep its original result for
+        // the await below, even when the WebSocket fails or is cancelled.
+        void pending.catch(() => {});
+      } : undefined);
     signal.throwIfAborted();
     const recognized = performance.now();
     stage("model");
-    const result = await phone.event(signal, answered, { kind: "speech", value: text,
-      ...(streamSpeech && externalConsent && consentRoute ? { streamSpeech: true } : {}) });
+    const result = await (pending ?? phone.event(signal, answered, { kind: "speech", value: text,
+      ...(streamSpeech && externalConsent && consentRoute ? { streamSpeech: true } : {}) }));
+    signal.throwIfAborted();
     const reply = result.reply;
     if (!reply?.messages.length || result.state === "transferring") throw new Error("No spoken reply");
     stage("voice");
@@ -204,6 +225,8 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
       model: reply.llmMs, tts, full: Math.max(full, tts), usedModel: reply.source === "llm", cached, speechLeadMs,
       combined: hasPhonePcm(reply), heard: reply.visitorEcho ?? "", answer: reply.messages.join(" ") };
   } finally {
+    signal.removeEventListener("abort", cancel);
+    delivery.abort();
     await phone.close(ring.sessionId).catch(() => undefined);
   }
 }
@@ -214,7 +237,7 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
   const t = (key: keyof typeof strings) => strings[key][locales[locale]];
   const active = useRef<AbortController | null>(null);
   const [step, setStep] = useState<Step>();
-  const [failed, setFailed] = useState<Step>();
+  const [failed, setFailed] = useState<Step | "audioTimeout">();
   const [report, setReport] = useState<Report>();
   useEffect(() => {
     setFailed(undefined); setReport(undefined); setStep(undefined);
@@ -241,6 +264,7 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
     } catch (e) {
       if (active.current !== ctl) return;
       if (e instanceof StudioError && e.status === 401) onUnauthorized();
+      else if (e instanceof PhoneAudioTimeout && !ctl.signal.aborted) setFailed("audioTimeout");
       else if (!ctl.signal.aborted || ctl.signal.reason?.name !== "AbortError") setFailed(current);
     } finally {
       window.clearTimeout(timer);
@@ -257,7 +281,7 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
     <p className="as-hint">{t("note")}</p>
     <div aria-live="polite">
       {step && <p role="status">{t(step)}…</p>}
-      {failed && <p role="alert">{t("failed")} · {t(failed)}</p>}
+      {failed && <p role="alert">{failed === "audioTimeout" ? t(failed) : <>{t("failed")} · {t(failed)}</>}</p>}
       {report && <>
         <strong>{t(report.usedModel ? "complete" : "partial")}</strong>
         <section className="sp-metrics" aria-label={t("first")}>

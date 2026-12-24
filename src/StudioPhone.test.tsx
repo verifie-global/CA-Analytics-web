@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { StrictMode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StudioPhone from "./StudioPhone";
 import { EarlyModelNote } from "./StudioPhoneCheck";
@@ -9,6 +9,8 @@ import type { ChatOptions, ChatReply } from "./studioChatApi";
 import type { EarlyModelTiming, PhoneCall, PhoneEvent } from "./studioPhoneApi";
 import * as speechCheck from "./studioSpeechCheck";
 import * as phoneReplay from "./studioPhoneReplay";
+import * as microphone from "./studioMicrophone";
+import * as asr from "./studioAsr";
 
 const ui = vi.hoisted(() => ({ locale: "en" as StudioLanguage }));
 vi.mock("./i18n", () => ({ useI18n: () => ({ locale: ui.locale }) }));
@@ -91,6 +93,68 @@ afterEach(() => {
 
 describe("Studio phone simulator", () => {
   const early = () => screen.queryByRole("checkbox", { name: /Allow Gemini to start/ }) as HTMLInputElement | null;
+
+  it.each(["direct", "stop", "lost final", "muted", "dictate", "no opt-in"])(
+    "submits only the authorized voice turn in %s mode", async mode => {
+      vi.stubGlobal("AudioContext", class extends EventTarget {
+        state = "running";
+        close = vi.fn().mockResolvedValue(undefined);
+      });
+      const listenId = "af2d5acf-54bc-4409-b258-e758cd11d57e";
+      let finish!: (text: string) => void;
+      let fail!: (error: Error) => void;
+      const final = new Promise<string>((resolve, reject) => { finish = resolve; fail = reject; });
+      vi.spyOn(asr, "openAsr").mockReturnValue({ push: vi.fn(), finish: prepare => {
+        prepare?.(listenId)?.();
+        return final;
+      } });
+      vi.spyOn(microphone, "openVoiceMic").mockImplementation(async (_signal, frame, ready) => {
+        ready();
+        const voiced = Float32Array.from({ length: 320 }, (_, i) => .1 * Math.sin(i * .18));
+        for (let i = 0; i < 12; ++i) frame(voiced);
+        for (let i = 0; i < 60; ++i) frame(new Float32Array(320));
+      });
+      const direct = ["direct", "stop", "lost final"].includes(mode);
+      const { events, calls } = mount(({ kind }) => kind === "answer" ? ok(answered)
+        : ok({ ...answered, sequence: 2, turns: 1, serverFinal: direct, earlyModelStatus: "reused",
+          reply: { ...greeting, source: "llm", turn: 1, visitorEcho: "Server echo", messages: ["Direct reply"] } }), gemini);
+      await enableConversation(true);
+      if (mode !== "no opt-in") fireEvent.click(early()!);
+      await connect();
+      if (mode === "muted") fireEvent.click(screen.getByRole("checkbox", { name: "Read replies aloud" }));
+      click(mode === "dictate" ? "Dictate" : "Hands-free");
+      await screen.findByText("Transcribing…");
+      expect(events()).toHaveLength(direct ? 2 : 1);
+      if (direct) expect(events()[1]).toEqual({ sessionId: "s1", sequence: 1, kind: "speech", streamSpeech: true, listenId });
+      expect(screen.queryByText("Direct reply")).toBeNull();
+      if (mode === "stop") click("Stop");
+      await act(async () => { if (mode === "lost final") fail(new Error("Disconnected")); else finish("Local final"); });
+      if (mode === "stop" || mode === "lost final") {
+        await waitFor(() => expect(calls.some(c => c.url.endsWith("/close"))).toBe(true));
+        expect(calls.find(c => c.data?.kind === "speech")?.signal.aborted).toBe(true);
+        expect(screen.queryByText("Direct reply")).toBeNull();
+      } else if (mode === "dictate") {
+        expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("Local final");
+      } else {
+        await screen.findByText("Direct reply");
+        if (direct) {
+          expect(screen.getByText(/final transcript directly/)).toBeTruthy();
+          expect(screen.queryByText("Local final")).toBeNull();
+        } else expect(events()[1]?.value).toBe("Local final");
+      }
+      expect(events()).toHaveLength(mode === "dictate" ? 1 : 2);
+    });
+
+  it.each([
+    ["en", /final transcript directly/],
+    ["ru", /итоговый текст напрямую/],
+    ["hy", /վերջնական տեքստը ստացավ անմիջապես/],
+  ] as const)("describes direct delivery without a browser lead in %s", (locale, expected) => {
+    ui.locale = locale;
+    render(<EarlyModelNote timing={{ serverFinal: true, earlyModelStatus: "reused", modelLeadMs: 987 }} />);
+    expect(screen.getByText(expected)).toBeTruthy();
+    expect(screen.queryByText(/987/)).toBeNull();
+  });
 
   it("requires separate consent for sending drafts and resets it when related choices change", async () => {
     const { calls } = mount(() => ok(answered), gemini);

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { openAsr } from "./studioAsr";
+import { openAsr, type PrepareServerFinal } from "./studioAsr";
 import { checkPhone } from "./StudioPhoneCheck";
 import { samplesOf } from "./studioSpeechCheck";
 import type { StudioAgent } from "./agentStudioApi";
@@ -54,6 +54,43 @@ function setup(source = "prepared", speechLeadMs?: number) {
 describe("phone service check", () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  const route = "openrouter/google/gemini-3.5-flash-lite";
+  const listenId = "af2d5acf-54bc-4409-b258-e758cd11d57e";
+  it("uses the response that arrived before the final, without a second event or a second copy of the text", async () => {
+    const test = setup();
+    test.finish.mockImplementationOnce(async (prepare: PrepareServerFinal) => {
+      prepare(listenId)!();
+      expect(test.event.mock.calls[1][2]).toEqual({ kind: "speech", listenId, streamSpeech: true });
+      await Promise.resolve();
+      expect(test.pcm).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(55);
+      return "Hello";
+    });
+    const report = await test.run(route, true, true);
+    expect(report).toMatchObject({ heard: "Hello", stt: 55, turn: 0, fallback: false });
+    expect(test.event).toHaveBeenCalledTimes(2);
+    expect(test.transcribe).not.toHaveBeenCalled();
+    expect(test.close).toHaveBeenCalledOnce();
+  });
+  it.each(["socket", "request", "cancel"])("aborts a direct turn on %s failure without retry", async failure => {
+    const test = setup();
+    if (failure === "request") test.event.mockReset()
+      .mockResolvedValueOnce({ sessionId: "lab", state: "connected", reply: { sessionId: "lab", turn: 0 } })
+      .mockRejectedValueOnce(new Error("Lost HTTP response"));
+    test.finish.mockImplementationOnce(async (prepare: PrepareServerFinal) => {
+      prepare(listenId)!();
+      if (failure === "socket") throw new Error("Lost final");
+      if (failure === "cancel") test.signal.abort();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      return "Hello";
+    });
+    await expect(test.run(route, true, true)).rejects.toBeDefined();
+    expect(test.event).toHaveBeenCalledTimes(2);
+    expect(test.event.mock.calls[1][0].aborted).toBe(true);
+    expect(test.transcribe).not.toHaveBeenCalled();
+    expect(test.pcm).not.toHaveBeenCalled();
+    expect(test.close).toHaveBeenCalledOnce();
+  });
   it.each(["prepared", "live", "overlap"])("measures a combined %s reply with no second speech request", async source => {
     const test = setup();
     const settings = { baseUrl: "https://studio.invalid", companyId: "1", userId: 8, userRole: "Admin", accessToken: "", apiToken: "" };
@@ -142,6 +179,7 @@ describe("phone service check", () => {
   ] as const)("omits early generation on ineligible route %s with streaming %s", async (route, stream) => {
     const test = setup();
     const report = await test.run(route, stream, true);
+    expect(test.finish.mock.calls[0][0]).toBeUndefined();
     expect(test.start.mock.calls[0][1]).not.toHaveProperty("earlyModel");
     expect(report.earlyModelStatus).toBeUndefined();
     expect(report.earlyModelReason).toBeUndefined();

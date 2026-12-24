@@ -294,7 +294,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
     };
   }
 
-  async function send(event?: PhoneEvent, handsFree = false) {
+  async function send(event?: PhoneEvent, handsFree = false, recognition?: { signal: AbortSignal; final: Promise<void> }) {
     if (!options || request.current || stopped || checking) return;
     if (event ? !live : !canStart || call) return;
     // Avoid starting server synthesis for a muted call or a browser using WAV playback.
@@ -306,12 +306,14 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
     if (event?.kind === "hangup") output.close();
     const controller = new AbortController();
     request.current = controller;
+    const cancel = () => controller.abort();
+    recognition?.signal.addEventListener("abort", cancel, { once: true });
     setPending(event?.kind ?? "start");
     setError("");
     try {
-      const result = event && call
-        ? await phone.event(controller.signal, call, event)
-        : await phone.start(controller.signal, {
+      const response = event && call
+        ? phone.event(controller.signal, call, event)
+        : phone.start(controller.signal, {
           direction, language, agentRevision: options.agentRevision, voiceConsent: withVoice,
           ...(conversation ? { mode: "conversation" as const, workflowRevision: 0 as const, useLlm,
             externalConsent: external && consent,
@@ -319,6 +321,10 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
             ...(useLlm && external && consent && options.consentRoute ? { consentRoute: options.consentRoute } : {}) } :
             { workflowRevision: options.workflowRevision }),
         });
+      // Buffer an early HTTP result until local ASR timing is captured. An
+      // error on either transport must close the other without resubmission.
+      const [result] = await Promise.all([response, recognition?.final]);
+      recognition?.signal.removeEventListener("abort", cancel);
       if (!event) {
         const close = () => { void phone.close(result.sessionId).catch(() => {}); };
         if (controller.signal.aborted) { close(); return; }
@@ -346,13 +352,16 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
         input.current?.focus({ preventScroll: true });
       }
     } catch (reason) {
+      recognition?.signal.removeEventListener("abort", cancel);
       if (!controller.signal.aborted) {
+        if (recognition) controller.abort();
         stopVoice();
         output.close();
         fail(reason);
       }
     } finally {
       if (request.current === controller) {
+        if (recognition && controller.signal.aborted) stop();
         request.current = null;
         setPending(undefined);
       }
@@ -493,6 +502,8 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
           {withVoice && !audioFailed &&
             <StudioVoice ref={voiceControls} api={chat} answer={answer} busy={busy} submitted={snapshot.submitted}
               onMetric={metric} phoneOutput={output}
+              onServerFinal={active && earlyModel && !busy ? (listenId, signal, final) =>
+                void send({ kind: "speech", listenId, streamSpeech: true }, true, { signal, final }) : undefined}
               hasText={!!message} seconds={closing ? 60 : agent.draft.maxDurationSeconds}
               onFailure={reason => {
                 if (closing) setAudioFailed(true);

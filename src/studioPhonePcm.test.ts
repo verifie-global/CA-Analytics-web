@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StudioAgent } from "./agentStudioApi";
 import { studioChatApi } from "./studioChatApi";
+import { PhoneAudioTimeout } from "./studioPhonePcm";
 import { studioPhoneApi, type PhoneCall } from "./studioPhoneApi";
 
 const settings = { baseUrl: "https://studio.invalid", companyId: "1", userId: 8, userRole: "Admin", accessToken: "", apiToken: "" };
@@ -90,6 +91,17 @@ describe("single-response phone audio", () => {
     await expect(audio.pcm(test.play.signal, reply!)).rejects.toThrow();
     expect(test.cancel).toHaveBeenCalledOnce();
     expect(test.fetch).toHaveBeenCalledOnce();
+  });
+  it("keeps the confirmed reply when Pocket times out and never retries the request", async () => {
+    const test = pending(header + "timeout\n");
+    const { reply } = await test.result;
+    const source = vi.fn();
+    await expect(audio.pcm(test.play.signal, reply!, source)).rejects.toBeInstanceOf(PhoneAudioTimeout);
+    expect(reply).toEqual(after.reply);
+    expect(source).not.toHaveBeenCalled();
+    await expect(audio.pcm(test.play.signal, reply!)).rejects.toThrow();
+    expect(test.fetch).toHaveBeenCalledOnce();
+    expect(test.cancel).toHaveBeenCalledOnce();
   });
   it("rejects unknown source without playing or requesting replacement audio", async () => {
     const test = pending(header + "bad\n");

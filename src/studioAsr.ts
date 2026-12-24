@@ -28,17 +28,23 @@ function toWav(pcm: Uint8Array<ArrayBuffer>): Blob {
 
 type Outcome = {text: string} | {error: Error} | null;
 
+// Decide at the actual stop, even if the socket was still opening at the
+// endpoint. Only launch the request once the stop has been sent successfully.
+export type PrepareServerFinal = (listenId: string) => (() => void) | undefined;
+
 // A null outcome means the transport failed. Only finish() may replay that
 // utterance via HTTP. No provisional text is ever submitted as a chat turn.
 export function openAsr(
   api: ReturnType<typeof studioChatApi>, answer: ChatReply, signal: AbortSignal,
   onPartial: (text: string) => void, allowFallback = true, onFallback?: () => void,
-): {push: (pcm: Uint8Array) => void; finish: () => Promise<string>} {
+): {push: (pcm: Uint8Array) => void; finish: (prepare?: PrepareServerFinal) => Promise<string>} {
   const pcm = new Uint8Array(maxBytes);
   const ticketRequest = new AbortController();
   let length = 0, sent = 0;
   let socket: WebSocket | undefined;
   let ready = false, stopped = false, closed = false;
+  let listenId: string | undefined, prepareFinal: PrepareServerFinal | undefined;
+  let submitted = false;
   let finished: Promise<string> | undefined;
   let failure: Error | undefined;
   let timeout: ReturnType<typeof setTimeout>;
@@ -81,7 +87,12 @@ export function openAsr(
       }
       if (stopped) {
         transportTimeout(5000);
-        socket.send('{"type":"stop"}');
+        const submit = listenId && socket.readyState === WebSocket.OPEN ? prepareFinal?.(listenId) : undefined;
+        socket.send(submit ? '{"type":"stop","serverFinal":true}' : '{"type":"stop"}');
+        if (submit) {
+          submitted = true;
+          submit();
+        }
       }
     } catch { end(null); }
   }
@@ -116,8 +127,9 @@ export function openAsr(
   async function connect() {
     transportTimeout(4000);
     try {
-      const {ticket} = await api.listen(ticketRequest.signal, answer);
+      const {ticket, listenId: id} = await api.listen(ticketRequest.signal, answer);
       if (closed) return;
+      if (typeof id === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) listenId = id;
       if (typeof ticket !== "string" || !/^[A-Za-z0-9_-]{1,512}$/.test(ticket)) return end({error: unavailable()});
       socket = new WebSocket(api.streamUrl(), ["studio.asr.v1", "ticket." + ticket]);
       socket.onmessage = receive;
@@ -136,7 +148,8 @@ export function openAsr(
     }
   }
 
-  async function finishOnce() {
+  async function finishOnce(prepare?: PrepareServerFinal) {
+    prepareFinal = prepare;
     stopped = true;
     if (!length) end({error: noSpeech()});
     drain();
@@ -146,7 +159,8 @@ export function openAsr(
       if (failure) throw failure;
       if (result && "error" in result) throw result.error;
       if (!length) throw noSpeech();
-      if (!result && !allowFallback) throw unavailable();
+      // A server-side turn may already have committed. Never replay its audio.
+      if (!result && (submitted || !allowFallback)) throw unavailable();
       if (!result) onFallback?.();
       const {text} = result ?? await api.transcribe(signal, answer, toWav(pcm.subarray(0, length)));
       if (signal.aborted) throw cancelled();
@@ -176,7 +190,7 @@ export function openAsr(
       length += frame.byteLength;
       drain();
     },
-    finish: () => finished ??= finishOnce(),
+    finish: prepare => finished ??= finishOnce(prepare),
   };
 }
 

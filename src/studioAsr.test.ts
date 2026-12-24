@@ -5,6 +5,8 @@ import type { ChatReply, studioChatApi } from "./studioChatApi";
 
 let ws: FakeSocket | undefined;
 class FakeSocket {
+  static OPEN = 1;
+  readyState = FakeSocket.OPEN;
   onmessage: ((e: {data: string}) => void) | null = null;
   onclose: ((e: {code: number}) => void) | null = null;
   onerror: (() => void) | null = null;
@@ -20,10 +22,11 @@ class FakeSocket {
 const answer = {sessionId:"first",turn:4} as ChatReply;
 const frame = () => new Uint8Array(3200).fill(17);
 const url = "wss://studio.invalid/chat/stream";
-function setup() {
+const listenId = "af2d5acf-54bc-4409-b258-e758cd11d57e";
+function setup(id?: string) {
   const controller = new AbortController();
   const partial = vi.fn();
-  const listen = vi.fn(async (_signal: AbortSignal, _answer: ChatReply) => ({ticket:"short_test-1"}));
+  const listen = vi.fn(async (_signal: AbortSignal, _answer: ChatReply) => ({ticket:"short_test-1", listenId:id}));
   const transcribe = vi.fn(async (_signal: AbortSignal, _answer: ChatReply, _audio: Blob) => ({text:"http result"}));
   const api = {listen, streamUrl: () => url, transcribe} as unknown as ReturnType<typeof studioChatApi>;
   const start = () => openAsr(api, answer, controller.signal, partial);
@@ -34,6 +37,51 @@ beforeEach(() => { ws = undefined; vi.useFakeTimers(); vi.stubGlobal("WebSocket"
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("Studio streaming ASR", () => {
+  it("opens one direct turn only after sending stop on a ready socket, never replaying a lost final", async () => {
+    const {start, transcribe} = setup(listenId);
+    const submit = vi.fn(() => ws!.sent.at(-1));
+    const prepare = vi.fn(() => submit);
+    const client = start();
+    client.push(frame());
+    const result = client.finish(prepare);
+    expect(client.finish(prepare)).toBe(result);
+    await Promise.resolve();
+    expect(prepare).not.toHaveBeenCalled();
+    ws!.event({type:"ready"});
+    expect(prepare).toHaveBeenCalledWith(listenId);
+    expect(submit).toHaveBeenCalledOnce();
+    expect(submit).toHaveReturnedWith('{"type":"stop","serverFinal":true}');
+    ws!.onclose!({code:1006});
+    await expect(result).rejects.toMatchObject({code:"voice_unavailable"});
+    expect(transcribe).not.toHaveBeenCalled();
+  });
+
+  it("can still fall back when the connection fails before stop", async () => {
+    const {start, transcribe} = setup(listenId);
+    const client = start();
+    const submit = vi.fn();
+    client.push(frame());
+    const result = client.finish(() => submit);
+    await Promise.resolve();
+    ws!.onclose!({code:1006});
+    await expect(result).resolves.toBe("http result");
+    expect(submit).not.toHaveBeenCalled();
+    expect(transcribe).toHaveBeenCalledOnce();
+  });
+
+  it.each([undefined, "malformed", listenId])("uses ordinary stop without a valid grant and opt-in (%s)", async id => {
+    const client = setup(id).start();
+    client.push(frame());
+    await Promise.resolve();
+    ws!.event({type:"ready"});
+    const prepare = vi.fn(() => undefined);
+    const result = client.finish(prepare);
+    expect(prepare).toHaveBeenCalledTimes(id === listenId ? 1 : 0);
+    expect(ws!.sent.at(-1)).toBe('{"type":"stop"}');
+    ws!.event({type:"final",text:"Hello"});
+    await expect(result).resolves.toBe("Hello");
+  });
+
   it("starts the ticket request immediately and buffers until ready, including a quick finish", async () => {
     const {start, listen, partial, transcribe} = setup();
     const client = start();

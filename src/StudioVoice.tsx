@@ -4,6 +4,7 @@ import type { studioChatApi, ChatOptions, ChatReply } from "./studioChatApi";
 import { locales } from "./studioFlowModel";
 import { openAsr } from "./studioAsr";
 import { playPcm } from "./studioPlayback";
+import { PhoneAudioTimeout } from "./studioPhonePcm";
 import { checkSpeech } from "./studioSpeechCheck";
 import { captureSpeech, QuietInput, LiveVad, openVoiceMic } from "./studioMicrophone";
 import { useI18n } from "./i18n";
@@ -41,6 +42,9 @@ const labels = {
   sending: ["Transcribing…", "Распознаю речь…", "Ճանաչում եմ խոսքը…"],
   preparing: ["Preparing audio…", "Готовлю озвучку…", "Պատրաստում եմ ձայնը…"],
   playing: ["Playing reply", "Агент говорит", "Գործակալը խոսում է"],
+  audioTimeout: ["Pocket did not return speech within 3 seconds. You can read the reply in the chat.",
+    "За 3 секунды от Pocket не поступила речь. Ответ доступен в чате.",
+    "Pocket-ից 3 վայրկյանում խոսք չստացվեց։ Պատասխանը կարող եք կարդալ զրույցում։"],
   quiet: ["No speech detected. Try again.", "Речь не распознана. Повторите попытку.", "Խոսք չի հայտնաբերվել։ Փորձեք կրկին։"],
   mic: ["Check microphone access or type a message.", "Проверьте доступ к микрофону или напишите сообщение.", "Ստուգեք խոսափողի թույլտվությունը կամ գրեք հաղորդագրություն։"],
   retry: ["Voice is unavailable. Continue by typing.", "Голос недоступен. Можно продолжить текстом.", "Ձայնը հասանելի չէ։ Շարունակեք գրելով։"],
@@ -105,10 +109,11 @@ type Props = {
   hasText: boolean;
   seconds: number;
   onMetric?: (event: VoiceMetric) => void;
+  onServerFinal?: (listenId: string, signal: AbortSignal, final: Promise<void>) => void;
   onTranscript: (text: string, send: boolean) => void;
   onFailure: (reason: StudioError) => void;
 };
-export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, busy, hasText, seconds, onTranscript, onFailure, onMetric}: Props) {
+export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, busy, hasText, seconds, onTranscript, onServerFinal, onFailure, onMetric}: Props) {
   const t = translate(useI18n().locale);
   const [status, setStatus] = useState<Label>();
   const [read, setRead] = useState(true);
@@ -125,9 +130,9 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
   const mic = useRef<AbortController | null>(null);
   const vad = useRef<LiveVad | undefined>(undefined);
   const recognizing = useRef<ReturnType<typeof openAsr> | undefined>(undefined);
-  const current = useRef({answer, api, onTranscript});
+  const current = useRef({answer, api, onTranscript, onServerFinal, read});
   const live = typeof AudioContext !== "undefined" && typeof WebSocket !== "undefined";
-  useLayoutEffect(() => { current.current = {answer, api, onTranscript}; });
+  useLayoutEffect(() => { current.current = {answer, api, onTranscript, onServerFinal, read}; });
   const cached = useRef<Blob | undefined>(undefined);
   const active = answer.status === "waiting";
   const canRecord = active && !busy && !hasText;
@@ -174,6 +179,7 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
   }, [seconds]);
 
   function failed(error: unknown, fallback: Label) {
+    if (error instanceof PhoneAudioTimeout) return stop("audioTimeout");
     if (error instanceof StudioError) {
       if (error.status === 401 || ["expired", "configuration_changed", "stale_session", "archived"].includes(error.code)) {
         stop(); onFailure(error); return;
@@ -222,7 +228,17 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
       vad.current = undefined;
       setStatus("sending");
       const endpoint = performance.now();
-      void stream.finish().then(text => {
+      let direct = false;
+      const final: Promise<void> = stream.finish(auto ? listenId => {
+        const { onServerFinal, read } = current.current;
+        if (!onServerFinal || !read || document.hidden || signal.aborted) return;
+        return () => {
+          direct = true;
+          // finish can send stop synchronously. Defer only the reference to
+          // its completion, so the phone request starts in the same task.
+          onServerFinal(listenId, signal, Promise.resolve().then(() => final));
+        };
+      } : undefined).then(text => {
         if (signal.aborted) return;
         const now = performance.now();
         const ms = Math.round(now - endpoint);
@@ -233,8 +249,10 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
         setPreview("");
         setStatus(undefined);
         if (!auto) closeMic();
-        current.current.onTranscript(text, auto);
-      }).catch(error => { if (!signal.aborted) failed(error, "retry"); });
+        if (!direct) current.current.onTranscript(text, auto);
+      });
+      // A direct turn is owned by the phone until both operations finish.
+      void final.catch(error => { if (!direct && !signal.aborted) failed(error, "retry"); });
     }, () => {
       if (signal.aborted) return;
       vad.current = new LiveVad();

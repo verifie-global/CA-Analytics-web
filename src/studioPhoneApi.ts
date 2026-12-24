@@ -18,10 +18,12 @@ export type MockAction = typeof mockActions[number];
 export type PhoneEvent =
   | { kind: "answer" | "busy" | "noAnswer" | "hangup" | "transfer" | "transferred" | "unavailable" }
   | { kind: "speech"; value: string; streamSpeech?: boolean }
+  | { kind: "speech"; listenId: string; streamSpeech: true; value?: never }
   | { kind: "dtmf"; value: string }
   | { kind: "action"; value: MockAction };
 
 export type EarlyModelTiming = {
+  serverFinal?: boolean | null;
   earlyModelStatus?: "reused" | "discarded" | "unavailable" | "skipped" | null;
   earlyModelReason?: "exact" | "formatting" | "partialChanged" | "finalChanged" | "eventChanged" |
     "contextChanged" | "expired" | "noPartial" | "ineligible" | "unstable" | "provider" | "notStarted" | null;
@@ -33,9 +35,9 @@ export type EarlyModelTiming = {
 
 // Always replace all timing fields, including when the next reply has no diagnostics.
 export function earlyModelTiming(result: EarlyModelTiming, enabled: boolean): EarlyModelTiming {
-  const { earlyModelStatus, earlyModelReason, earlyModelChange, earlyModelTrigger, earlyModelPauseMs, modelLeadMs } =
+  const { serverFinal, earlyModelStatus, earlyModelReason, earlyModelChange, earlyModelTrigger, earlyModelPauseMs, modelLeadMs } =
     enabled ? result : {};
-  return { earlyModelStatus, earlyModelReason, earlyModelChange, earlyModelTrigger, earlyModelPauseMs, modelLeadMs };
+  return { serverFinal, earlyModelStatus, earlyModelReason, earlyModelChange, earlyModelTrigger, earlyModelPauseMs, modelLeadMs };
 }
 
 export type PhoneCall = EarlyModelTiming & {
