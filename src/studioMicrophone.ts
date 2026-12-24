@@ -70,6 +70,9 @@ export class LiveVad {
   private streak = 0;
   private gap = 0;
   private longestPause = 0;
+  private slowGaps = 0;
+  private fluentSince = 0;
+  private recordedPause = false;
   private sent = 0;
   private onset = 0;
   private partialText = "";
@@ -142,21 +145,40 @@ export class LiveVad {
 
     // Isolated clicks must not continually extend the end of a turn. Widen
     // the pause budget for slow speakers after a gap of at least 240 ms.
-    if (this.streak >= 2) {
-      this.longestPause = Math.max(this.longestPause, this.gap);
-      this.gap = 0;
-    } else this.gap++;
     const total = this.sent + this.pending.length;
+    if (this.streak >= 2) {
+      if (this.gap >= 7) this.fluentSince = total - 2;
+      if (this.recordedPause) {
+        // Only the diagnostic knows that more speech follows. Start a new
+        // sentence budget after two voiced frames, keeping every PCM frame.
+        this.onset = total - 2;
+        this.longestPause = this.slowGaps = 0;
+        this.recordedPause = false;
+      } else {
+        if (this.gap >= 12) this.slowGaps++;
+        this.longestPause = Math.max(this.longestPause, this.gap);
+      }
+      this.gap = 0;
+    } else {
+      this.gap++;
+      if (moreRecordedSpeech && this.streak === 0 && this.gap >= 12) this.recordedPause = true;
+    }
     const lastVoice = total - this.gap;
     const length = lastVoice - this.onset;
     // Only shorten fluent turns of at least one second. Require a recent
     // hypothesis unchanged for 200 ms, and no internal pause of 120 ms or more.
     // The gap includes the first frame of resumed speech until it is confirmed.
     const fast = this.gap >= 17 && length >= 50 && this.longestPause < 7 &&
-      this.partialAt >= lastVoice - 20 && total - this.partialSince >= 10 &&
+      this.partialSince >= this.onset && this.partialAt >= lastVoice - 20 && total - this.partialSince >= 10 &&
       /[\p{L}\p{N}]/u.test(this.partialText) && !/[,;:…–—-]$|\.\.$/u.test(this.partialText);
     const normal = length < 24 ? 34 : fast ? 17 : 24;
-    const pause = this.longestPause >= 12 ? Math.min(64, Math.max(40, this.longestPause + 15)) : normal;
+    // A single old hesitation need not extend the final pause indefinitely.
+    // Require 1.2 s of resumed fluent speech and a sentence ending updated
+    // near the last voice frame, stable for 300 ms. Repeats cannot refresh it.
+    const completed = this.slowGaps === 1 && this.gap >= 24 && lastVoice - this.fluentSince >= 60 &&
+      this.partialSince >= lastVoice - 10 && total - this.partialSince >= 15 &&
+      /[\p{L}\p{N}][.!?։]$/u.test(this.partialText);
+    const pause = this.longestPause >= 12 && !completed ? Math.min(64, Math.max(40, this.longestPause + 15)) : normal;
     if (total >= maxFrames || (!moreRecordedSpeech && this.gap >= pause && this.streak === 0)) {
       this.done = true;
       return {event: "end", pcm: this.flush(), trailingMs: this.streak ? 0 : this.gap * 20};

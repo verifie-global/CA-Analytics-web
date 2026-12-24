@@ -163,6 +163,33 @@ describe("Studio phone simulator", () => {
     expect(closed).toHaveBeenCalledOnce();
   });
 
+  it("displays the phone route and sends it back only after explicit consent", async () => {
+    const consentRoute = "openrouter/google/gemini-3.5-flash-lite";
+    const { calls } = mount(() => ok(answered), { ...options, provider: "openrouter",
+      model: "google/gemini-3.5-flash-lite", consentRoute });
+    await appear("Simulate call");
+    expect(vi.mocked(fetch).mock.calls[0][0]).toContain("/chat?phone=true");
+    fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "conversation" } });
+    expect(screen.getByText(/openrouter · google\/gemini-3.5-flash-lite/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Use language model" }));
+    expect(button("Simulate call").disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: /I agree to send test messages/ }));
+    await connect();
+    expect(calls.find(req => req.url.endsWith("/phone/start"))?.data)
+      .toMatchObject({ useLlm: true, externalConsent: true, consentRoute });
+  });
+
+  it("explains a missing company key without starting a call", async () => {
+    const { calls } = mount(() => ok(answered), {
+      ...options, llmReady: false, external: false, reason: "openrouter_key_missing", model: null, provider: null
+    });
+    await appear("Simulate call");
+    fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "conversation" } });
+    expect(screen.getByText(/OpenRouter API key/)).toBeTruthy();
+    expect(button("Simulate call").disabled).toBe(true);
+    expect(calls.some(req => req.url.endsWith("/phone/start"))).toBe(false);
+  });
+
   it("keeps free conversation opt-in and scopes model and voice consent to the call", async () => {
     const { calls } = mount(({kind, sequence}) => kind === "answer" ? ok(answered)
       : ok({ ...ring, sequence: sequence + 1, state: "ended", reason: "hangup", remainingMs: 0 }),

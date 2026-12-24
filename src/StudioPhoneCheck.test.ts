@@ -36,9 +36,9 @@ function setup() {
   });
   const stage = vi.fn();
   vi.mocked(samplesOf).mockReset().mockResolvedValue(Float32Array.from({length: 3200}, (_, i) => .1 * Math.sin(i * .18)));
-  const run = async () => {
+  const run = async (route?: string) => {
     const pending = checkPhone({ start, event, close }, { speak, transcribe, pcm } as unknown as Parameters<typeof checkPhone>[1],
-      2, "en", false, signal.signal, stage);
+      2, "en", !!route, signal.signal, stage, route);
     void pending.catch(() => {});
     await vi.runAllTimersAsync();
     return pending;
@@ -79,9 +79,16 @@ describe("phone service check", () => {
     expect(test.event).toHaveBeenCalledTimes(2);
     const sent = test.push.mock.calls.reduce((bytes, [frame]) => bytes + frame.byteLength, 0);
     expect(sent).toBe((100 + report.pause / 20) * 640);
-    expect(report.pause).toBeGreaterThanOrEqual(800);
-    expect(report.pause).toBeLessThanOrEqual(1280);
+    expect(report.pause).toBe(480);
     expect(report.first).toBe(report.pause + report.stt + report.turn + report.tts);
+  });
+  it("binds the diagnostic to the approved external route", async () => {
+    const test = setup();
+    const consentRoute = "openrouter/google/gemini-3.5-flash-lite";
+    await test.run(consentRoute);
+    expect(test.start).toHaveBeenCalledWith(test.signal.signal, expect.objectContaining({
+      useLlm: true, externalConsent: true, consentRoute
+    }));
   });
   it("does not submit a turn if cancelled during recognition", async () => {
     const test = setup();

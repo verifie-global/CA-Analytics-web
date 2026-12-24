@@ -2,7 +2,7 @@ import type { AppSettings } from "./types";
 import { callStudio, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
 import type { FlowKind } from "./studioFlowModel";
 
-export type ChatOptions = { agentRevision:number; workflowRevision:number; workflowValid:boolean; knowledgeReady?:boolean; llmReady:boolean; model:string|null; external:boolean; provider:string|null; reason:string|null; voiceReady?:boolean; voiceReason?:string|null; voiceEngine?:string|null; };
+export type ChatOptions = { consentRoute?: string|null; agentRevision:number; workflowRevision:number; workflowValid:boolean; knowledgeReady?:boolean; llmReady:boolean; model:string|null; external:boolean; provider:string|null; reason:string|null; voiceReady?:boolean; voiceReason?:string|null; voiceEngine?:string|null; };
 export type ChatStart = { agentRevision:number; workflowRevision:number; mode:"workflow"|"conversation"; language:StudioLanguage; useLlm:boolean; externalConsent:boolean; voiceConsent?:boolean };
 export type CallScenario = "ring" | "immediate" | "abandon";
 export type IncomingResult = {
@@ -22,7 +22,7 @@ export function studioChatApi(settings: AppSettings, agent: StudioAgent) {
       method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
     });
   return {
-    options: (signal: AbortSignal) => callStudio<ChatOptions>(settings, agent.companyId, root, {signal}),
+    options: (signal: AbortSignal, phone = false) => callStudio<ChatOptions>(settings, agent.companyId, phone ? root + "?phone=true" : root, {signal}),
     preload: (signal: AbortSignal, input: Pick<ChatStart, "agentRevision" | "workflowRevision" | "mode" | "language"> & {voiceConsent:true}) =>
       callStudio<ReadableStream<Uint8Array> | undefined>(settings, agent.companyId, root + "/preload", {
         method: "POST", signal, headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },

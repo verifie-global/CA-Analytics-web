@@ -225,7 +225,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
 
   const load = useEffectEvent(async (signal: AbortSignal) => {
     try {
-      const config = await chat.options(signal);
+      const config = await chat.options(signal, true);
       if (!signal.aborted) setOptions(config);
     } catch (reason) {
       if (!signal.aborted) fail(reason);
@@ -304,7 +304,9 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
         : await phone.start(controller.signal, {
           direction, language, agentRevision: options.agentRevision, voiceConsent: withVoice,
           ...(conversation ? { mode: "conversation" as const, workflowRevision: 0 as const, useLlm,
-            externalConsent: external && consent } : { workflowRevision: options.workflowRevision }),
+            externalConsent: external && consent,
+            ...(useLlm && external && consent && options.consentRoute ? { consentRoute: options.consentRoute } : {}) } :
+            { workflowRevision: options.workflowRevision }),
         });
       if (!event) {
         const close = () => { void phone.close(result.sessionId).catch(() => {}); };
@@ -410,7 +412,8 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
             {c("useLlm")}
           </label>
           {options.llmReady && <small>{[options.external && c("external"), options.provider, options.model].filter(Boolean).join(" · ")}</small>}
-          {!options.llmReady && <small>{c(options.reason === "local_only" || options.reason === "unconfigured" ||
+          {!options.llmReady && <small>{options.reason === "openrouter_key_missing" ? t("routerKey") :
+            c(options.reason === "local_only" || options.reason === "unconfigured" ||
             options.reason === "model_denied" ? options.reason : "llm_unavailable")}</small>}
           <small>{c(useLlm ? "free" : options.knowledgeReady ? "knowledgeChat" : "needsModel")}</small>
           {external && <label className="as-check sc-consent">
@@ -425,6 +428,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
         <small>{safety}</small>
         {conversation && canConverse && voiceAllowed && <StudioPhoneCheck settings={settings} agent={agent} language={language}
           enabled={canStart && withVoice && useLlm && pending === undefined} externalConsent={external && consent}
+          consentRoute={options.consentRoute ?? undefined}
           onBusy={setChecking} onUnauthorized={onUnauthorized} />}
         {alert}
         <button type="button" className="as-primary" disabled={busy || !canStart} onClick={() => void send()}>

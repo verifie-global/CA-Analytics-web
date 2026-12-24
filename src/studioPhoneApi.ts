@@ -7,7 +7,7 @@ export type PhoneStart = {
   agentRevision: number; workflowRevision: number; language: StudioLanguage;
   direction: CallDirection; voiceConsent: boolean;
 } & ({ mode?: "workflow"; useLlm?: false; externalConsent?: false } |
-  { mode: "conversation"; workflowRevision: 0; useLlm: boolean; externalConsent: boolean });
+  { mode: "conversation"; workflowRevision: 0; useLlm: boolean; externalConsent: boolean; consentRoute?: string });
 
 const outcomes = [
   "busy", "noAnswer", "abandoned", "hangup", "completed", "declined", "cancelled", "limit", "transferred", "timeout",

@@ -10,7 +10,7 @@ import { replayPhoneSpeech } from "./studioPhoneReplay";
 import { readPhoneSignal } from "./studioPhoneSignal";
 
 type Props = {
-  settings: AppSettings; agent: StudioAgent; language: StudioLanguage; enabled: boolean; externalConsent: boolean;
+  settings: AppSettings; agent: StudioAgent; language: StudioLanguage; enabled: boolean; externalConsent: boolean; consentRoute?: string;
   onBusy: (busy: boolean) => void; onUnauthorized: () => void;
 };
 
@@ -50,10 +50,12 @@ type Report = {
 // Only the agent's own opening is fed back. No microphone, arbitrary file or
 // browser audio output is used. This measures arrival, not device playback.
 export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio: ReturnType<typeof studioChatApi>,
-    revision: number, language: StudioLanguage, externalConsent: boolean, signal: AbortSignal, stage: (step: Step) => void): Promise<Report> {
+    revision: number, language: StudioLanguage, externalConsent: boolean, signal: AbortSignal, stage: (step: Step) => void,
+    consentRoute?: string): Promise<Report> {
   stage("opening");
   const ring = await phone.start(signal, { mode: "conversation", agentRevision: revision, workflowRevision: 0,
-    direction: "inbound", language, voiceConsent: true, useLlm: true, externalConsent });
+    direction: "inbound", language, voiceConsent: true, useLlm: true, externalConsent,
+    ...(externalConsent && consentRoute ? { consentRoute } : {}) });
   try {
     signal.throwIfAborted();
     const answered = await phone.event(signal, ring, { kind: "answer" });
@@ -90,7 +92,7 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
   }
 }
 
-export function StudioPhoneCheck({ settings, agent, language, enabled, externalConsent, onBusy, onUnauthorized }: Props) {
+export function StudioPhoneCheck({ settings, agent, language, enabled, externalConsent, consentRoute, onBusy, onUnauthorized }: Props) {
   const { locale } = useI18n();
   const t = (key: keyof typeof strings) => strings[key][locales[locale]];
   const active = useRef<AbortController | null>(null);
@@ -106,7 +108,7 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
         onBusy(false);
       }
     };
-  }, [agent.id, agent.revision, settings.companyId, settings.userId, language, enabled, externalConsent, onBusy]);
+  }, [agent.id, agent.revision, settings.companyId, settings.userId, language, enabled, externalConsent, consentRoute, onBusy]);
   async function run() {
     if (!enabled || active.current) return;
     const ctl = new AbortController();
@@ -116,7 +118,7 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
     onBusy(true); setFailed(undefined); setReport(undefined);
     try {
       const out = await checkPhone(studioPhoneApi(settings, agent), studioChatApi(settings, agent),
-        agent.revision, language, externalConsent, ctl.signal, s => { current = s; if (active.current === ctl) setStep(s); });
+        agent.revision, language, externalConsent, ctl.signal, s => { current = s; if (active.current === ctl) setStep(s); }, consentRoute);
       if (active.current === ctl && !ctl.signal.aborted) setReport(out);
     } catch (e) {
       if (active.current !== ctl) return;

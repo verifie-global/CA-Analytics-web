@@ -62,7 +62,7 @@ it("counts only spoken interruptions, sends final speech once and stops both str
     state:"ringing", ringMs:0, talkMs:0, reason:null, reply:null };
   vi.stubGlobal("AudioContext", class {});
   vi.stubGlobal("fetch", vi.fn(async (url:string, init:RequestInit) => {
-    if (url.endsWith("/chat")) return Response.json({ agentRevision:2, workflowRevision:0,
+    if (url.endsWith("/chat?phone=true")) return Response.json({ agentRevision:2, workflowRevision:0,
       workflowValid:false, llmReady:true, external:false, voiceReady:true });
     if (url.endsWith("/speak")) return new Response(new Uint8Array(80),
       {headers:{"Content-Type":"application/octet-stream","X-Studio-Speech":"live"}});
