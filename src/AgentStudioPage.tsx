@@ -14,6 +14,7 @@ import { chatText } from "./studioChatMessages";
 
 const StudioFlowBuilder = lazy(() => import("./StudioFlowBuilder").then(module => ({default: module.StudioFlowBuilder})));
 const StudioChat = lazy(() => import("./StudioChat").then(module => ({default: module.StudioChat})));
+const StudioKnowledge = lazy(() => import("./StudioKnowledge"));
 const StudioApiBuilder = lazy(() => import("./StudioApiBuilder").then(module => ({default: module.StudioApiBuilder})));
 
 type Props = {
@@ -279,6 +280,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   const [busy, setBusy] = useState(false);
   const [workflow, setWorkflow] = useState(false);
   const [chat, setChat] = useState(false);
+  const [knowledge, setKnowledge] = useState(false);
   const [apiBuilder, setApiBuilder] = useState(false);
   const [apiDirty, setApiDirty] = useState(false);
   const [workflowDirty, setWorkflowDirty] = useState(false);
@@ -442,6 +444,12 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   }
 
   const fields = editor && { draft: editor.draft, change };
+  if (knowledge && agent) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
+    <Suspense fallback={<p role="status">{t("loading")}</p>}>
+      <StudioKnowledge key={agent.id} settings={settings} agent={agent} onDirtyChange={setApiDirty}
+        onExit={() => setKnowledge(false)} onUnauthorized={onUnauthorized} />
+    </Suspense>
+  </section>;
   if (apiBuilder && agent) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
     <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <StudioApiBuilder key={agent.id} settings={settings} agent={agent} onDirtyChange={setApiDirty}
@@ -535,6 +543,8 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
               onClick={() => setWorkflow(true)}>{wf("workflow")}</button>}
             {agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? wf("saveAgent") : undefined}
               onClick={() => setApiBuilder(true)}>API Builder</button>}
+            {agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? t("save") : undefined}
+              onClick={() => setKnowledge(true)}>{chatText(locale)("knowledge")}</button>}
             {agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? t("save") : undefined}
               onClick={() => setChat(true)}>{chatText(locale)("chat")}</button>}
           </div>

@@ -54,6 +54,8 @@
 }
 .studio-chat :is(.sc-log, .sc-trail):focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .studio-chat .sc-line { max-width: 84%; display: grid; width: fit-content; gap: .3rem; margin-bottom: .9rem; }
+.studio-chat .sc-citation { overflow-wrap: anywhere; line-height: 1.55; padding-inline: .25rem; }
+.studio-chat .sc-citation a { color: inherit; text-decoration: underline; text-underline-offset: .18em; }
 .studio-chat .sc-line:last-child { margin-bottom: 0; }
 .studio-chat .sc-line p {
   border: 1px solid var(--line);

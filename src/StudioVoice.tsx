@@ -286,13 +286,13 @@ export function StudioVoice({ref, api, answer, busy, hasText, seconds, onTranscr
           if (signal.aborted) return;
           if (stream) {
             const replay = await playPcm(stream, signal, started);
-            if (!signal.aborted) cached.current = replay;
+            if (!signal.aborted && !answer.citation) cached.current = replay;
           }
         } else {
           const blob = cached.current ?? await api.speak(signal, answer, identify);
           if (signal.aborted) return;
           if (blob) {
-            cached.current = blob;
+            if (!answer.citation) cached.current = blob;
             started();
             await play(blob, signal);
           }

@@ -63,6 +63,37 @@ afterEach(() => {
 });
 
 describe("StudioChat", () => {
+  it("allows local questions from approved knowledge without a workflow or model", async () => {
+    const { calls } = mount(({ url }) => url.endsWith("/chat")
+      ? response({ ...options, workflowValid: false, workflowRevision: 0, llmReady: false, knowledgeReady: true })
+      : response(reply));
+    await screen.findByText("Ask about approved sources without using a language model.");
+    click("Start chat");
+    await screen.findByText("Welcome");
+    expect(calls.at(-1)?.body).toMatchObject({ mode: "conversation", useLlm: false, externalConsent: false });
+  });
+
+  it("keeps an approved citation with its excerpt when the workflow resumes", async () => {
+    const excerpt = "Աշխատում ենք 09:00–18:00։";
+    mount(({ url }) => {
+      if (url.endsWith("/chat")) return response(options);
+      if (url.endsWith("/start")) return response(reply);
+      return response({ ...reply, turn: 1, source: "knowledge", intent: "question",
+        messages: [excerpt, "How many guests?"], citation: { title: "Visiting hours", language: "hy",
+        sourceUrl: "https://example.org/hours", revision: 3, chunk: 2, excerpt, score: .85 } });
+    });
+    await screen.findByText("Session settings");
+    click("Start chat");
+    await screen.findByText("Welcome");
+    type("What are your hours?");
+    click("Send");
+    const row = (await screen.findByText(excerpt)).parentElement!;
+    expect(row.textContent).toContain("Version 3 · Section 2 · HY");
+    expect(within(row).getByRole("link").getAttribute("href")).toBe("https://example.org/hours");
+    expect(screen.getByText(excerpt).getAttribute("lang")).toBe("hy");
+    expect(screen.getByText("How many guests?").parentElement?.textContent).not.toContain("Visiting hours");
+  });
+
   it("starts explicitly with agent-scoped revisions, sends one Enter turn and renders only the returned echo", async () => {
     const { calls } = mount(({ url }) => {
       if (url.endsWith("/chat")) return response(options);

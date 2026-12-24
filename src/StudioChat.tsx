@@ -17,7 +17,7 @@ type Props = {
   onUnauthorized: () => void;
 };
 type Mode = ChatStart["mode"];
-type Line = { speaker: "agent" | "you"; text: string; language?: StudioLanguage; fallback?: boolean };
+type Line = { speaker: "agent" | "you"; text: string; language?: StudioLanguage; fallback?: boolean; citation?: ChatReply["citation"] };
 const actions = ["accepted", "declined", "mockTool", "success", "error", "transferred", "unavailable"] as const;
 type Action = typeof actions[number];
 const isAction = (value: string): value is Action => actions.some(action => action === value);
@@ -92,6 +92,15 @@ function Diagnostics({ answer }: { answer: ChatReply }) {
   </>;
 }
 
+function SourceNote({ citation: c }: { citation: NonNullable<ChatReply["citation"]> }) {
+  const t = chatText(useI18n().locale);
+  const href = c.sourceUrl && /^https:\/\//i.test(c.sourceUrl) ? c.sourceUrl : undefined;
+  return <small className="sc-citation">
+    {t("source")} · {href ? <a href={href} target="_blank" rel="noreferrer noopener">{c.title}</a> : c.title}
+    {" · "}{t("kbRevision")} {c.revision} · {t("kbChunk")} {c.chunk} · {c.language.toUpperCase()}
+  </small>;
+}
+
 function Transcript({ lines, busy }: { lines: Line[]; busy: boolean }) {
   const t = chatText(useI18n().locale);
   const log = useRef<HTMLDivElement>(null);
@@ -103,6 +112,7 @@ function Transcript({ lines, busy }: { lines: Line[]; busy: boolean }) {
     {lines.map((line, i) => <div key={i} className="sc-line" data-speaker={line.speaker}>
       <small>{t(line.speaker)}</small>
       <p lang={line.language} dir="auto">{line.text}</p>
+      {line.citation && <SourceNote citation={line.citation} />}
       {line.fallback && <small className="sc-fallback">{t("fallbackHint")}</small>}
     </div>)}
     {busy && <small role="status">{t("wait")}</small>}
@@ -150,7 +160,7 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
       if (signal.aborted) return;
       setOptions(next);
       setModel(next.llmReady && !next.external);
-      if (!next.workflowValid && next.llmReady) setMode("conversation");
+      if (!next.workflowValid && (next.llmReady || next.knowledgeReady)) setMode("conversation");
     } catch (reason) {
       if (!signal.aborted) fail(reason);
     }
@@ -169,7 +179,7 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
   const blocked = !!error && !["failed", "busy", "invalid_mapping", "mock_unknown"].includes(error);
   const external = !!options?.external && model;
   const canStart = options && !agent.archived && !busy && !blocked && (!external || consent) &&
-    (mode === "workflow" ? options.workflowValid : options.llmReady && model);
+    (mode === "workflow" ? options.workflowValid : (options.llmReady && model) || !!options.knowledgeReady);
   const choices = answer?.actions.filter(isAction) ?? [];
   const active = answer?.status === "waiting" ? answer.steps.at(-1) : undefined;
   const label = options && [options.provider, options.model].filter(Boolean).join(" · ");
@@ -206,7 +216,8 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
       // Do not mirror unfiltered user input into the transcript or diagnostic state.
       if (answer) additions.push({ speaker: "you", text: action ? t(action) : result.visitorEcho || t("sent") });
       result.messages.forEach((message, index) => additions.push({
-        speaker: "agent", text: message, language: result.language,
+        speaker: "agent", text: message, language: index === 0 && result.citation ? result.citation.language : result.language,
+        citation: index === 0 ? result.citation : undefined,
         fallback: index === result.messages.length - 1 && result.source === "fallback",
       }));
       setLines(current => [...current, ...additions]);
@@ -253,7 +264,7 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
           <label>{t("mode")}
             <select disabled={busy} value={mode} onChange={e => setMode(e.target.value as Mode)}>
               <option disabled={!options.workflowValid} value="workflow">{wf("workflow")}</option>
-              <option disabled={!options.llmReady} value="conversation">{t("conversation")}</option>
+              <option disabled={!options.llmReady && !options.knowledgeReady} value="conversation">{t("conversation")}</option>
             </select>
           </label>
           <label>{t("language")}
@@ -262,7 +273,7 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
             </select>
           </label>
         </div>
-        <p className="as-hint">{t(mode === "conversation" ? "free" : "guided")}</p>
+        <p className="as-hint">{t(mode === "conversation" ? (!model && options.knowledgeReady ? "knowledgeChat" : "free") : "guided")}</p>
         {!options.workflowValid && <p className="as-notice">{t(options.workflowRevision ? "invalid_workflow" : "no_workflow")}</p>}
         <div className="sc-model">
           <label className="as-check">
@@ -272,7 +283,7 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
           </label>
           {options.llmReady && label && <small>{options.external && t("external") + " · "}{label}</small>}
           {!options.llmReady ? <small>{t(unavailable(options))}</small> :
-            !model && <small>{t(mode === "workflow" ? "localOnly" : "needsModel")}</small>}
+            !model && <small>{t(options.knowledgeReady ? "approvedOnly" : mode === "workflow" ? "localOnly" : "needsModel")}</small>}
           {external && <label className="as-check sc-consent">
             <input type="checkbox" checked={consent} disabled={busy} onChange={e => setConsent(e.target.checked)} />
             {t("consent")}
