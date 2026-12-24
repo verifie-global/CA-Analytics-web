@@ -42,6 +42,57 @@ type KeyValueRow = {
 
 type WorkflowDraft = WorkflowDestinationInput;
 
+const alertEvent = "alert.created";
+const alertText = {
+  en: {
+    intro: "Route alerts or completed analyses to a webhook, Jira, Bitrix24 or amoCRM.",
+    help: "Save this HTTPS destination, then select it in an alert rule. New and escalated alerts include a link and severity. Customer details and transcripts stay in SatisfAI.",
+    relay: "For Teams, Slack or Telegram, map the webhook’s text field in n8n, Make or Power Automate.",
+    url: "Enter a public HTTPS URL without embedded credentials.",
+    headers: "Use Authorization, Api-Key or X-* headers. Leave all fields blank to keep saved headers.",
+    remove: "Delete this destination and stop delivering alerts to it?",
+  },
+  hy: {
+    intro: "Ահազանգերը կամ ավարտված վերլուծություններն ուղարկեք webhook-ի, Jira-ի, Bitrix24-ի կամ amoCRM-ի միջոցով։",
+    help: "Պահպանեք այս HTTPS հասցեն, ապա ընտրեք այն ահազանգի կանոնում։ Նոր և վերադասին փոխանցված ահազանգերը պարունակում են հղում և կարևորության աստիճան։ Հաճախորդի տվյալներն ու վերծանումը մնում են SatisfAI-ում։",
+    relay: "Teams, Slack կամ Telegram ուղարկելու համար n8n-ում, Make-ում կամ Power Automate-ում ընտրեք webhook-ի text դաշտը։",
+    url: "Մուտքագրեք հանրային HTTPS հասցե՝ առանց մուտքային տվյալների։",
+    headers: "Օգտագործեք Authorization, Api-Key կամ X-* վերնագրեր։ Պահպանված վերնագրերը չփոխելու համար դաշտերը թողեք դատարկ։",
+    remove: "Ջնջե՞լ այս հասցեն և դադարեցնե՞լ ահազանգերի ուղարկումը։",
+  },
+  ru: {
+    intro: "Отправляйте оповещения или результаты анализа звонков через вебхук, Jira, Bitrix24 или amoCRM.",
+    help: "Сохраните этот HTTPS-адрес и выберите его в правиле оповещений. При создании и эскалации оповещения отправляются ссылка и уровень важности. Данные клиента и расшифровка остаются в SatisfAI.",
+    relay: "Для Teams, Slack или Telegram передайте поле text вебхука через n8n, Make или Power Automate.",
+    url: "Укажите публичный HTTPS-адрес без встроенных учётных данных.",
+    headers: "Используйте заголовки Authorization, Api-Key или X-*. Оставьте поля пустыми, чтобы сохранить прежние заголовки.",
+    remove: "Удалить этот адрес и прекратить отправку оповещений на него?",
+  },
+};
+
+// Remove hidden analysis settings, even when the event changed halfway through editing.
+const alertRequest = (request: WorkflowDraft): WorkflowDraft => {
+  const { jiraIssue, bitrix24Lead, amoCrmLead } = request.payloadOptions;
+  const payloadOptions: WorkflowDraft["payloadOptions"] = {
+    includeTranscript: false, includeRedactedTranscript: false, includeAnalysisJson: false,
+    includeDiarization: false, includeQaEvaluationJson: false, customFields: {},
+  };
+  if (jiraIssue) payloadOptions.jiraIssue = {
+    ...emptyJiraIssue(), projectKey: jiraIssue.projectKey, issueType: jiraIssue.issueType,
+    priorityName: jiraIssue.priorityName, assigneeAccountId: jiraIssue.assigneeAccountId,
+    includeAnalysisSummaryInDescription: false,
+  };
+  if (bitrix24Lead) payloadOptions.bitrix24Lead = {
+    ...emptyBitrix24Lead(), sourceId: bitrix24Lead.sourceId, statusId: bitrix24Lead.statusId,
+    assignedById: bitrix24Lead.assignedById, opened: bitrix24Lead.opened, includeAnalysisSummaryInComments: false,
+  };
+  if (amoCrmLead) payloadOptions.amoCrmLead = {
+    ...emptyAmoCrmLead(), pipelineId: amoCrmLead.pipelineId,
+    statusId: amoCrmLead.statusId, responsibleUserId: amoCrmLead.responsibleUserId,
+  };
+  return { ...request, payloadOptions, filters: emptyDraft().filters, metadata: {} };
+};
+
 const platformPresets: { value: WorkflowPlatform; label: string }[] = [
   { value: "Zapier", label: "Zapier" },
   { value: "Make", label: "Make" },
@@ -250,9 +301,13 @@ export function WorkflowAutomationsPage({
   settings,
   onUnauthorized,
 }: WorkflowAutomationsPageProps) {
-  const { enumLabel } = useI18n();
+  const { enumLabel, locale } = useI18n();
+  const labels = alertText[locale];
   const canReadCalls = permits(settings, "calls");
   const canEdit = canReadCalls && permits(settings, "workflows", "write");
+  const canEditAlerts = canEdit && permits(settings, "alerts.notifications", "write");
+  const canManage = (destination: WorkflowDestination) =>
+    destination.eventType === alertEvent ? canEditAlerts : canEdit;
   const canTest = canReadCalls && permits(settings, "workflows.test", "write");
   const canSeeHistory = canReadCalls && permits(settings, "workflows.history");
   const [destinations, setDestinations] = useState<WorkflowDestination[]>([]);
@@ -263,6 +318,7 @@ export function WorkflowAutomationsPage({
   const [editingDestination, setEditingDestination] = useState<WorkflowDestination | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [draft, setDraft] = useState<WorkflowDraft>(() => emptyDraft());
+  const isAlert = draft.eventType === alertEvent;
   const [headersRows, setHeadersRows] = useState<KeyValueRow[]>(() => toKeyValueRows({}));
   const [customFieldRows, setCustomFieldRows] = useState<KeyValueRow[]>(() =>
     toKeyValueRows({ source: "call-analytics" }),
@@ -322,19 +378,22 @@ export function WorkflowAutomationsPage({
       },
     };
 
-    return buildWorkflowDestinationRequest(
+    const request = buildWorkflowDestinationRequest(
       { ...draft, headers: fromKeyValueRows(headersRows), payloadOptions },
       { email: jiraEmail, apiToken: jiraApiToken },
       amoCrmToken,
     );
+    return request.eventType === alertEvent ? alertRequest(request) : request;
   }, [
     amoCrmTags, amoCrmToken, customFieldRows, draft, editingDestination,
     headersRows, integrationFieldRows, jiraApiToken, jiraEmail, jiraLabels,
   ]);
 
-  const hasConfiguredJiraAuth = Boolean(
-    editingDestination &&
-      Object.keys(editingDestination.headers).some((key) => key.toLowerCase() === "authorization"),
+  const configuredHeaders = (editingDestination?.raw as { headerConfiguration?: Record<string, boolean> } | null)
+    ?.headerConfiguration;
+  const hasConfiguredJiraAuth = editingDestination?.platform === "jira" && (
+    Object.keys(editingDestination.headers).some((key) => key.toLowerCase() === "authorization") ||
+    Object.entries(configuredHeaders ?? {}).some(([key, enabled]) => key.toLowerCase() === "authorization" && enabled)
   );
   const amoCrmAccountOrigin =
     draft.platform === "amocrm" ? getAmoCrmAccountOrigin(requestBody.webhookUrl) : null;
@@ -348,6 +407,12 @@ export function WorkflowAutomationsPage({
   const validationError = useMemo(() => {
     if (!requestBody.name.trim()) {
       return "Name is required.";
+    }
+
+    if (requestBody.eventType === alertEvent) {
+      if (!getAmoCrmAccountOrigin(requestBody.webhookUrl) || requestBody.webhookUrl.includes("#")) return labels.url;
+      if (Object.keys(requestBody.headers).some((name) =>
+        !/^(?:authorization|api-key|x-(?!callanalytics-)[a-z0-9_-]+)$/i.test(name))) return labels.headers;
     }
 
     if (requestBody.platform === "amocrm") {
@@ -385,7 +450,7 @@ export function WorkflowAutomationsPage({
     return "";
   }, [
     amoCrmAccountOrigin, amoCrmToken, canReuseAmoCrmToken, hasSavedAmoCrmToken,
-    hasConfiguredJiraAuth, jiraApiToken, jiraEmail, platformUrlField.label, requestBody,
+    hasConfiguredJiraAuth, jiraApiToken, jiraEmail, platformUrlField.label, requestBody, labels,
   ]);
 
   const loadDestinations = async () => {
@@ -474,7 +539,7 @@ export function WorkflowAutomationsPage({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!canEdit || validationError) {
+    if (!canEdit || (isAlert && !canEditAlerts) || validationError) {
       return;
     }
 
@@ -487,12 +552,15 @@ export function WorkflowAutomationsPage({
         editingDestination && requestBody.platform === "jira" && !jiraEmail.trim() && !jiraApiToken;
       const shouldPreserveAmoCrmHeaders =
         requestBody.platform === "amocrm" && canReuseAmoCrmToken && !amoCrmToken;
+      const keepAlertHeaders = isAlert && isWebhookPlatform(requestBody.platform) &&
+        editingDestination?.platform === requestBody.platform && !Object.keys(requestBody.headers).length &&
+        Object.values(configuredHeaders ?? {}).some(Boolean);
       const { headers: _preservedHeaders, ...requestWithoutHeaders } = requestBody;
       const saved = editingDestination
         ? await updateWorkflowDestination(
             settings,
             editingDestination.id,
-            shouldPreserveJiraHeaders || shouldPreserveAmoCrmHeaders ? requestWithoutHeaders : requestBody,
+            shouldPreserveJiraHeaders || shouldPreserveAmoCrmHeaders || keepAlertHeaders ? requestWithoutHeaders : requestBody,
           )
         : await createWorkflowDestination(settings, requestBody);
 
@@ -523,7 +591,7 @@ export function WorkflowAutomationsPage({
   };
 
   const handleToggleEnabled = async (destination: WorkflowDestination, isEnabled: boolean) => {
-    if (!canEdit) return;
+    if (!canManage(destination)) return;
     setDestinations((current) =>
       current.map((item) => (item.id === destination.id ? { ...item, isEnabled } : item)),
     );
@@ -550,8 +618,9 @@ export function WorkflowAutomationsPage({
   };
 
   const handleDelete = async (destination: WorkflowDestination) => {
-    if (!canEdit) return;
-    const confirmed = window.confirm(`Delete "${destination.name}"? This destination will stop receiving analyses.`);
+    if (!canManage(destination)) return;
+    const confirmed = window.confirm(destination.eventType === alertEvent ? labels.remove :
+      `Delete "${destination.name}"? This destination will stop receiving analyses.`);
     if (!confirmed) {
       return;
     }
@@ -574,7 +643,7 @@ export function WorkflowAutomationsPage({
   };
 
   const handleSendTest = async () => {
-    if (!canTest || !testingDestination) {
+    if (!canTest || !testingDestination || testingDestination.eventType === alertEvent) {
       return;
     }
 
@@ -715,7 +784,7 @@ export function WorkflowAutomationsPage({
       <div className="workflow-page-head">
         <div className="section-heading">
           <h2>Workflow Automations</h2>
-          <p>Send completed call analyses to a webhook, Jira, Bitrix24, or amoCRM.</p>
+          <p>{canEditAlerts ? labels.intro : "Send completed call analyses to a webhook, Jira, Bitrix24, or amoCRM."}</p>
         </div>
         <button type="button" disabled={!canEdit} onClick={openCreateForm}>
           Create workflow
@@ -733,7 +802,7 @@ export function WorkflowAutomationsPage({
       ) : destinations.length === 0 ? (
         <div className="empty-state">
           <h3>No workflow automations</h3>
-          <p>Create a workflow to deliver completed analyses to a connected destination.</p>
+          {!canEditAlerts && <p>Create a workflow to deliver completed analyses to a connected destination.</p>}
           <button type="button" disabled={!canEdit} onClick={openCreateForm}>
             Create workflow
           </button>
@@ -758,25 +827,25 @@ export function WorkflowAutomationsPage({
                 <input
                   type="checkbox"
                   checked={destination.isEnabled}
-                  disabled={!canEdit}
+                  disabled={!canManage(destination)}
                   onChange={(event) => void handleToggleEnabled(destination, event.target.checked)}
                 />
                 <span className={`tag ${destination.isEnabled ? "status-completed" : ""}`}>
                   {destination.isEnabled ? "Enabled" : "Disabled"}
                 </span>
               </label>
-              <span title={destination.platform === "bitrix24" ? "Credential-bearing URL hidden" : destination.webhookUrl}>
-                {destination.platform === "bitrix24" ? "Configured" : truncateUrl(destination.webhookUrl)}
+              <span title={destination.platform === "bitrix24" || destination.eventType === alertEvent ? undefined : destination.webhookUrl}>
+                {destination.platform === "bitrix24" || destination.eventType === alertEvent ? "Configured" : truncateUrl(destination.webhookUrl)}
               </span>
               <span>
                 {formatDate(destination.updatedAt ?? destination.createdAt)}
                 <small>Created {formatDate(destination.createdAt)}</small>
               </span>
               <div className="workflow-actions">
-                {canEdit && <button type="button" className="secondary-button small-button" onClick={() => openEditForm(destination)}>
+                {canManage(destination) && <button type="button" className="secondary-button small-button" onClick={() => openEditForm(destination)}>
                   Edit
                 </button>}
-                {canTest && <button
+                {canTest && destination.eventType !== alertEvent && <button
                   type="button"
                   className="secondary-button small-button"
                   onClick={() => {
@@ -787,10 +856,10 @@ export function WorkflowAutomationsPage({
                 >
                   Test Integration
                 </button>}
-                {canSeeHistory && <button type="button" className="secondary-button small-button" onClick={() => void openDeliveries(destination)}>
+                {canSeeHistory && destination.eventType !== alertEvent && <button type="button" className="secondary-button small-button" onClick={() => void openDeliveries(destination)}>
                   History
                 </button>}
-                {canEdit && (
+                {canManage(destination) && (
                 <button type="button" className="secondary-button small-button" onClick={() => void handleDelete(destination)}>
                   Delete
                 </button>
@@ -801,12 +870,13 @@ export function WorkflowAutomationsPage({
         </div>
       )}
 
-      {canEdit && isFormOpen ? (
+      {canEdit && (!isAlert || canEditAlerts) && isFormOpen ? (
         <div className="modal-backdrop" onClick={closeForm}>
           <form className="modal-card workflow-modal-card" onSubmit={handleSubmit} onClick={(event) => event.stopPropagation()}>
             <div className="section-heading">
               <h2>{editingDestination ? "Edit workflow" : "Create workflow"}</h2>
-              <p>Choose a platform, configure its fields, and control which analyses are delivered.</p>
+              <p>{isAlert ? labels.help : "Choose a platform, configure its fields, and control which analyses are delivered."}</p>
+              {isAlert && isWebhookPlatform(draft.platform) && <p>{labels.relay}</p>}
             </div>
 
             <div className="workflow-form-grid">
@@ -815,7 +885,7 @@ export function WorkflowAutomationsPage({
                 <input
                   value={draft.name}
                   onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}
-                  placeholder="Send unhappy calls to Zapier"
+                  placeholder={isAlert ? "SatisfAI → n8n" : "Send unhappy calls to Zapier"}
                 />
               </label>
               <label>
@@ -833,8 +903,13 @@ export function WorkflowAutomationsPage({
               </label>
               <label>
                 <span className="qa-field-label">Event type</span>
-                <select value={draft.eventType} disabled>
+                <select
+                  value={draft.eventType}
+                  disabled={!canEditAlerts || !!editingDestination}
+                  onChange={(event) => setDraft((current) => ({ ...current, eventType: event.target.value }))}
+                >
                   <option value="analysis.completed">analysis.completed</option>
+                  {canEditAlerts && <option value={alertEvent}>{alertEvent}</option>}
                 </select>
               </label>
               <label className="qa-scoring-toggle workflow-enabled-toggle">
@@ -870,6 +945,7 @@ export function WorkflowAutomationsPage({
               <div className="editor-group-head">
                 <h3>Headers</h3>
               </div>
+              {isAlert && <small className="qa-field-helper">{labels.headers}</small>}
               <KeyValueEditor
                 rows={headersRows}
                 onChange={setHeadersRows}
@@ -899,10 +975,10 @@ export function WorkflowAutomationsPage({
                     <span className="qa-field-label">Issue type</span>
                     <input value={draft.payloadOptions.jiraIssue?.issueType ?? "Task"} onChange={(event) => updateJiraIssue({ issueType: event.target.value })} placeholder="Task" />
                   </label>
-                  <label className="full-width">
+                  {!isAlert && <label className="full-width">
                     <span className="qa-field-label">Custom summary</span>
                     <input value={draft.payloadOptions.jiraIssue?.summary ?? ""} onChange={(event) => updateJiraIssue({ summary: event.target.value || null })} placeholder="Optional; generated from the analysis by default" />
-                  </label>
+                  </label>}
                   <label>
                     <span className="qa-field-label">Priority name</span>
                     <input value={draft.payloadOptions.jiraIssue?.priorityName ?? ""} onChange={(event) => updateJiraIssue({ priorityName: event.target.value || null })} placeholder="High" />
@@ -911,12 +987,13 @@ export function WorkflowAutomationsPage({
                     <span className="qa-field-label">Assignee account ID</span>
                     <input value={draft.payloadOptions.jiraIssue?.assigneeAccountId ?? ""} onChange={(event) => updateJiraIssue({ assigneeAccountId: event.target.value || null })} placeholder="Optional account ID" />
                   </label>
-                  <label className="full-width">
+                  {!isAlert && <label className="full-width">
                     <span className="qa-field-label">Labels</span>
                     <input value={jiraLabels} onChange={(event) => setJiraLabels(event.target.value)} placeholder="call-analytics, support" />
                     <small className="qa-field-helper">Separate labels with commas.</small>
-                  </label>
+                  </label>}
                 </div>
+                {!isAlert && <>
                 <div className="workflow-checkbox-grid">
                   <label className="selection-toggle"><input type="checkbox" checked={draft.payloadOptions.jiraIssue?.includeAnalysisSummaryInDescription ?? true} onChange={(event) => updateJiraIssue({ includeAnalysisSummaryInDescription: event.target.checked })} /><span>Include analysis summary in description</span></label>
                   <label className="selection-toggle"><input type="checkbox" checked={draft.payloadOptions.jiraIssue?.includeTranscriptInDescription ?? false} onChange={(event) => {
@@ -926,6 +1003,7 @@ export function WorkflowAutomationsPage({
                 </div>
                 <div className="editor-group-head"><h3>Advanced additional fields</h3></div>
                 <KeyValueEditor rows={integrationFieldRows} onChange={setIntegrationFieldRows} keyPlaceholder="customfield_10001" valuePlaceholder="Value" />
+                </>}
               </div>
             ) : null}
 
@@ -933,15 +1011,17 @@ export function WorkflowAutomationsPage({
               <div className="editor-group workflow-form-section" data-testid="bitrix24-fields">
                 <div className="editor-group-head"><h3>Bitrix24 lead</h3></div>
                 <div className="workflow-form-grid">
-                  <label className="full-width"><span className="qa-field-label">Lead title</span><input value={draft.payloadOptions.bitrix24Lead?.title ?? ""} onChange={(event) => updateBitrix24Lead({ title: event.target.value || null })} placeholder="Optional; generated from the analysis by default" /></label>
+                  {!isAlert && <label className="full-width"><span className="qa-field-label">Lead title</span><input value={draft.payloadOptions.bitrix24Lead?.title ?? ""} onChange={(event) => updateBitrix24Lead({ title: event.target.value || null })} placeholder="Optional; generated from the analysis by default" /></label>}
                   <label><span className="qa-field-label">Source ID</span><input value={draft.payloadOptions.bitrix24Lead?.sourceId ?? ""} onChange={(event) => updateBitrix24Lead({ sourceId: event.target.value || null })} placeholder="CALL" /></label>
                   <label><span className="qa-field-label">Status ID</span><input value={draft.payloadOptions.bitrix24Lead?.statusId ?? ""} onChange={(event) => updateBitrix24Lead({ statusId: event.target.value || null })} placeholder="Optional" /></label>
                   <label><span className="qa-field-label">Assigned user ID</span><input type="number" min="1" step="1" value={numberInputValue(draft.payloadOptions.bitrix24Lead?.assignedById ?? null)} onChange={(event) => updateBitrix24Lead({ assignedById: parseNullableNumber(event.target.value) })} /></label>
                   <label><span className="qa-field-label">Opened</span><select value={draft.payloadOptions.bitrix24Lead?.opened == null ? "default" : draft.payloadOptions.bitrix24Lead.opened ? "yes" : "no"} onChange={(event) => updateBitrix24Lead({ opened: event.target.value === "default" ? null : event.target.value === "yes" })}><option value="default">Default</option><option value="yes">Yes</option><option value="no">No</option></select></label>
                 </div>
+                {!isAlert && <>
                 <div className="workflow-checkbox-grid"><label className="selection-toggle"><input type="checkbox" checked={draft.payloadOptions.bitrix24Lead?.includeAnalysisSummaryInComments ?? true} onChange={(event) => updateBitrix24Lead({ includeAnalysisSummaryInComments: event.target.checked })} /><span>Include analysis summary in comments</span></label></div>
                 <div className="editor-group-head"><h3>Additional lead fields</h3></div>
                 <KeyValueEditor rows={integrationFieldRows} onChange={setIntegrationFieldRows} keyPlaceholder="UF_CRM_CALL_ID" valuePlaceholder="external-value" />
+                </>}
               </div>
             ) : null}
 
@@ -965,15 +1045,15 @@ export function WorkflowAutomationsPage({
                       Leave blank to keep the saved token.
                     </small>
                   ) : null}
-                  <label className="full-width">
+                  {!isAlert && <label className="full-width">
                     <span className="qa-field-label">Deal title</span>
                     <input
                       value={amoCrmLead.name ?? ""}
                       onChange={(event) => updateAmoCrmLead({ name: event.target.value || null })}
                       placeholder="Optional"
                     />
-                  </label>
-                  {amoCrmNumberFields.map(({ key, label, min }) => (
+                  </label>}
+                  {amoCrmNumberFields.filter(({ key }) => !isAlert || ["pipelineId", "statusId", "responsibleUserId"].includes(key)).map(({ key, label, min }) => (
                     <label key={key}>
                       <span className="qa-field-label">{label}</span>
                       <input
@@ -987,7 +1067,7 @@ export function WorkflowAutomationsPage({
                       />
                     </label>
                   ))}
-                  <label className="full-width">
+                  {!isAlert && <label className="full-width">
                     <span className="qa-field-label">Tags</span>
                     <input
                       value={amoCrmTags}
@@ -995,9 +1075,9 @@ export function WorkflowAutomationsPage({
                       placeholder="call-analytics, support"
                     />
                     <small className="qa-field-helper">Separate tags with commas.</small>
-                  </label>
+                  </label>}
                 </div>
-                <div className="workflow-checkbox-grid">
+                {!isAlert && <div className="workflow-checkbox-grid">
                   <label className="selection-toggle">
                     <input
                       type="checkbox"
@@ -1006,11 +1086,11 @@ export function WorkflowAutomationsPage({
                     />
                     <span>Create a contact from the customer's name and phone</span>
                   </label>
-                </div>
+                </div>}
               </div>
             ) : null}
 
-            <div className="editor-group workflow-form-section">
+            {!isAlert && <div className="editor-group workflow-form-section">
               <div className="editor-group-head">
                 <h3>Filters</h3>
               </div>
@@ -1096,9 +1176,9 @@ export function WorkflowAutomationsPage({
                   </select>
                 </label>
               </div>
-            </div>
+            </div>}
 
-            {isWebhookPlatform(draft.platform) ? <div className="editor-group workflow-form-section">
+            {!isAlert && isWebhookPlatform(draft.platform) ? <div className="editor-group workflow-form-section">
               <div className="editor-group-head">
                 <h3>Payload options</h3>
               </div>
@@ -1147,7 +1227,7 @@ export function WorkflowAutomationsPage({
         </div>
       ) : null}
 
-      {canTest && testingDestination ? (
+      {canTest && testingDestination && testingDestination.eventType !== alertEvent ? (
         <div className="modal-backdrop" onClick={() => setTestingDestination(null)}>
           <section className="modal-card" onClick={(event) => event.stopPropagation()}>
             <div className="section-heading">

@@ -1,3 +1,5 @@
+import { AlertsPage } from "./AlertsPage";
+import { AlertBell, AlertFilters, AlertMarkers, alertLabel, useAlertMarkers } from "./AlertLinks";
 import { useStudioConfirm } from "./useStudioConfirm";
 import { AccessGroupsPage, UserManagementTabs } from "./AccessGroupsPage";
 import { groupMessages } from "./groupMessages";
@@ -106,9 +108,10 @@ const STORAGE_KEY = "ca-analytics-settings";
 const HEADER_GRAPHIC_STORAGE_KEY = "ca-analytics-header-graphic";
 const HEADER_GRAPHIC_COLLAPSED_STORAGE_KEY = "ca-analytics-header-graphic-collapsed";
 const SHOW_DEMO_CALL_MENU = false;
-const KEYWORD_RULES_STORAGE_KEY = "ca-analytics-keyword-rules";
+const alertFromUrl = () => Number(new URLSearchParams(window.location.search).get("alertId")) || undefined;
 
 export type AppRoute =
+  | "alerts"
   | "dashboard"
   | "agent-studio"
   | "reports"
@@ -127,7 +130,7 @@ type AppNavKey =
   | "agent-studio"
   | "reports"
   | "record"
-  | "keyword"
+  | "alerts"
   | "grid"
   | "demo"
   | "qa"
@@ -138,20 +141,6 @@ type AppNavKey =
   | "text"
   | "dataset"
   | "logout";
-
-type KeywordRule = {
-  id: string;
-  phrase: string;
-  alertLabel: string;
-  actionText: string;
-  color: string;
-  enabled: boolean;
-};
-
-type KeywordMatch = {
-  rule: KeywordRule;
-  count: number;
-};
 
 type HeaderMetric =
   | "total_calls"
@@ -541,6 +530,7 @@ export const getRouteFromPath = (pathName: string, hash = ""): AppRoute => {
     return "agent-studio";
   }
 
+  if (pathName === "/alerts" || pathName === "/alerts/") return "alerts";
   if (pathName === "/settings/workflow-automations") {
     return "workflow-automations";
   }
@@ -970,20 +960,6 @@ const renderRedactedTranscript = (value: string) =>
 
 const generateConversationId = () =>
   `conv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-
-const generateKeywordRuleId = () =>
-  `keyword-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-
-const defaultKeywordRule = (): KeywordRule => ({
-  id: generateKeywordRuleId(),
-  phrase: "",
-  alertLabel: "",
-  actionText: "",
-  color: "#ffc83d",
-  enabled: true,
-});
-
-const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const defaultHeaderGraphicConfig: HeaderGraphicConfig = {
   bars: ["positive_calls", "neutral_calls", "negative_calls"],
@@ -1475,9 +1451,9 @@ const NavIcon = ({ name }: { name: AppNavKey }) => {
           {...common}
         />
       )}
-      {name === "keyword" && (
+      {name === "alerts" && (
         <path
-          d="M14 4 4 14l6 6 10-10V4zM16.5 7.5h.01"
+          d="M18 9a6 6 0 0 0-12 0C6 16 3.5 16 3.5 17.5h17C20.5 16 18 16 18 9ZM10 21h4M12 2v1"
           {...common}
         />
       )}
@@ -1871,7 +1847,14 @@ function App() {
   const canManageProcessing = ["stt", "diarization", "redaction", "asrCorrection", "qaEvaluation", "analysis"]
     .some((stage) => read("processingSettings." + stage));
   const canManageStudio = read("agentStudio");
+  const canSeeAlerts = canSeeCalls && read("alerts");
+  const [alertId, setAlertId] = useState<number | undefined>(alertFromUrl);
+  const [alertRevision, setAlertRevision] = useState(0);
+  const alertSeek = useRef<{id:string; seconds:number} | null>(null);
+  const alertMarkers = useAlertMarkers(settings, isAuthorized && canSeeAlerts && currentRoute === "dashboard",
+    calls.map(c => c.conversationId), alertRevision);
   const routeAllowed: Record<AppRoute, boolean> = {
+    alerts: canSeeAlerts,
     dashboard: canSeeCalls, reports: read("reports"), "qa-profile": canConfigureQa || canOpenKnowledge,
     "workflow-automations": read("workflows"), "user-management": read("users"), "access-groups": admin || read("users.groups"),
     "voice-connectors": read("voiceConnectors"), "text-connector-poc": read("textConnectors"),
@@ -1882,7 +1865,6 @@ function App() {
   const [uploadSubmitting, setUploadSubmitting] = useState(false);
   const [copiedSection, setCopiedSection] = useState<string>("");
   const [isHeaderEditorOpen, setIsHeaderEditorOpen] = useState(false);
-  const [isKeywordManagerOpen, setIsKeywordManagerOpen] = useState(false);
   const [isQaExportModalOpen, setIsQaExportModalOpen] = useState(false);
   const [isHeaderGraphicCollapsed, setIsHeaderGraphicCollapsed] = useState<boolean>(() => {
     const saved = localStorage.getItem(HEADER_GRAPHIC_COLLAPSED_STORAGE_KEY);
@@ -1900,25 +1882,6 @@ function App() {
       return defaultHeaderGraphicConfig;
     }
   });
-  const [keywordRules, setKeywordRules] = useState<KeywordRule[]>(() => {
-    const saved = localStorage.getItem(KEYWORD_RULES_STORAGE_KEY);
-    if (!saved) {
-      return [];
-    }
-
-    try {
-      const parsed = JSON.parse(saved) as KeywordRule[];
-      return Array.isArray(parsed)
-        ? parsed.map((rule) => ({
-            ...rule,
-            color: rule.color || "#ffc83d",
-          }))
-        : [];
-    } catch {
-      return [];
-    }
-  });
-  const [transcriptCache, setTranscriptCache] = useState<Record<string, string>>({});
   const [uploadValidationMessage, setUploadValidationMessage] = useState<string>("");
   const [uploadErrorMessage, setUploadErrorMessage] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState<string>("");
@@ -1980,8 +1943,20 @@ function App() {
     if (route !== currentRoute) leaveStudio(studioDirty.current, () => changeRoute(route));
   };
 
+  const openAlert = (id?: number) => {
+    const go = () => {
+      window.history.pushState({}, "", id ? "/alerts?alertId=" + id : "/alerts");
+      setAlertId(id);
+      setCurrentRoute("alerts");
+      setAlertRevision(v => v + 1);
+    };
+    if (currentRoute === "agent-studio") leaveStudio(studioDirty.current, go);
+    else go();
+  };
+
   const changeRoute = (route: AppRoute) => {
     const nextPath =
+      route === "alerts" ? "/alerts" :
       route === "agent-studio"
         ? "/agent-studio"
         : route === "dataset-studio"
@@ -2046,16 +2021,13 @@ function App() {
   }, [isHeaderGraphicCollapsed]);
 
   useEffect(() => {
-    localStorage.setItem(KEYWORD_RULES_STORAGE_KEY, JSON.stringify(keywordRules));
-  }, [keywordRules]);
-
-  useEffect(() => {
     document.documentElement.dataset.theme = "light";
   }, []);
 
   useEffect(() => {
     const handlePopState = () => {
       const next = getRouteFromPath(window.location.pathname, window.location.hash);
+      setAlertId(alertFromUrl());
       if (currentRoute === "agent-studio" && next !== currentRoute) {
         leaveStudio(studioDirty.current, () => setCurrentRoute(next), () => {
           window.history.pushState({}, "", "/agent-studio");
@@ -2073,61 +2045,6 @@ function App() {
     setDetailPortalTarget(null);
   }, [selectedId]);
 
-  useEffect(() => {
-    setTranscriptCache({});
-  }, [settings.companyId]);
-
-  useEffect(() => {
-    if (!isAuthorized || !canSeeDetails || keywordRules.length === 0 || calls.length === 0) {
-      return;
-    }
-
-    const missingIds = calls
-      .map((call) => call.conversationId)
-      .filter((conversationId) => transcriptCache[conversationId] == null);
-
-    if (missingIds.length === 0) {
-      return;
-    }
-
-    let cancelled = false;
-
-    const hydrateTranscriptCache = async () => {
-      for (const conversationId of missingIds) {
-        if (cancelled) {
-          return;
-        }
-
-        try {
-          const nextDetail = await fetchCallDetail(settings, conversationId);
-          if (!cancelled) {
-            setTranscriptCache((current) => ({
-              ...current,
-              [conversationId]: nextDetail.transcript?.trim() ?? "",
-            }));
-          }
-        } catch (error) {
-          if (!cancelled && isUnauthorizedError(error)) {
-            handleUnauthorizedSession();
-            return;
-          }
-
-          if (!cancelled) {
-            setTranscriptCache((current) => ({
-              ...current,
-              [conversationId]: "",
-            }));
-          }
-        }
-      }
-    };
-
-    void hydrateTranscriptCache();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [calls, isAuthorized, keywordRules, settings, transcriptCache]);
 
   useEffect(() => {
     if (!settings.companyId) {
@@ -2440,19 +2357,6 @@ function App() {
           });
         }
 
-        setTranscriptCache((current) => {
-          let next = current;
-          for (const [conversationId, update] of updates) {
-            if (conversationId !== selectedId && current[conversationId] == null) continue;
-            const transcript = update.transcript?.trim() ?? "";
-            if (current[conversationId] !== transcript) {
-              if (next === current) next = { ...current };
-              next[conversationId] = transcript;
-            }
-          }
-          return next;
-        });
-
         const submissionUpdate = updates.get(submissionId);
         if (submissionUpdate) {
           setSubmissionProgress((current) => updateSubmissionProgress(current, submissionUpdate));
@@ -2718,10 +2622,6 @@ function App() {
       const nextDetail = await fetchCallDetail(settings, conversationId);
       setDetail(nextDetail);
       setSubmissionProgress((current) => updateSubmissionProgress(current, nextDetail));
-      setTranscriptCache((current) => ({
-        ...current,
-        [conversationId]: nextDetail.transcript?.trim() ?? "",
-      }));
     } catch (error) {
       if (isUnauthorizedError(error)) {
         handleUnauthorizedSession();
@@ -2873,6 +2773,33 @@ function App() {
       setLanguageSaving(false);
     }
   };
+
+  const openAlertCall = (id: string, seconds: number | null) => {
+    if (!canSeeDetails) return;
+    alertSeek.current = seconds == null ? null : {id, seconds};
+    const next = { ...getDefaultFilters(), conversationId:id, createdFromUtc:"", createdToUtc:"" };
+    window.history.pushState({}, "", "/?conversationId=" + encodeURIComponent(id));
+    setIsHeaderGraphicCollapsed(true);
+    loadedUrlConversationIdRef.current = id;
+    setFilters(next);
+    setCurrentRoute("dashboard");
+    void refreshCalls(settings, { filtersOverride:next });
+    void handleLoadDetail(id);
+  };
+  useEffect(() => {
+    const target = alertSeek.current;
+    const audio = audioRef.current;
+    if (!audio || !audioUrl || target?.id !== selectedId || detail?.conversationId !== selectedId || !target) return;
+    const seek = () => {
+      if (alertSeek.current !== target) return;
+      alertSeek.current = null;
+      handleSeekToSegment(target.seconds * 1000);
+      audio.closest(".inline-detail-target")?.scrollIntoView?.({block:"start"});
+    };
+    if (audio.readyState >= 1) seek();
+    else audio.addEventListener("loadedmetadata", seek, {once:true});
+    return () => audio.removeEventListener("loadedmetadata", seek);
+  }, [audioUrl, selectedId, detail, detailPortalTarget]);
 
   const handleOpenEvidenceCall = (conversationId: string) => {
     const nextFilters = {
@@ -3449,7 +3376,7 @@ function App() {
     setQaProfileSuccess("");
     setQaRecalculating(false);
     setQaRecalculateError("");
-    setTranscriptCache({});
+    alertSeek.current = null;
     setCurrentRoute("dashboard");
     setStatusMessage("You have been logged out.");
     setUploadState(createCallUploadDraft(generateConversationId()));
@@ -3489,7 +3416,7 @@ function App() {
     setFilters(getDefaultFilters());
     setLoginPassword("");
     setIsCallDialogOpen(false);
-    setIsKeywordManagerOpen(false);
+    setAlertId(undefined);
     setIsHeaderEditorOpen(false);
     setIsQaExportModalOpen(false);
     setUploadSubmitting(false);
@@ -3504,7 +3431,7 @@ function App() {
     setQaRecalculateError("");
     setUploadValidationMessage("");
     setUploadErrorMessage("");
-    setTranscriptCache({});
+    alertSeek.current = null;
     setCurrentRoute("dashboard");
     setErrorMessage("Your session expired. Please sign in again.");
     setStatusMessage("Authorization required.");
@@ -3539,24 +3466,6 @@ function App() {
       setCurrentRoute("dashboard");
     }
   }, [isAuthorized, currentRoute, datasetAccess.status]);
-
-  const addKeywordRule = () => {
-    setKeywordRules((current) => [...current, defaultKeywordRule()]);
-  };
-
-  const updateKeywordRule = (
-    ruleId: string,
-    field: "phrase" | "alertLabel" | "actionText" | "color" | "enabled",
-    value: string | boolean,
-  ) => {
-    setKeywordRules((current) =>
-      current.map((rule) => (rule.id === ruleId ? { ...rule, [field]: value } : rule)),
-    );
-  };
-
-  const removeKeywordRule = (ruleId: string) => {
-    setKeywordRules((current) => current.filter((rule) => rule.id !== ruleId));
-  };
 
   const toggleConversationSelection = (conversationId: string) => {
     setSelectedConversationIds((current) =>
@@ -3657,22 +3566,6 @@ function App() {
   const detailIsText = isTextConversation(detail);
   const detailConversationSegments = getTextConversationSegments(detail);
   const detailProviderChannel = getProviderChannelLabel(detail);
-  const keywordMatches: KeywordMatch[] = useMemo(() => {
-    if (!transcript) {
-      return [];
-    }
-
-    return keywordRules
-      .filter((rule) => rule.enabled && rule.phrase.trim())
-      .map((rule) => {
-        const matches = transcript.match(new RegExp(escapeRegExp(rule.phrase.trim()), "gi"));
-        return {
-          rule,
-          count: matches?.length ?? 0,
-        };
-      })
-      .filter((match) => match.count > 0);
-  }, [keywordRules, transcript]);
   const exportableCalls = useMemo(
     () => calls.filter((call) => isCompletedStatus(call.status)),
     [calls],
@@ -4142,10 +4035,10 @@ function App() {
       onClick: () => navigateTo("demo-call"),
     }] : []),
     {
-      key: "keyword",
-      label: "Keyword rules",
-      active: false,
-      onClick: () => setIsKeywordManagerOpen(true),
+      key: "alerts",
+      label: alertLabel(locale),
+      active: currentRoute === "alerts",
+      onClick: () => openAlert(),
     },
     {
       key: "qa",
@@ -4187,7 +4080,7 @@ function App() {
           },
   ];
   const visible: Record<AppNavKey, boolean> = {
-    dashboard: canSeeCalls, grid: canSeeCalls, keyword: canSeeDetails, record: canUpload,
+    dashboard: canSeeCalls, grid: canSeeCalls, alerts: canSeeAlerts, record: canUpload,
     reports: routeAllowed.reports, "agent-studio": canManageStudio, dataset: hasDatasetStudioAccess,
     demo: routeAllowed["demo-call"], qa: routeAllowed["qa-profile"], workflow: routeAllowed["workflow-automations"],
     processing: canManageProcessing, users: routeAllowed["user-management"] || routeAllowed["access-groups"],
@@ -4318,6 +4211,8 @@ function App() {
               </div>
             ) : null}
           </div>}
+          {canSeeAlerts && <AlertBell key={settings.companyId + "-" + settings.userId}
+            settings={settings} revision={alertRevision} open={openAlert} />}
           {settings.apiToken ? (
             <div className="topbar-user">
               <div className="topbar-user-text">
@@ -4569,6 +4464,10 @@ function App() {
             onSave={handleSaveQaProfile}
             onSaveQaScoringSettings={handleSaveQaScoringSettings}
           />
+          ) : currentRoute === "alerts" ? (
+            <AlertsPage key={alertId ?? "all"} settings={settings} initialId={alertId}
+              onOpenCall={openAlertCall} onUnauthorized={handleUnauthorizedSession}
+              onChange={() => setAlertRevision(v => v + 1)} />
         ) : currentRoute === "workflow-automations" ? (
           <WorkflowAutomationsPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
         ) : currentRoute === "reports" ? (
@@ -4682,6 +4581,7 @@ function App() {
               <option value="neutral">Neutral</option>
               <option value="negative">Negative</option>
             </select>
+                {canSeeAlerts && <AlertFilters settings={settings} filters={filters} update={updateCallFilters} />}
             <input
               type="number"
               max={activeQaScoreMaximum}
@@ -4764,7 +4664,7 @@ function App() {
                     )}
                   </div>
                 ) : (
-                  <div className="calls-grid" role="table" aria-label="Conversations">
+                <div className={"calls-grid" + (canSeeAlerts ? " with-alerts" : "")} role="table" aria-label="Conversations">
                     <div className="calls-grid-header" role="row">
                       <span>Conversation</span>
                       <span>Agent</span>
@@ -4772,6 +4672,7 @@ function App() {
                       <span>Sentiment</span>
                       <span>CSAT Score</span>
                       <span>QA Score</span>
+                    {canSeeAlerts && <span data-i18n-skip>{alertLabel(locale)}</span>}
                       <span>Language</span>
                       <span>Datetime</span>
                     </div>
@@ -4844,6 +4745,7 @@ function App() {
                               maximumScore={activeQaScoreMaximum}
                               compact
                             />
+                          {canSeeAlerts && <AlertMarkers markers={alertMarkers} conversationId={call.conversationId} open={openAlert} />}
                             <span className="call-row-language">{call.language ?? "No language"}</span>
                             <span className="call-row-date">
                               <span>{gridDate.date}</span>
@@ -5224,38 +5126,10 @@ function App() {
                       </section>
 
                       <div className="detail-right-stack">
-                        <section className="detail-section keyword-alerts-section">
-                          <h4>Keyword Alerts</h4>
-                          <div className="scroll-panel keyword-panel figma-keyword-panel">
-                            {keywordMatches.length > 0 ? (
-                              keywordMatches.map((match) => (
-                                <article key={match.rule.id} className="keyword-alert-row">
-                                  <div className="keyword-alert-labels" aria-hidden="true">
-                                    <span>Alert label:</span>
-                                    <span>Keyword:</span>
-                                    <span>Action:</span>
-                                  </div>
-                                  <div
-                                    className="keyword-alert-card"
-                                    style={{
-                                      backgroundColor: `${match.rule.color}33`,
-                                    }}
-                                  >
-                                    <strong data-i18n-skip>{match.rule.alertLabel || match.rule.phrase}</strong>
-                                    <p data-i18n-skip>{match.rule.phrase}</p>
-                                    {match.rule.actionText
-                                      ? <p data-i18n-skip>{match.rule.actionText}</p>
-                                      : <p>No action set.</p>}
-                                  </div>
-                                </article>
-                              ))
-                            ) : keywordRules.length > 0 ? (
-                              <p>No configured keywords were found in this transcript.</p>
-                            ) : (
-                              <p>No keyword rules yet. Add them from the dashboard to trigger transcript alerts.</p>
-                            )}
-                          </div>
-                        </section>
+                          {canSeeAlerts && <section className="detail-section">
+                            <h4 data-i18n-skip>{alertLabel(locale)}</h4>
+                            <AlertMarkers expanded markers={alertMarkers} conversationId={detail.conversationId} open={openAlert} />
+                          </section>}
 
                         <section className="detail-section">
                           <h4>Customer Concerns</h4>
@@ -5750,121 +5624,6 @@ function App() {
               </div>
             </form>
         </CallDialog>
-      ) : null}
-
-      {canSeeDetails && isKeywordManagerOpen ? (
-        <div className="modal-backdrop" onClick={() => setIsKeywordManagerOpen(false)}>
-          <section className="modal-card" onClick={(event) => event.stopPropagation()}>
-            <div className="section-heading">
-              <h2>Keyword rules</h2>
-              <p>
-                Configure transcript keywords that should trigger alerts and recommended actions.
-                These rules are saved only in this browser for now.
-              </p>
-            </div>
-
-            <div className="keyword-manager">
-              <div className="editor-group-head">
-                <h3>Rules</h3>
-                <button type="button" className="secondary-button small-button" onClick={addKeywordRule}>
-                  Add keyword
-                </button>
-              </div>
-
-              {keywordRules.length > 0 ? (
-                <div className="keyword-rule-list">
-                  {keywordRules.map((rule, index) => (
-                    <article key={rule.id} className="keyword-rule-card">
-                      <div className="editor-group-head">
-                        <h3>Rule {index + 1}</h3>
-                        <button
-                          type="button"
-                          className="secondary-button small-button"
-                          onClick={() => removeKeywordRule(rule.id)}
-                        >
-                          Remove
-                        </button>
-                      </div>
-
-                      <div className="grid-form keyword-rule-grid">
-                        <label>
-                          Keyword or phrase
-                          <input
-                            value={rule.phrase}
-                            onChange={(event) =>
-                              updateKeywordRule(rule.id, "phrase", event.target.value)
-                            }
-                            placeholder="chargeback"
-                          />
-                        </label>
-
-                        <label>
-                          Alert label
-                          <input
-                            value={rule.alertLabel}
-                            onChange={(event) =>
-                              updateKeywordRule(rule.id, "alertLabel", event.target.value)
-                            }
-                            placeholder="Fraud escalation"
-                          />
-                        </label>
-
-                        <label>
-                          Badge color
-                          <input
-                            type="color"
-                            value={rule.color}
-                            onChange={(event) =>
-                              updateKeywordRule(rule.id, "color", event.target.value)
-                            }
-                            className="keyword-color-input"
-                          />
-                        </label>
-
-                        <label className="full-width">
-                          Required action
-                          <textarea
-                            value={rule.actionText}
-                            onChange={(event) =>
-                              updateKeywordRule(rule.id, "actionText", event.target.value)
-                            }
-                            placeholder="Notify fraud operations and review the call immediately."
-                            rows={3}
-                          />
-                        </label>
-
-                        <label className="keyword-toggle">
-                          <span>Enabled</span>
-                          <input
-                            type="checkbox"
-                            checked={rule.enabled}
-                            onChange={(event) =>
-                              updateKeywordRule(rule.id, "enabled", event.target.checked)
-                            }
-                          />
-                        </label>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              ) : (
-                <div className="empty-state compact-empty-state">
-                  <h3>No keyword rules yet</h3>
-                  <p>Add a rule to watch transcripts for important words or phrases.</p>
-                </div>
-              )}
-            </div>
-
-            <div className="modal-actions full-width">
-              <button type="button" className="secondary-button" onClick={() => setKeywordRules([])}>
-                Clear all
-              </button>
-              <button type="button" onClick={() => setIsKeywordManagerOpen(false)}>
-                Done
-              </button>
-            </div>
-          </section>
-        </div>
       ) : null}
 
       {canExportQa && isQaExportModalOpen ? (

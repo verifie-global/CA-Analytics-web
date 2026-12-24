@@ -1,0 +1,37 @@
+.topbar .ca-alert-bell {
+  position: relative; margin-left: auto; display: inline-grid; place-items: center;
+  width: 40px; height: 40px; flex: none; padding: 0; border-radius: 50%;
+  border: 1px solid #e1e7ee; background: white; color: #345174; box-shadow: none;
+}
+.topbar .ca-alert-bell:hover { background: #f2f6ff; color: #285aca; }
+.ca-alert-bell b {
+  position: absolute; top: -4px; right: -6px; background: #cc3448; color: white;
+  border: 2px solid white; border-radius: 24px; padding: 1px 5px; font-size: 11px; line-height: 15px;
+}
+.ca-alert-empty { color: #657589; font-size: .8rem; }
+.ca-alert-links { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; gap: .35rem; }
+.ca-alert-links button.ca-alert-link {
+  background: var(--alert-tint, #edf4ff); color: var(--alert-ink, #315eb1);
+  font: inherit; font-size: .72rem; font-weight: 650; line-height: 1.4;
+  padding: .3rem .48rem; max-width: 100%; display: inline-flex; align-items: center;
+  min-height: 0; border-radius: .48rem; border: 0; gap: .3rem; box-shadow: none;
+}
+.ca-alert-links .level-critical { --alert-tint:#ffe8eb; --alert-ink:#af2037; }
+.ca-alert-links .level-high { --alert-tint:#fff0db; --alert-ink:#964709; }
+.ca-alert-links .level-medium { --alert-tint:#fff7d7; --alert-ink:#765608; }
+.ca-alert-links button.ca-alert-link:hover { text-decoration: underline; }
+.ca-alert-links:not(.expanded) button span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+@media (min-width: 1101px) {
+  .app-shell .calls-grid.with-alerts .calls-grid-header,
+  .app-shell .calls-grid.with-alerts .call-row {
+    grid-template-columns: minmax(105px,1.32fr) minmax(64px,1fr) minmax(76px,.83fr)
+      minmax(70px,.79fr) minmax(64px,.74fr) minmax(82px,.86fr) minmax(74px,.94fr)
+      minmax(44px,.56fr) minmax(87px,1fr);
+    column-gap: .5rem;
+  }
+  .calls-grid.with-alerts .calls-grid-header > span { white-space: normal; }
+}
+@media (max-width: 1100px) {
+  .calls-grid.with-alerts .calls-grid-header { display: none; }
+  .app-shell .calls-grid.with-alerts .call-row { grid-template-columns: repeat(auto-fit,minmax(min(125px,100%),1fr)); }
+}

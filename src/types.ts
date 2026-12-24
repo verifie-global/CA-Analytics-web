@@ -1,6 +1,9 @@
 export type Sentiment = "positive" | "neutral" | "negative" | string;
 
 export type CallFilters = {
+  alertStatus?: string;
+  alertSeverity?: string;
+  alertRuleId?: number;
   onlyKnowledgeIssues?: boolean;
   page: number;
   pageSize: number;

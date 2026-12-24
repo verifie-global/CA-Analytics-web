@@ -1634,6 +1634,9 @@ const buildCallsFilterQuery = (filters: CallFilters, includePagination = true) =
   if (filters.status) query.set("Status", filters.status);
   if (filters.sentiment) query.set("Sentiment", filters.sentiment);
   if (filters.onlyKnowledgeIssues) query.set("onlyKnowledgeIssues", "true");
+  if (filters.alertStatus) query.set("alertStatus", filters.alertStatus);
+  if (filters.alertSeverity) query.set("alertSeverity", filters.alertSeverity);
+  if (filters.alertRuleId) query.set("alertRuleId", String(filters.alertRuleId));
   if (filters.minQaScore) query.set("minQaScore", filters.minQaScore);
   if (filters.maxQaScore) query.set("maxQaScore", filters.maxQaScore);
   setMultiValueFilterParam(query, "agentNames", filters.agentNames, "agentName", filters.agentName);
@@ -1702,6 +1705,9 @@ const setAskFilterValue = (
 const buildAskFilters = (filters: CallFilters) => {
   const askFilters: Record<string, string | number | string[] | boolean> = {};
   if (filters.onlyKnowledgeIssues) askFilters.onlyKnowledgeIssues = true;
+  if (filters.alertStatus) askFilters.alertStatus = filters.alertStatus;
+  if (filters.alertSeverity) askFilters.alertSeverity = filters.alertSeverity;
+  if (filters.alertRuleId) askFilters.alertRuleId = filters.alertRuleId;
 
   setAskFilterValue(askFilters, "search", filters.search);
   setAskFilterValue(askFilters, "conversationId", filters.conversationId);
