@@ -25,7 +25,7 @@ function replay(pcm: Uint8Array<ArrayBuffer>) {
 
 // Input is mono signed little-endian PCM16. Keep one bounded copy for replay
 // and schedule only a short window of decoded buffers on the device clock.
-export function playPcm(stream: ReadableStream<Uint8Array>, signal: AbortSignal, onStart: () => void): Promise<Blob> {
+export function playPcm(stream: ReadableStream<Uint8Array>, signal: AbortSignal, onStart: () => void, sessionContext?: AudioContext): Promise<Blob> {
   return new Promise((resolve, reject) => {
     const reader = stream.getReader();
     const sources = new Set<AudioBufferSourceNode>();
@@ -51,7 +51,7 @@ export function playPcm(stream: ReadableStream<Uint8Array>, signal: AbortSignal,
       sources.clear();
       if (context) {
         context.onstatechange = null;
-        void context.close().catch(() => {});
+        if (context !== sessionContext) void context.close().catch(() => {});
       }
       if (!eof) void reader.cancel().catch(() => {});
       reader.releaseLock();
@@ -94,7 +94,7 @@ export function playPcm(stream: ReadableStream<Uint8Array>, signal: AbortSignal,
     }
 
     async function read() {
-      context = new AudioContext({ latencyHint: "interactive" });
+      context = sessionContext ?? new AudioContext({ latencyHint: "interactive" });
       if (context.state !== "running") {
         resumeTimer = setTimeout(() => close(new DOMException("Playback blocked", "NotAllowedError")), 1500);
         await context.resume();

@@ -6,7 +6,7 @@ export type ChatOptions = { agentRevision:number; workflowRevision:number; workf
 export type ChatStart = { agentRevision:number; workflowRevision:number; mode:"workflow"|"conversation"; language:StudioLanguage; useLlm:boolean; externalConsent:boolean; voiceConsent?:boolean };
 export type ChatTurn = { sessionId:string; turn:number; text?:string; action?:string };
 export type KnowledgeCitation = { baseId:string; documentId:string; revision:number; chunk:number; title:string; language:StudioLanguage; sourceUrl:string|null; excerpt:string; score:number };
-export type ChatReply = { sessionId:string; turn:number; language:StudioLanguage; messages:string[]; status:"waiting"|"completed"|"cancelled"|"limit"; actions:string[]; intent:string; source:"local"|"llm"|"fallback"|"knowledge"; citation?:KnowledgeCitation|null; variables:Record<string,string>; steps:ChatStep[]; elapsedMs:number; llmMs:number; inputTokens:number|null; outputTokens:number|null; costUsd:number|null; visitorEcho?:string|null };
+export type ChatReply = { clipId?:string; sessionId:string; turn:number; language:StudioLanguage; messages:string[]; status:"waiting"|"completed"|"cancelled"|"limit"; actions:string[]; intent:string; source:"local"|"llm"|"fallback"|"knowledge"; citation?:KnowledgeCitation|null; variables:Record<string,string>; steps:ChatStep[]; elapsedMs:number; llmMs:number; inputTokens:number|null; outputTokens:number|null; costUsd:number|null; visitorEcho?:string|null };
 export type ChatStep = { nodeId:string; label:string; kind:FlowKind; port:string|null };
 
 export function studioChatApi(settings: AppSettings, agent: StudioAgent) {
@@ -17,6 +17,15 @@ export function studioChatApi(settings: AppSettings, agent: StudioAgent) {
     });
   return {
     options: (signal: AbortSignal) => callStudio<ChatOptions>(settings, agent.companyId, root, {signal}),
+    preload: (signal: AbortSignal, input: Pick<ChatStart, "agentRevision" | "workflowRevision" | "mode" | "language"> & {voiceConsent:true}) =>
+      callStudio<ReadableStream<Uint8Array> | undefined>(settings, agent.companyId, root + "/preload", {
+        method: "POST", signal, headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+        body: JSON.stringify(input),
+      }, async response => {
+        if (response.headers.get("content-type")?.split(";")[0] !== "application/x-ndjson" || !response.body)
+          throw new Error("Expected verified speech");
+        return response.body;
+      }),
     start: (signal: AbortSignal, input: ChatStart) => post<ChatReply>("start", signal, input),
     turn: (signal: AbortSignal, input: ChatTurn) => post<ChatReply>("turn", signal, input),
     listen: (signal: AbortSignal, {sessionId,turn}: ChatReply) =>

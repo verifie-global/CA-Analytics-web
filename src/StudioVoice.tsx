@@ -14,6 +14,8 @@ const labels = {
   checking: ["Testing speech recognition without the microphone…", "Проверяю распознавание без микрофона…", "Ստուգում եմ խոսքի ճանաչումն առանց խոսափողի…"],
   checked: ["Streaming transcript", "Результат потокового распознавания", "Հոսքային ճանաչման արդյունքը"],
   explain: ["Send up to 10 seconds of the last reply back to the speech server. No message will be submitted.", "На речевой сервер уйдут до 10 секунд последней озвучки. Сообщение в чат не отправится.", "Վերջին պատասխանի մինչև 10 վայրկյանը կուղարկվի խոսքի սերվերին։ Զրույցում հաղորդագրություն չի ուղարկվի։"],
+  localVoice: ["Preloaded phrase", "Фраза из памяти", "Նախապես բեռնված արտահայտություն"],
+  startAudio: ["Start to audio", "От запуска до звука", "Մեկնարկից մինչև ձայն"],
   preparedVoice: ["Prepared phrase", "Готовая фраза", "Պատրաստի արտահայտություն"],
   liveVoice: ["Live speech", "Синтез в реальном времени", "Ուղիղ ձայնարկում"],
   first: ["First audio", "Начало звука", "Ձայնի սկիզբ"],
@@ -91,13 +93,15 @@ type Props = {
   ref: Ref<VoiceControls>;
   api: ReturnType<typeof studioChatApi>;
   answer: ChatReply;
+  submitted?: number;
+  getClip?: () => ReturnType<import("./studioPreload").SessionPhrases["find"]>;
   busy: boolean;
   hasText: boolean;
   seconds: number;
   onTranscript: (text: string, send: boolean) => void;
   onFailure: (reason: StudioError) => void;
 };
-export function StudioVoice({ref, api, answer, busy, hasText, seconds, onTranscript, onFailure}: Props) {
+export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText, seconds, onTranscript, onFailure}: Props) {
   const t = translate(useI18n().locale);
   const [status, setStatus] = useState<Label>();
   const [read, setRead] = useState(true);
@@ -276,16 +280,20 @@ export function StudioVoice({ref, api, answer, busy, hasText, seconds, onTranscr
         const started = () => {
           if (signal.aborted) return;
           const now = performance.now();
-          const elapsed = sentAt.current == null ? undefined : Math.round(now - sentAt.current);
+          const from = sentAt.current ?? submitted;
+          const elapsed = from == null ? undefined : Math.round(now - from);
           if (!manual) setTiming(previous => ({...previous, first: Math.round(now - began), elapsed, source}));
           sentAt.current = undefined;
           setStatus("playing");
         };
         if (!cached.current && live) {
-          const stream = await api.pcm(signal, answer, identify);
+          const clip = !manual && !answer.citation ? getClip?.() : undefined;
+          if (clip) identify("preloaded");
+          const stream = clip?.stream ?? await api.pcm(signal, answer, identify);
           if (signal.aborted) return;
           if (stream) {
-            const replay = await playPcm(stream, signal, started);
+            const replay = clip?.context ? await playPcm(stream, signal, started, clip.context)
+              : await playPcm(stream, signal, started);
             if (!signal.aborted && !answer.citation) cached.current = replay;
           }
         } else {
@@ -354,10 +362,11 @@ export function StudioVoice({ref, api, answer, busy, hasText, seconds, onTranscr
     {preview && <div className="sc-voice-preview" dir="auto">{preview}</div>}
     {checkResult && <div className="sc-voice-preview"><strong>{t("checked")}</strong> <span dir="auto">{checkResult}</span></div>}
     <div className="sc-voice-timings">
+      {timing.source === "preloaded" && <small>{t("localVoice")}</small>}
       {(timing.source === "prepared" || timing.source === "live") &&
         <small>{t(timing.source === "prepared" ? "preparedVoice" : "liveVoice")}</small>}
       {(["asr", "first", "elapsed"] as const).map(k => timing[k] != null &&
-        <small key={k}>{t(k === "asr" ? "final" : k)} {timing[k]} {t("ms")}</small>)}
+        <small key={k}>{t(k === "asr" ? "final" : k === "elapsed" && answer.turn === 0 ? "startAudio" : k)} {timing[k]} {t("ms")}</small>)}
       {live && active && cached.current && !continuous && !processing && !speaking &&
         <button type="button" disabled={busy || hasText} title={t("explain")} onClick={() => void runCheck()}>{t("check")}</button>}
     </div>

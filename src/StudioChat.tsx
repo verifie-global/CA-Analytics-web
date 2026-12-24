@@ -8,6 +8,7 @@ import { kindTitle, portTitle } from "./studioFlowModel";
 import { studioChatApi, type ChatOptions, type ChatReply, type ChatStart, type ChatStep } from "./studioChatApi";
 import { chatText, intentTitle, type ChatLabel } from "./studioChatMessages";
 import { VoiceConsent, StudioVoice, type VoiceControls } from "./StudioVoice";
+import { useSessionPhrases } from "./studioPreload";
 import "./studioChat.css";
 
 type Props = {
@@ -177,6 +178,8 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
   }, []);
 
   const blocked = !!error && !["failed", "busy", "invalid_mapping", "mock_unknown"].includes(error);
+  const preload = useSessionPhrases(api, agent, settings, options, voice && !blocked, mode, language);
+  const [submitted, setSubmitted] = useState<number>();
   const external = !!options?.external && model;
   const canStart = options && !agent.archived && !busy && !blocked && (!external || consent) &&
     (mode === "workflow" ? options.workflowValid : (options.llmReady && model) || !!options.knowledgeReady);
@@ -190,6 +193,8 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
     if (answer) {
       if (answer.status !== "waiting" || (action ? !choices.includes(action) : !message)) return;
     } else if (!canStart || action) return;
+    const submittedAt = performance.now();
+    if (!answer) preload.bank.current?.prime();
     if (!transcript) voiceControls.current?.stop();
     const request = new AbortController();
     pending.current = request;
@@ -212,6 +217,8 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
       }
       if (request.signal.aborted) return;
       if (answer && result.sessionId !== answer.sessionId) { setError("stale_session"); return; }
+      preload.bank.current?.bind(result, agent.draft.maxDurationSeconds, submittedAt);
+      setSubmitted(submittedAt);
       const additions: Line[] = [];
       // Do not mirror unfiltered user input into the transcript or diagnostic state.
       if (answer) additions.push({ speaker: "you", text: action ? t(action) : result.visitorEcho || t("sent") });
@@ -290,6 +297,9 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
           </label>}
         </div>
         <VoiceConsent options={options} enabled={voice} disabled={busy} change={setVoice} />
+        {preload.eligible && <small role="status" className="as-hint">
+          {preload.count === undefined ? t("warming") : preload.count ? t("warmed") + " · " + preload.count : t("noWarm")}
+        </small>}
         {alert}
         <button type="button" className="as-primary" disabled={!canStart} onClick={() => void submit()}>
           {busy ? t("wait") : t("start")}
@@ -304,6 +314,7 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
         <div className="sc-compose">
           {alert}
           {voice && !blocked && <StudioVoice ref={voiceControls} api={api} answer={answer} busy={busy}
+            getClip={() => preload.bank.current?.find(answer)} submitted={submitted}
             hasText={!!text} seconds={agent.draft.maxDurationSeconds} onFailure={fail}
             onTranscript={(message, send) => {
               if (send) void submit(undefined, message);
