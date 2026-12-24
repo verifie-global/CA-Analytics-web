@@ -4,8 +4,6 @@ import type { StudioLanguage } from "./agentStudioApi";
 const copy = {
   agents: ["Agents", "Агенты", "Գործակալներ"],
   createFirst: ["Create first agent", "Создать первого агента", "Ստեղծել առաջին գործակալին"],
-  darkMode: ["Use dark theme", "Включить тёмную тему", "Միացնել մուգ թեման"],
-  lightMode: ["Use light theme", "Включить светлую тему", "Միացնել բաց թեման"],
   subtitle: ["Drafts do not receive calls or send messages.", "Черновики не принимают звонки и не отправляют сообщения.", "Սևագրերը զանգեր չեն ընդունում և հաղորդագրություններ չեն ուղարկում։"],
   company: ["Company", "Компания", "Ընկերություն"],
   newAgent: ["New agent", "Новый агент", "Նոր գործակալ"],

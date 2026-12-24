@@ -52,11 +52,9 @@
 .studio-phone .sp-buttons button { min-height: 42px; }
 .studio-phone .sp-confirm { display: flex; flex-wrap: wrap; gap: .5rem; }
 .studio-phone .sp-confirm button { flex: 1 1 5rem; padding-inline: .4rem; }
-.studio-phone button.sp-answer { color: var(--green-ink); background: var(--green-soft); border-color: transparent; }
-.studio-phone button.sp-end { color: var(--pink-ink); background: var(--pink-row); border-color: var(--pink-soft); }
+.studio-phone button.sp-answer { color: color-mix(in srgb, var(--green-ink) 88%, var(--ink)); background: var(--green-soft); border-color: transparent; }
+.studio-phone button.sp-end { color: color-mix(in srgb, var(--pink-ink) 88%, var(--ink)); background: var(--pink-row); border-color: var(--pink-soft); }
 .studio-phone button.sp-end:hover:enabled { background: var(--pink-soft); }
-.agent-studio[data-theme="light"] .sp-answer { color: color-mix(in srgb, var(--green-ink) 88%, var(--ink)); }
-.agent-studio[data-theme="light"] .sp-end { color: color-mix(in srgb, var(--pink-ink) 88%, var(--ink)); }
 .studio-phone .sp-pad { gap: .55rem; }
 .studio-phone .sp-buffer {
   display: flex;

@@ -8,34 +8,6 @@
   min-width: 0;
 }
 
-.agent-studio[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #111825;
-  --panel: #192332;
-  --as-field: #111b29;
-  --surface: #222f43;
-  --surface-alt: #222f43;
-  --blue-row: #203659;
-  --blue-soft: #263f62;
-  --blue-ink: #b0d1ff;
-  --blue: #79abff;
-  --line: #2d3a4d;
-  --line-strong: #44536a;
-  --ink: #eef4ff;
-  --ink-soft: #c6d1e2;
-  --muted: #acb9cb;
-  --muted-soft: #97a8bf;
-  --green-soft: #193c31;
-  --green-ink: #92ddb1;
-  --purple-ink: #cda8fb;
-  --warning: #eac067;
-  --pink-soft: #542e39;
-  --pink-row: #40252d;
-  --pink-ink: #ffbcc5;
-  border-radius: var(--radius-lg);
-  padding: clamp(.7rem, 2vw, 1.4rem);
-}
-
 .agent-studio :is(h1,h2,h3,p) { margin: 0; }
 .agent-studio h1 { font-size: clamp(1.6rem, 3vw, 2rem); font-weight: 500; }
 .agent-studio h2 { font-size: 1.15rem; line-height: 1.4; }
@@ -62,14 +34,8 @@
   color: var(--ink);
 }
 .agent-studio :where(button:not(.as-primary,.secondary-button,.react-flow__controls-button):hover:enabled) { background: var(--surface-alt); }
-.agent-studio[data-theme="dark"] .secondary-button:not(:hover) { background: var(--panel); }
-.agent-studio[data-theme="dark"] .as-primary { color: var(--bg); }
-.agent-studio .as-theme { padding-inline: 1rem; align-self: stretch; }
 .agent-studio button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .agent-studio :is(input,select,textarea) { min-width: 0; max-width: 100%; font-weight: 400; }
-.agent-studio[data-theme="dark"] :is(input:not([type="checkbox"]),select,textarea,option) {
-  background: var(--as-field);
-}
 .agent-studio :is(input,select,textarea):disabled { opacity: .76; }
 .agent-studio :is(.as-row,.as-actions,.as-identity,.as-languages,.as-segment,.as-tabs,.as-alert) {
   display: flex;
@@ -233,10 +199,7 @@
   .agent-studio .as-tabs button { font-size: .85rem; padding: .65rem .4rem; }
   .agent-studio .as-tools:has(> :nth-child(6)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .agent-studio .as-tools button { flex: 1 1 42%; padding-inline: .45rem; }
-  .agent-studio .as-page-heading .as-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-  .agent-studio .as-page-heading .as-actions > button:not(.as-theme) { grid-column: 1 / -1; }
-  .agent-studio .as-page-heading .as-theme { grid-column: 2; }
-  .agent-studio .as-theme { padding: .65rem; }
+  .agent-studio .as-page-heading .as-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Keep the existing navigation reachable without pushing the editor below the first screen. */

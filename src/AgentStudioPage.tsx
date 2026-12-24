@@ -34,7 +34,6 @@ const sections = [...editableSections, "history"] as const;
 type Section = typeof sections[number];
 type Editor = { original: StudioAgent | null; initial: AgentDraft; draft: AgentDraft };
 type FieldsProps = { draft: AgentDraft; change: (patch: Partial<AgentDraft>) => void };
-type Translator = ReturnType<typeof studioMessages>;
 
 const glyphs = {
   add: "M12 5v14M5 12h14",
@@ -43,8 +42,6 @@ const glyphs = {
   archive: "M3 4h18v4H3zM5 8v12h14V8M10 12h4",
   restore: "M4 4v6h6M4 10a8 8 0 1 1 2 8",
   check: "m5 12 4 4L19 6",
-  moon: "M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z",
-  sun: "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5",
   history: "M3 5v5h5M4 9a9 9 0 1 1 1 9M12 7v5l3 2",
 } as const;
 
@@ -259,12 +256,6 @@ function AgentHistory({ agent, settings, onUnauthorized }: Props & { agent: Stud
   </ol>;
 }
 
-function ThemeButton({ dark, onClick, t }: { dark: boolean; onClick: () => void; t: Translator }) {
-  return <button className="secondary-button as-theme" type="button" aria-label={t(dark ? "lightMode" : "darkMode")} onClick={onClick}>
-    <Icon name={dark ? "sun" : "moon"} />
-  </button>;
-}
-
 export function AgentStudioPage(props: Props) {
   const { baseUrl, companyId, userId, userRole, permissions } = props.settings;
   // Discard open drafts, previews and unsaved fields on a permission change.
@@ -281,7 +272,6 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   const canManage = permits(settings, "agentStudio", "write") && editableSections.every(writable);
   const canPreview = editableSections.every(key => readable.includes(key));
   const canGenerate = canManage && permits(settings, "studioGenerator", "write") && permits(settings, "studioWorkflows", "write");
-  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
   const [companies, setCompanies] = useState<StudioCompany[]>([]);
   const [companyId, setCompanyId] = useState<number | null>(null);
   const [agents, setAgents] = useState<StudioAgent[] | null>(null);
@@ -474,7 +464,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   }
 
   const fields = editor && { draft: displayDraft(editor.draft, agent?.id), change };
-  if (generator && canGenerate && companyId) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
+  if (generator && canGenerate && companyId) return <section className="agent-studio" data-i18n-skip="true">
     <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <StudioGenerator settings={settings} companyId={companyId} agent={generator === "edit" ? agent ?? undefined : undefined}
         onDirtyChange={setApiDirty} onExit={() => { setApiDirty(false); setGenerator(null); }} onUnauthorized={onUnauthorized}
@@ -489,37 +479,37 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
         }} />
     </Suspense>
   </section>;
-  if (knowledge && agent) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
+  if (knowledge && agent) return <section className="agent-studio" data-i18n-skip="true">
     <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <StudioKnowledge key={agent.id} settings={settings} agent={agent} onDirtyChange={setApiDirty}
         onExit={() => setKnowledge(false)} onUnauthorized={onUnauthorized} />
     </Suspense>
   </section>;
-  if (apiBuilder && agent) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
+  if (apiBuilder && agent) return <section className="agent-studio" data-i18n-skip="true">
     <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <StudioApiBuilder key={agent.id} settings={settings} agent={agent} onDirtyChange={setApiDirty}
         onExit={() => setApiBuilder(false)} onUnauthorized={onUnauthorized} />
     </Suspense>
   </section>;
-  if (phone && canPreview && agent) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
+  if (phone && canPreview && agent) return <section className="agent-studio" data-i18n-skip="true">
     <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <StudioPhone key={agent.id} settings={settings} agent={agent} onDirtyChange={setApiDirty}
         onExit={() => { setApiDirty(false); setPhone(false); }} onUnauthorized={onUnauthorized} />
     </Suspense>
   </section>;
-  if (chat && canPreview && agent) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
+  if (chat && canPreview && agent) return <section className="agent-studio" data-i18n-skip="true">
     <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <StudioChat key={agent.id} settings={settings} agent={agent} onExit={() => setChat(false)}
         onUnauthorized={onUnauthorized} />
     </Suspense>
   </section>;
-  if (workflow && agent) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
+  if (workflow && agent) return <section className="agent-studio" data-i18n-skip="true">
     <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <StudioFlowBuilder key={agent.id} settings={settings} agent={agent} onDirtyChange={setWorkflowDirty}
         onExit={() => setWorkflow(false)} onUnauthorized={onUnauthorized} />
     </Suspense>
   </section>;
-  return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
+  return <section className="agent-studio" data-i18n-skip="true">
     <header className="as-row as-top as-page-heading">
       <div className="section-heading">
         <h1>Agent Studio</h1>
@@ -530,7 +520,6 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
           onChange={event => changeCompany(Number(event.target.value))}>
           {companies.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
         </select> : currentCompany && <span className="as-company">{currentCompany.name}</span>}
-        <ThemeButton dark={dark} t={t} onClick={() => setDark(!dark)} />
         {canGenerate && (
         <button className="secondary-button" type="button" disabled={busy || !agents} onClick={() => {
           if (canLeave()) setGenerator("create");
