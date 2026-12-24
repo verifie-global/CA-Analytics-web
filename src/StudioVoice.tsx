@@ -1,11 +1,23 @@
-import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { StudioError, type StudioLanguage } from "./agentStudioApi";
 import type { studioChatApi, ChatOptions, ChatReply } from "./studioChatApi";
 import { locales } from "./studioFlowModel";
-import { captureSpeech, QuietInput } from "./studioMicrophone";
+import { openAsr } from "./studioAsr";
+import { playPcm } from "./studioPlayback";
+import { checkSpeech } from "./studioSpeechCheck";
+import { captureSpeech, QuietInput, LiveVad, openVoiceMic } from "./studioMicrophone";
 import { useI18n } from "./i18n";
 
 const labels = {
+  interrupt: ["Listening · Speak to interrupt", "Слушаю · Говорите, чтобы прервать", "Լսում եմ · Խոսեք՝ ընդհատելու համար"],
+  check: ["Test ASR on reply", "Проверить ASR на ответе", "Ստուգել ASR-ը պատասխանով"],
+  checking: ["Testing speech recognition without the microphone…", "Проверяю распознавание без микрофона…", "Ստուգում եմ խոսքի ճանաչումն առանց խոսափողի…"],
+  checked: ["Streaming transcript", "Результат потокового распознавания", "Հոսքային ճանաչման արդյունքը"],
+  explain: ["Send up to 10 seconds of the last reply back to the speech server. No message will be submitted.", "На речевой сервер уйдут до 10 секунд последней озвучки. Сообщение в чат не отправится.", "Վերջին պատասխանի մինչև 10 վայրկյանը կուղարկվի խոսքի սերվերին։ Զրույցում հաղորդագրություն չի ուղարկվի։"],
+  first: ["First audio", "Начало звука", "Ձայնի սկիզբ"],
+  final: ["ASR finalization", "Завершение ASR", "ASR-ի ավարտ"],
+  elapsed: ["Turn to audio", "От отправки до звука", "Ուղարկումից մինչև ձայն"],
+  ms: ["ms","мс","մվ"],
   consent: ["Enable voice for this test", "Включить голос для этого теста", "Միացնել ձայնը այս փորձարկման համար"],
   disclosure: [
     "I agree to send microphone audio and agent replies to the company’s SatisfAI speech server. Use test data only. Choose a recording mode to start the microphone.",
@@ -91,17 +103,38 @@ export function StudioVoice({ref, api, answer, busy, hasText, seconds, onTranscr
   const [expired, setExpired] = useState(false);
   const pending = useRef<AbortController | null>(null);
   const handsFree = useRef(false);
+  const [preview, setPreview] = useState("");
+  const [checkResult, setCheckResult] = useState("");
+  const [timing, setTiming] = useState<{asr?:number; first?:number; elapsed?:number}>({});
+  const sentAt = useRef<number | undefined>(undefined);
+  const mic = useRef<AbortController | null>(null);
+  const vad = useRef<LiveVad | undefined>(undefined);
+  const recognizing = useRef<ReturnType<typeof openAsr> | undefined>(undefined);
+  const current = useRef({answer, api, onTranscript});
+  const live = typeof AudioContext !== "undefined" && typeof WebSocket !== "undefined";
+  useLayoutEffect(() => { current.current = {answer, api, onTranscript}; });
   const cached = useRef<Blob | undefined>(undefined);
   const active = answer.status === "waiting";
   const canRecord = active && !busy && !hasText;
-  const processing = status === "opening" || status === "listening" || status === "sending";
+  const processing = status === "checking" || status === "opening" || status === "listening" || status === "sending";
   const speaking = status === "preparing" || status === "playing";
 
-  function stop(message?: Label) {
-    pending.current?.abort();
-    pending.current = null;
+  function closeMic() {
+    mic.current?.abort();
+    mic.current = null;
+    recognizing.current = undefined;
+    vad.current = undefined;
     handsFree.current = false;
     setContinuous(false);
+    setPreview("");
+  }
+
+  function stop(message?: Label) {
+    closeMic();
+    sentAt.current = undefined;
+    setCheckResult("");
+    pending.current?.abort();
+    pending.current = null;
     setStatus(message);
   }
   useImperativeHandle(ref, () => ({stop: () => stop()}));
@@ -115,6 +148,8 @@ export function StudioVoice({ref, api, answer, busy, hasText, seconds, onTranscr
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", leave);
+      mic.current?.abort();
+      mic.current = null;
       pending.current?.abort();
       pending.current = null;
       cached.current = undefined;
@@ -132,8 +167,74 @@ export function StudioVoice({ref, api, answer, busy, hasText, seconds, onTranscr
     stop(error instanceof QuietInput ? "quiet" : fallback);
   }
 
+  // Keep a single echo-cancelled microphone open across hands-free turns.
+  // Frames are ignored while waiting on the workflow. Previews never submit turns.
+  function listen(auto: boolean) {
+    closeMic();
+    setCheckResult("");
+    const controller = new AbortController();
+    const {signal} = controller;
+    mic.current = controller;
+    handsFree.current = auto;
+    setContinuous(auto);
+    if (!pending.current) setStatus("opening");
+    void openVoiceMic(signal, frame => {
+      if (signal.aborted || !vad.current) return;
+      const event = vad.current.push(frame, !!pending.current);
+      if (event.event === "timeout") return stop("quiet");
+      if (event.event === "start") {
+        // Silence both the device queue and the in-flight fetch before any network round trip.
+        pending.current?.abort();
+        pending.current = null;
+        setStatus("listening");
+        const {api, answer} = current.current;
+        recognizing.current = openAsr(api, answer, signal, text => { if (!signal.aborted) setPreview(text); });
+      }
+      if (event.pcm) recognizing.current?.push(event.pcm);
+      if (event.event !== "end" || !recognizing.current) return;
+      const stream = recognizing.current;
+      recognizing.current = undefined;
+      vad.current = undefined;
+      setStatus("sending");
+      const endpoint = performance.now();
+      void stream.finish().then(text => {
+        if (signal.aborted) return;
+        const now = performance.now();
+        setTiming({asr: Math.round(now - endpoint)});
+        sentAt.current = auto ? now : undefined;
+        setPreview("");
+        setStatus(undefined);
+        if (!auto) closeMic();
+        current.current.onTranscript(text, auto);
+      }).catch(error => { if (!signal.aborted) failed(error, "retry"); });
+    }, () => {
+      if (signal.aborted) return;
+      vad.current = new LiveVad();
+      if (!pending.current) setStatus("listening");
+    }).catch(error => { if (!signal.aborted) failed(error, "mic"); });
+  }
+
+  async function runCheck() {
+    if (!cached.current || pending.current || mic.current || busy || !active) return;
+    const request = new AbortController();
+    pending.current = request;
+    setCheckResult("");
+    setStatus("checking");
+    try {
+      const result = await checkSpeech(cached.current, api, answer, request.signal, setPreview);
+      if (request.signal.aborted) return;
+      pending.current = null;
+      setStatus(undefined);
+      setPreview("");
+      setCheckResult(result);
+    } catch (error) {
+      if (!request.signal.aborted) failed(error, "retry");
+    }
+  }
+
   async function record(auto: boolean) {
     if (!canRecord || expired || document.hidden || (auto && answer.actions.length)) return;
+    if (live) return listen(auto);
     stop();
     handsFree.current = auto;
     setContinuous(auto);
@@ -167,28 +268,51 @@ export function StudioVoice({ref, api, answer, busy, hasText, seconds, onTranscr
     try {
       if (answer.messages.length && (manual || read)) {
         setStatus("preparing");
-        const blob = cached.current ?? await api.speak(signal, answer);
-        if (signal.aborted) return;
-        if (blob) {
-          cached.current = blob;
+        const began = performance.now();
+        const started = () => {
+          if (signal.aborted) return;
+          const now = performance.now();
+          const elapsed = sentAt.current == null ? undefined : Math.round(now - sentAt.current);
+          if (!manual) setTiming(previous => ({...previous, first: Math.round(now - began), elapsed}));
+          sentAt.current = undefined;
           setStatus("playing");
-          await play(blob, signal);
+        };
+        if (!cached.current && live) {
+          const stream = await api.pcm(signal, answer);
+          if (signal.aborted) return;
+          if (stream) {
+            const replay = await playPcm(stream, signal, started);
+            if (!signal.aborted) cached.current = replay;
+          }
+        } else {
+          const blob = cached.current ?? await api.speak(signal, answer);
+          if (signal.aborted) return;
+          if (blob) {
+            cached.current = blob;
+            started();
+            await play(blob, signal);
+          }
         }
       }
       if (signal.aborted) return;
       pending.current = null;
-      setStatus(undefined);
-      if (handsFree.current) {
+      setStatus(mic.current ? "listening" : undefined);
+      if (!live && handsFree.current) {
         if (!active || answer.actions.length) return stop(active ? "paused" : undefined);
         await record(true);
       }
     } catch (error) {
-      if (!signal.aborted) failed(error, cached.current ? "blocked" : "retry");
+      if (!signal.aborted) failed(error, cached.current || (error instanceof DOMException && error.name === "NotAllowedError") ? "blocked" : "retry");
     }
   }
 
   const onReply = useEffectEvent(() => {
     cached.current = undefined;
+    setCheckResult("");
+    if (live && mic.current) {
+      if (!active || answer.actions.length || !handsFree.current) closeMic();
+      else vad.current = new LiveVad();
+    }
     void speak();
   });
   useEffect(() => {
@@ -200,7 +324,7 @@ export function StudioVoice({ref, api, answer, busy, hasText, seconds, onTranscr
   if (expired) return <small>{t("retry")}</small>;
   return <div className="sc-voice">
     <div className="as-actions">
-      {active && !processing && !continuous && <>
+      {active && !processing && !continuous && !mic.current && <>
         <button type="button" disabled={!canRecord} onClick={() => void record(false)}>
           <svg viewBox="0 0 24 24" width="17" height="17" stroke="currentColor" fill="none" strokeWidth="1.8" aria-hidden="true">
             <rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/>
@@ -208,7 +332,7 @@ export function StudioVoice({ref, api, answer, busy, hasText, seconds, onTranscr
         </button>
         {!answer.actions.length && <button type="button" disabled={!canRecord} onClick={() => void record(true)}>{t("auto")}</button>}
       </>}
-      {(continuous || processing || speaking) && <button className="sc-voice-stop" type="button" onClick={() => stop()}>
+      {(mic.current || continuous || processing || speaking) && <button className="sc-voice-stop" type="button" onClick={() => stop()}>
         <span aria-hidden="true">■</span> {t("stop")}
       </button>}
       {!continuous && !processing && !speaking && !!answer.messages.length &&
@@ -216,12 +340,20 @@ export function StudioVoice({ref, api, answer, busy, hasText, seconds, onTranscr
       <label className="as-check">
         <input type="checkbox" checked={read} onChange={e => {
           setRead(e.target.checked);
-          if (speaking) stop();
+          if (speaking) { pending.current?.abort(); pending.current = null; setStatus(mic.current ? "listening" : undefined); }
         }}/>{t("mute")}
       </label>
     </div>
     <small role="status" data-live={status === "listening"}>
-      {status ? t(status) : active && !continuous && !answer.actions.length ? t("hint") : null}
+      {status === "playing" && continuous ? t("interrupt") : status ? t(status) : active && !continuous && !answer.actions.length ? t("hint") : null}
     </small>
+    {preview && <div className="sc-voice-preview" dir="auto">{preview}</div>}
+    {checkResult && <div className="sc-voice-preview"><strong>{t("checked")}</strong> <span dir="auto">{checkResult}</span></div>}
+    <div className="sc-voice-timings">
+      {(["asr", "first", "elapsed"] as const).map(k => timing[k] != null &&
+        <small key={k}>{t(k === "asr" ? "final" : k)} {timing[k]} {t("ms")}</small>)}
+      {live && active && cached.current && !continuous && !processing && !speaking &&
+        <button type="button" disabled={busy || hasText} title={t("explain")} onClick={() => void runCheck()}>{t("check")}</button>}
+    </div>
   </div>;
 }

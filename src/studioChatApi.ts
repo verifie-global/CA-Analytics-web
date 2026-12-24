@@ -18,6 +18,24 @@ export function studioChatApi(settings: AppSettings, agent: StudioAgent) {
     options: (signal: AbortSignal) => callStudio<ChatOptions>(settings, agent.companyId, root, {signal}),
     start: (signal: AbortSignal, input: ChatStart) => post<ChatReply>("start", signal, input),
     turn: (signal: AbortSignal, input: ChatTurn) => post<ChatReply>("turn", signal, input),
+    listen: (signal: AbortSignal, {sessionId,turn}: ChatReply) =>
+      post<{ticket:string}>("listen", signal, {sessionId,turn}),
+    streamUrl() {
+      const url = new URL(settings.baseUrl.replace(/\/+$/, "") + "/api/agent-studio/voice-stream", location.href);
+      if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
+        throw new Error("A secure origin is required");
+      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+      return url.href;
+    },
+    pcm: (signal: AbortSignal, {sessionId,turn}: ChatReply) =>
+      callStudio<ReadableStream<Uint8Array> | undefined>(settings, agent.companyId, root + "/speak", {
+        method: "POST", signal, headers: { "Content-Type": "application/json", Accept: "application/octet-stream" },
+        body: JSON.stringify({sessionId, turn}),
+      }, async response => {
+        if (response.headers.get("content-type")?.split(";")[0] !== "application/octet-stream" || !response.body)
+          throw new Error("Expected PCM stream");
+        return response.body;
+      }),
     transcribe: (signal: AbortSignal, reply: ChatReply, audio: Blob) =>
       callStudio<{text: string}>(settings, agent.companyId,
         root + "/transcribe?sessionId=" + encodeURIComponent(reply.sessionId) + "&turn=" + reply.turn,

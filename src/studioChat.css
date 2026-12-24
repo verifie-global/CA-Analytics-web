@@ -77,6 +77,13 @@
 .studio-chat .sc-voice .as-actions { flex-wrap: wrap; align-items: center; justify-content: flex-start; }
 .studio-chat .sc-voice .as-check { font-size: .84rem; }
 .studio-chat .sc-voice small:empty { display: none; }
+.studio-chat .sc-voice-preview {
+  font-size: .92rem; padding: .5rem .7rem; border-inline-start: 3px solid var(--blue);
+  background: var(--sc-surface); max-height: 5.5rem; overflow: auto; overflow-wrap: anywhere;
+}
+.studio-chat .sc-voice-timings { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .8rem; font-variant-numeric: tabular-nums; }
+.studio-chat .sc-voice-timings:empty { display: none; }
+.studio-chat .sc-voice-timings button { margin-inline-start: auto; padding: .32rem .58rem; font-size: .8rem; }
 .studio-chat .sc-voice-stop { color: var(--pink-ink); }
 .studio-chat .sc-voice [data-live=true] { color: var(--blue-ink); font-weight: 650; }
 .studio-chat .sc-voice [data-live=true]::before {

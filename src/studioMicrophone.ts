@@ -57,35 +57,141 @@ export class Utterance {
   }
 }
 
-export function captureSpeech(signal: AbortSignal, onListening: () => void): Promise<Blob> {
+export type VoiceFrame = {
+  event: "quiet" | "start" | "speech" | "end" | "timeout";
+  pcm?: Uint8Array;
+};
+
+// One detector per turn. RMS excludes DC bias. Reject high-frequency hiss and
+// impulses during onset, then keep quiet consonants and short pauses in the stream.
+export class LiveVad {
+  private noise = .002;
+  private playbackNoise = .003;
+  private idle = 0;
+  private streak = 0;
+  private gap = 0;
+  private longestPause = 0;
+  private sent = 0;
+  private onset = 0;
+  private done = false;
+  private pending: Uint8Array[] = [];
+
+  private flush(): Uint8Array {
+    const bytes = new Uint8Array(this.pending.length * frameSize * 2);
+    this.pending.forEach((frame, index) => bytes.set(frame, index * frameSize * 2));
+    this.sent += this.pending.length;
+    this.pending.length = 0;
+    return bytes;
+  }
+
+  push(frame: Float32Array, playing: boolean): VoiceFrame {
+    if (this.done || frame.length !== frameSize) throw new Error("Invalid microphone frame");
+    const bytes = new Uint8Array(frameSize * 2);
+    const pcm = new DataView(bytes.buffer);
+    let sum = 0, power = 0, peak = 0, difference = 0, previous = 0;
+    for (let i = 0; i < frame.length; i++) {
+      const x = Math.max(-1, Math.min(1, frame[i]));
+      sum += x;
+      power += x * x;
+      if (i) difference += (x - previous) ** 2;
+      previous = x;
+      peak = Math.max(peak, Math.abs(x));
+      pcm.setInt16(i * 2, Math.round(x * (x < 0 ? 32768 : 32767)), true);
+    }
+    this.pending.push(bytes);
+    const energy = Math.max(0, power - sum ** 2 / frameSize);
+    const rms = Math.sqrt(energy / frameSize);
+    const floor = playing ? this.playbackNoise : this.noise;
+    const threshold = this.sent ? Math.max(.004, 1.7 * this.noise)
+      : playing ? Math.max(.017, 3.5 * floor) : Math.max(.007, 2.7 * floor);
+    const voiced = rms >= threshold && peak < 8 * rms && difference < 1.4 * energy;
+    this.streak = voiced ? this.streak + 1 : 0;
+
+    if (!this.sent) {
+      // 300 ms includes onset validation. No audio is emitted until speech starts.
+      if (this.pending.length > 15) this.pending.shift();
+      if (!voiced) {
+        const estimate = floor * .95 + .05 * Math.min(rms, .015);
+        if (playing) this.playbackNoise = estimate;
+        else this.noise = estimate;
+      }
+      if (this.streak >= (playing ? 6 : 4)) {
+        this.onset = this.pending.length - this.streak;
+        return {event: "start", pcm: this.flush()};
+      }
+      this.idle = playing ? 0 : this.idle + 1;
+      if (this.idle < 500) return {event: "quiet"};
+      this.pending.length = 0;
+      this.done = true;
+      return {event: "timeout"};
+    }
+
+    // Isolated clicks must not continually extend the end of a turn. Widen
+    // the pause budget for slow speakers after a gap of at least 240 ms.
+    if (this.streak >= 2) {
+      if (this.gap >= 12) this.longestPause = Math.max(this.longestPause, this.gap);
+      this.gap = 0;
+    } else this.gap++;
+    const total = this.sent + this.pending.length;
+    const normal = total - this.onset - this.gap < 24 ? 34 : 24;
+    const pause = this.longestPause ? Math.min(64, Math.max(40, this.longestPause + 15)) : normal;
+    if (total >= maxFrames || (this.gap >= pause && this.streak === 0)) {
+      this.done = true;
+      return {event: "end", pcm: this.flush()};
+    }
+    return this.pending.length >= 3 ? {event: "speech", pcm: this.flush()} : {event: "speech"};
+  }
+}
+
+export function openVoiceMic(
+  signal: AbortSignal, onFrame: (frame: Float32Array) => void, onReady: () => void,
+): Promise<void> {
+  return readMicrophone(signal, frame => { onFrame(frame); return false; }, onReady, false);
+}
+
+export async function captureSpeech(signal: AbortSignal, onListening: () => void): Promise<Blob> {
+  const input = new Utterance();
+  await readMicrophone(signal, frame => {
+    const status = input.push(frame);
+    if (status === "quiet") throw new QuietInput();
+    return status === "done";
+  }, onListening, true);
+  return input.wav();
+}
+
+function readMicrophone(
+  signal: AbortSignal, onFrame: (frame: Float32Array) => boolean, onReady: () => void, oneShot: boolean,
+): Promise<void> {
   return new Promise((resolve, reject) => {
-    const input = new Utterance();
     let context: AudioContext | undefined;
     let stream: MediaStream | undefined;
     let node: AudioWorkletNode | undefined;
-    let timer: number;
+    let timer: number | undefined;
+    function disconnected() { finish(new Error("Microphone disconnected")); }
     let closed = false;
     function finish(reason?: unknown) {
       if (closed) return;
       closed = true;
       window.clearTimeout(timer);
       signal.removeEventListener("abort", abort);
-      stream?.getTracks().forEach(track => track.stop());
+      stream?.getTracks().forEach(track => {
+        track.removeEventListener("ended", disconnected);
+        track.stop();
+      });
       if (node) {
+        node.onprocessorerror = null;
         node.port.onmessage = null;
         node.port.close();
         node.disconnect();
       }
       void context?.close().catch(() => {});
       if (reason) reject(reason);
-      else {
-        try { resolve(input.wav()); } catch (error) { reject(error); }
-      }
+      else resolve();
     }
     function abort() { finish(new DOMException("Cancelled", "AbortError")); }
     if (signal.aborted) return abort();
     signal.addEventListener("abort", abort, { once: true });
-    timer = window.setTimeout(() => finish(new Error("Microphone timeout")), 30000);
+    if (oneShot) timer = window.setTimeout(() => finish(new Error("Microphone timeout")), 30000);
 
     async function start() {
       context = new AudioContext({ sampleRate: rate });
@@ -99,23 +205,21 @@ export function captureSpeech(signal: AbortSignal, onListening: () => void): Pro
       } });
       if (closed) { media.getTracks().forEach(track => track.stop()); return; }
       stream = media;
-      stream.getTracks().forEach(track => track.addEventListener("ended", () => finish(new Error("Microphone disconnected"))));
+      stream.getTracks().forEach(track => track.addEventListener("ended", disconnected));
       node = new AudioWorkletNode(context, "studio-capture", { channelCount: 1, channelCountMode: "explicit" });
       node.onprocessorerror = () => finish(new Error("Audio processor error"));
       node.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
         if (closed) return;
         try {
-          const result = input.push(data);
-          if (result === "quiet") finish(new QuietInput());
-          else if (result === "done") finish();
+          if (onFrame(data)) finish();
         } catch (error) { finish(error); }
       };
       context.createMediaStreamSource(stream).connect(node);
       // The worklet never writes to its output. No local microphone playback.
       node.connect(context.destination);
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => finish(new Error("Capture timeout")), 32000);
-      onListening();
+      if (oneShot) timer = window.setTimeout(() => finish(new Error("Capture timeout")), 32000);
+      onReady();
     }
     void start().catch(finish);
   });

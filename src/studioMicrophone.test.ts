@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { captureSpeech, QuietInput, Utterance } from "./studioMicrophone";
+import { captureSpeech, LiveVad, openVoiceMic, QuietInput, Utterance } from "./studioMicrophone";
 const block = (x: number) => new Float32Array(320).fill(x);
 
 afterEach(() => vi.unstubAllGlobals());
@@ -58,6 +58,142 @@ describe("microphone frames", () => {
     await expect(capture).rejects.toMatchObject({name: "AbortError"});
     grant({getTracks: () => [{stop}]});
     await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
+    expect(close).toHaveBeenCalledOnce();
+  });
+});
+
+// Synthetic frame values only. No browser microphone, speakers or network.
+const activity = (amplitude = .06, width = 16) =>
+  Float32Array.from(block(0), (_, i) => i % (2 * width) < width ? amplitude : -amplitude);
+
+describe("streaming input", () => {
+  it("rejects short clicks, DC offsets and high-frequency noise even during prolonged playback", () => {
+    const vad = new LiveVad();
+    const click = block(0);
+    click[57] = 1;
+    const noise = [click, block(.08), activity(.08, 1), activity(.009), activity(.08), activity(.08)];
+    for (let i = 0; i < 800; i++) expect(vad.push(noise[i % noise.length], true)).toEqual({event: "quiet"});
+    for (let i = 0; i < 499; i++) expect(vad.push(block(0), false).event).toBe("quiet");
+    expect(vad.push(block(0), false)).toEqual({event: "timeout"});
+  });
+
+  it("accepts sustained speech at 120 ms during playback and emits exact pre-roll and PCM16 LE", () => {
+    const vad = new LiveVad();
+    const voice = activity(.5);
+    for (let i = 0; i < 23; i++) expect(vad.push(block(0), true).pcm).toBeUndefined();
+    for (let i = 0; i < 5; i++) expect(vad.push(voice, true).event).toBe("quiet");
+    const start = vad.push(voice, true);
+    expect(start.event).toBe("start");
+    expect(start.pcm?.length).toBe(15 * 640);
+    const bytes = new DataView(start.pcm!.buffer);
+    expect(bytes.getInt16(9 * 640 - 2, true)).toBe(0);
+    expect(bytes.getInt16(9 * 640, true)).toBe(16384);
+    expect(bytes.getInt16(9 * 640 + 32, true)).toBe(-16384);
+    expect(vad.push(voice, false)).toEqual({event: "speech"});
+    expect(vad.push(voice, false)).toEqual({event: "speech"});
+    expect(vad.push(voice, false).pcm?.length).toBe(3 * 640);
+  });
+
+  it("starts at 80 ms when idle, ends at 480 ms after a regular turn and flushes the last frame", () => {
+    const vad = new LiveVad();
+    let size = 0;
+    for (let i = 0; i < 49; i++) {
+      const {event, pcm} = vad.push(i < 25 ? activity() : block(0), false);
+      size += pcm?.length ?? 0;
+      expect(event).toBe(i < 3 ? "quiet" : i === 3 ? "start" : i < 48 ? "speech" : "end");
+    }
+    expect(size).toBe(49 * 640);
+  });
+
+  it("adapts the end point when a slow speaker resumes on the last frame", () => {
+    const vad = new LiveVad();
+    for (let i = 0; i < 15; i++) vad.push(activity(), false);
+    for (let i = 0; i < 33; i++) expect(vad.push(block(0), false).event).toBe("speech");
+    for (let i = 0; i < 10; i++) expect(vad.push(activity(), false).event).toBe("speech");
+    for (let i = 0; i < 48; i++) expect(vad.push(block(0), false).event).toBe("speech");
+    expect(vad.push(block(0), false).event).toBe("end");
+  });
+
+  it("caps continuous speech, including pre-roll, at exactly 30 s", () => {
+    const vad = new LiveVad();
+    const voice = activity();
+    let size = 0;
+    for (let i = 0; i < 1500; i++) {
+      const {event, pcm} = vad.push(i < 6 ? block(0) : voice, false);
+      size += pcm?.length ?? 0;
+      expect(event === "end").toBe(i === 1499);
+    }
+    expect(size).toBe(960000);
+  });
+});
+
+describe("live microphone lifecycle", () => {
+  function mockMic() {
+    const close = vi.fn().mockResolvedValue(undefined);
+    const stop = vi.fn();
+    const track = Object.assign(new EventTarget(), { stop });
+    const getUserMedia = vi.fn().mockResolvedValue({getTracks: () => [track]});
+    const port = {close: vi.fn(), onmessage: null as ((msg: {data: Float32Array}) => void) | null};
+    vi.stubGlobal("window", globalThis);
+    vi.stubGlobal("navigator", {mediaDevices: {getUserMedia}});
+    vi.stubGlobal("AudioContext", class {
+      sampleRate = 16000;
+      resume = vi.fn().mockResolvedValue(undefined);
+      audioWorklet = {addModule: vi.fn().mockResolvedValue(undefined)};
+      createMediaStreamSource = () => ({connect: vi.fn()});
+      close = close;
+    });
+    vi.stubGlobal("AudioWorkletNode", class {
+      port = port;
+      connect = vi.fn();
+      disconnect = vi.fn();
+    });
+    return {port, track, close, stop, getUserMedia};
+  }
+
+  it("passes frames without a per-turn timeout, cancels and detaches the device exactly once", async () => {
+    const {port, track, close, stop, getUserMedia} = mockMic();
+    const onFrame = vi.fn(), ready = vi.fn(), controller = new AbortController();
+    const capture = openVoiceMic(controller.signal, onFrame, ready);
+    await vi.waitFor(() => expect(ready).toHaveBeenCalledOnce());
+    expect(getUserMedia).toHaveBeenCalledWith({audio: {
+      channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+    }});
+    const deliver = port.onmessage!;
+    const input = block(0);
+    for (let i = 0; i < 2000; i++) deliver({data: input});
+    expect(onFrame).toHaveBeenCalledTimes(2000);
+    expect(stop).not.toHaveBeenCalled();
+    controller.abort();
+    await expect(capture).rejects.toMatchObject({name: "AbortError"});
+    deliver({data: input});
+    track.dispatchEvent(new Event("ended"));
+    expect(onFrame).toHaveBeenCalledTimes(2000);
+    expect(close).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledOnce();
+    expect(port.close).toHaveBeenCalledOnce();
+    expect(port.onmessage).toBeNull();
+  });
+
+  it("rejects and cleans up if the microphone disconnects", async () => {
+    const {track, close, stop} = mockMic();
+    const ready = vi.fn();
+    const capture = openVoiceMic(new AbortController().signal, vi.fn(), ready);
+    await vi.waitFor(() => expect(ready).toHaveBeenCalledOnce());
+    track.dispatchEvent(new Event("ended"));
+    await expect(capture).rejects.toThrow("Microphone disconnected");
+    expect(stop).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("retains bounded WAV capture in non-streaming mode", async () => {
+    const {port, close, stop} = mockMic();
+    const ready = vi.fn();
+    const capture = captureSpeech(new AbortController().signal, ready);
+    await vi.waitFor(() => expect(ready).toHaveBeenCalledOnce());
+    for (let i = 0; i < 90; i++) port.onmessage!({data: i < 10 ? activity() : block(0)});
+    expect((await capture).type).toBe("audio/wav");
+    expect(stop).toHaveBeenCalledOnce();
     expect(close).toHaveBeenCalledOnce();
   });
 });

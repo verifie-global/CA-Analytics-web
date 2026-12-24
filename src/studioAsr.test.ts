@@ -1,0 +1,146 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { StudioError } from "./agentStudioApi";
+import { openAsr } from "./studioAsr";
+import type { ChatReply, studioChatApi } from "./studioChatApi";
+
+let ws: FakeSocket | undefined;
+class FakeSocket {
+  onmessage: ((e: {data: string}) => void) | null = null;
+  onclose: ((e: {code: number}) => void) | null = null;
+  onerror: (() => void) | null = null;
+  sent: (Uint8Array | string)[] = [];
+  close = vi.fn();
+  constructor(readonly url: string, readonly protocols: string[]) { ws = this; }
+  send(data: Uint8Array | string) {
+    this.sent.push(typeof data === "string" ? data : data.slice());
+  }
+  event(message: object) { this.onmessage?.({data:JSON.stringify(message)}); }
+}
+
+const answer = {sessionId:"first",turn:4} as ChatReply;
+const frame = () => new Uint8Array(3200).fill(17);
+const url = "wss://studio.invalid/chat/stream";
+function setup() {
+  const controller = new AbortController();
+  const partial = vi.fn();
+  const listen = vi.fn(async (_signal: AbortSignal, _answer: ChatReply) => ({ticket:"short_test-1"}));
+  const transcribe = vi.fn(async (_signal: AbortSignal, _answer: ChatReply, _audio: Blob) => ({text:"http result"}));
+  const api = {listen, streamUrl: () => url, transcribe} as unknown as ReturnType<typeof studioChatApi>;
+  const start = () => openAsr(api, answer, controller.signal, partial);
+  return {start, controller, listen, transcribe, partial};
+}
+
+beforeEach(() => { ws = undefined; vi.useFakeTimers(); vi.stubGlobal("WebSocket", FakeSocket); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+describe("Studio streaming ASR", () => {
+  it("starts the ticket request immediately and buffers until ready, including a quick finish", async () => {
+    const {start, listen, partial, transcribe} = setup();
+    const client = start();
+    expect(listen).toHaveBeenCalledWith(expect.any(AbortSignal), answer);
+    const bytes = new Uint8Array(40000).fill(36);
+    client.push(bytes);
+    bytes.fill(0);
+    const result = client.finish();
+    expect(client.finish()).toBe(result);
+    await Promise.resolve();
+    expect(ws!.url).toBe(url);
+    expect(ws!.protocols).toEqual(["studio.asr.v1","ticket.short_test-1"]);
+    expect(ws!.sent).toHaveLength(0);
+    ws!.event({type:"ready"});
+    expect(ws!.sent.map(x => typeof x === "string" ? x : x.byteLength)).toEqual([32000,8000,'{"type":"stop"}']);
+    expect((ws!.sent[0] as Uint8Array)[0]).toBe(36);
+    ws!.event({type:"partial",text:"draft"});
+    ws!.event({type:"final",text:"  result "});
+    expect(partial).toHaveBeenCalledWith("draft");
+    await expect(result).resolves.toBe("result");
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(ws!.close).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("streams successive frames while speaking and replays exact samples once on lost transport", async () => {
+    const {start, transcribe, controller} = setup();
+    const client = start();
+    await Promise.resolve();
+    ws!.event({type:"ready"});
+    client.push(frame());
+    client.push(new Uint8Array([3,4]));
+    expect(ws!.sent).toHaveLength(2);
+    ws!.onclose!({code:1006});
+    client.push(new Uint8Array([5,6]));
+    expect(transcribe).not.toHaveBeenCalled();
+    await expect(client.finish()).resolves.toBe("http result");
+    await expect(client.finish()).resolves.toBe("http result");
+    expect(transcribe).toHaveBeenCalledOnce();
+    const [signal, scope, wav] = transcribe.mock.calls[0];
+    expect(signal).toBe(controller.signal);
+    expect(scope).toBe(answer);
+    expect(wav.type).toBe("audio/wav");
+    const bytes = await wav.arrayBuffer();
+    const view = new DataView(bytes);
+    expect(view.getUint32(24,true)).toBe(16000);
+    expect(view.getUint16(22,true)).toBe(1);
+    expect(view.getUint16(34,true)).toBe(16);
+    expect(view.getUint32(40,true)).toBe(3204);
+    expect(new Uint8Array(bytes,44)).toEqual(new Uint8Array([...frame(),3,4,5,6]));
+  });
+
+  it.each(["ticket", "ready", "final", "missing WebSocket"])("falls back on transport failure at %s", async step => {
+    const {start, listen, transcribe} = setup();
+    if (step === "ticket") listen.mockImplementationOnce(() => new Promise(() => {}));
+    if (step === "missing WebSocket") vi.stubGlobal("WebSocket", undefined);
+    const client = start();
+    client.push(frame());
+    await Promise.resolve();
+    if (step === "final") ws!.event({type:"ready"});
+    const result = client.finish();
+    await vi.advanceTimersByTimeAsync(10000);
+    await expect(result).resolves.toEqual("http result");
+    expect(transcribe).toHaveBeenCalledOnce();
+    expect(listen.mock.calls[0][0].aborted).toBe(true);
+  });
+
+  it.each(["unauthorized", "expired", "policy close", "empty final", "malformed"])("does not replay %s", async step => {
+    const {start, listen, transcribe} = setup();
+    if (step === "unauthorized") listen.mockRejectedValueOnce(new StudioError(401,"unauthorized"));
+    const client = start();
+    client.push(frame());
+    await Promise.resolve();
+    if (step === "expired") ws!.event({type:"error",code:"expired",status:410});
+    if (step === "policy close") { ws!.onerror!(); ws!.onclose!({code:1008}); }
+    if (step === "malformed") ws!.onmessage!({data:"!"});
+    if (step === "empty final") ws!.event({type:"ready"});
+    const result = client.finish();
+    if (step === "empty final") ws!.event({type:"final",text:" "});
+    await expect(result).rejects.toBeInstanceOf(StudioError);
+    if (step === "expired") await expect(result).rejects.toMatchObject({status:410, code:"expired"});
+    expect(transcribe).not.toHaveBeenCalled();
+  });
+
+  it.each(["before open","ticket","streaming","after close","waiting final"])("cancels at %s", async step => {
+    const {start, controller, transcribe, partial} = setup();
+    if (step === "before open") controller.abort();
+    const client = start();
+    client.push(frame());
+    if (step !== "ticket") await Promise.resolve();
+    ws?.event({type:"ready"});
+    if (step === "after close") ws!.onclose!({code:1006});
+    const pending = step === "waiting final" ? client.finish() : undefined;
+    controller.abort();
+    ws?.event({type:"partial",text:"late"});
+    await expect(pending ?? client.finish()).rejects.toMatchObject({name:"AbortError"});
+    expect(partial).not.toHaveBeenCalled();
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    if (step === "ticket") expect(ws).toBeUndefined();
+  });
+
+  it.each([0, 1, 960002])("rejects invalid PCM length %s", async size => {
+    const {start,transcribe} = setup();
+    const client = start();
+    client.push(new Uint8Array(size));
+    await expect(client.finish()).rejects.toMatchObject({code:"invalid_audio"});
+    expect(transcribe).not.toHaveBeenCalled();
+  });
+});
