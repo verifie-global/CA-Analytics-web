@@ -28,27 +28,22 @@ flowchart TD
     N --> P[Optional: Recalculate QA Score]
     P --> K
 
-    G --> Q[Open Upload call modal]
-    Q --> R{Upload source}
-    R -- Local file(s) --> S[Select one or more audio or MOV files]
+    G --> Q[Open Record call]
+    Q -- Upload call --> R{Upload source}
+    R -- Local files --> S[Select one or more audio or MOV files]
     R -- Presigned URL --> T[Paste audio URL]
+    R -- Transcript --> TT[Paste transcript or chat text]
     S --> U[Queue analysis]
     T --> U
+    TT --> U
     U --> V[Refresh grid]
     V --> H
 
-    G --> W[Click Record conversation]
+    Q -- Record call --> W[Start recording]
     W --> X[Grant microphone access]
-    X --> Y[Start live conversation session]
-    Y --> Z[Real-time ASR transcribes conversation]
-    Z --> AA[Real-time diarization separates speakers]
-    AA --> AB[Detect when agent is talking]
-    AB --> AC[Show live hints from knowledge base to the agent]
-    AC --> AD{Conversation finished?}
-    AD -- No --> Z
-    AD -- Yes --> AE[Stop conversation]
+    X --> AE[Stop recording]
     AE --> AF[Preview recording]
-    AF --> AG[Upload conversation]
+    AF --> AG[Upload recording]
     AG --> V
 
     G --> AH[Open Keyword rules]
@@ -84,10 +79,10 @@ flowchart TD
    User filters the calls grid, opens a row, and reviews full call analytics.
 
 3. Upload flow
-   User uploads local audio or MOV files, or a presigned URL, then watches the grid refresh with new calls.
+   Open `Record call`, choose `Upload call`, then submit local audio or MOV files, an audio URL, or transcript text. Uploading does not require microphone access.
 
 4. Recording flow
-   User starts `Record conversation`, sees live ASR and diarization during the call, gets agent-focused knowledge-base hints in real time, then stops, previews, and uploads the conversation.
+   Open `Record call` and select `Start recording`. Stop to preview, record again, or upload the recording. Switching modes keeps the preview and the upload draft until you close the window or submit a call.
 
 5. QA management
    User edits the company QA profile, reviews QA results on completed calls, and can recalculate QA.

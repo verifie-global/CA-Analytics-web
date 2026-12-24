@@ -70,12 +70,18 @@ it("updates the uploaded audio in place while keeping the user's selected call a
   await screen.findByText(existingCall.conversationName);
   vi.useFakeTimers();
 
-  fireEvent.click(screen.getByRole("button", { name: "Upload call" }));
+  expect(screen.queryByRole("button", { name: "Demo call" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Upload call" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Record call" }));
+  const dialog = screen.getByRole("dialog", { name: "Record call" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Upload call" }));
+  expect(screen.getByRole("dialog", { name: "Upload call" })).toBe(dialog);
   fireEvent.click(screen.getByRole("radio", { name: "Audio file" }));
   fireEvent.change(screen.getByLabelText("Local audio or MOV files"), {
     target: { files: [new File(["audio"], "uploaded.wav", { type: "audio/wav" })] },
   });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Queue analysis" })));
+  expect(screen.queryByRole("dialog")).toBeNull();
 
   const grid = screen.getByRole("table", { name: "Conversations" });
   const [uploadedRow, existingRow] = within(grid).getAllByRole("row").slice(1);
@@ -112,6 +118,106 @@ it("updates the uploaded audio in place while keeping the user's selected call a
   expect(currentRows[1]).toBe(uploadedRow);
   expect(currentRows[2]).toBe(existingRow);
   expect(screen.getByText("My previous conversation.")).toBe(openTranscript);
+});
+
+function openCallDialog(getUserMedia: () => Promise<MediaStream>) {
+  localStorage.setItem("ca-analytics-settings", JSON.stringify({
+    baseUrl: "https://api.example.test", companyId: "42", apiToken: "partner-token",
+    accessToken: "jwt-token", preferredLocale: "en",
+  }));
+  const submitted = vi.fn();
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const { pathname } = new URL(String(input));
+    if (pathname.endsWith("/calls")) return json({ items: [] });
+    if (pathname.includes("/calls/")) {
+      if (init?.method === "POST") submitted(init.body);
+      return json({ conversationId: pathname.split("/").at(-1), source: "audio", status: "Queued" });
+    }
+    return json({});
+  }));
+  vi.stubGlobal("navigator", { languages: ["en"], mediaDevices: { getUserMedia } });
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = vi.fn(() => "blob:preview");
+    static revokeObjectURL = vi.fn();
+  });
+  const start = vi.fn();
+  vi.stubGlobal("MediaRecorder", class {
+    state = "inactive";
+    mimeType = "audio/webm";
+    ondataavailable!: (event: { data: Blob }) => void;
+    onstop!: () => void;
+    start() { this.state = "recording"; start(); }
+    stop() {
+      this.state = "inactive";
+      this.ondataavailable({ data: new Blob(["sample"]) });
+      this.onstop();
+    }
+  });
+  render(<I18nProvider><App /></I18nProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Record call" }));
+  const dialog = within(screen.getByRole("dialog"));
+  const click = (name: string) => fireEvent.click(dialog.getByRole("button", { name }));
+  return { dialog, click, start, submitted };
+}
+
+it("keeps the upload draft and recording preview separate in the same window", async () => {
+  const stop = vi.fn();
+  const microphone = vi.fn(async () => ({ getTracks: () => [{ stop }] } as unknown as MediaStream));
+  const { click, dialog, submitted } = openCallDialog(microphone);
+  click("Upload call");
+  fireEvent.click(dialog.getByRole("radio", { name: "Audio URL" }));
+  const url = dialog.getByRole("textbox", { name: "Audio URL" });
+  fireEvent.change(url, { target: { value: "https://example.test/draft.wav" } });
+  click("Record call");
+  expect(microphone).not.toHaveBeenCalled();
+  click("Start recording");
+  await dialog.findByText("Recording in progress");
+  expect(microphone).toHaveBeenCalledTimes(1);
+  expect((dialog.getByRole("button", { name: "Upload call" }) as HTMLButtonElement).disabled).toBe(true);
+  click("Stop recording");
+  expect(stop).toHaveBeenCalledTimes(1);
+  click("Upload call");
+  expect(dialog.getByDisplayValue("https://example.test/draft.wav")).toBe(url);
+  click("Record call");
+  expect(dialog.getByText("Recording ready")).toBeTruthy();
+  await act(async () => click("Upload recording"));
+  expect(submitted).toHaveBeenCalledTimes(1);
+  const body = submitted.mock.calls[0][0] as FormData;
+  expect((body.get("audio") as File).name).toMatch(/^recording-\d+\.webm$/);
+  expect(body.has("url")).toBe(false);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview");
+});
+
+it.each(["Close", "Upload call"])("releases a late microphone grant after clicking %s", async (action) => {
+  let grant!: (stream: MediaStream) => void;
+  const { click, start } = openCallDialog(() => new Promise((resolve) => { grant = resolve; }));
+  click("Start recording");
+  click(action);
+  const stop = vi.fn();
+  await act(async () => grant({ getTracks: () => [{ stop }] } as unknown as MediaStream));
+  expect(stop).toHaveBeenCalledTimes(1);
+  expect(start).not.toHaveBeenCalled();
+});
+
+it("stops microphone capture on close and starts with a clean dialog next time", async () => {
+  const stop = vi.fn();
+  const { click, dialog } = openCallDialog(async () => ({ getTracks: () => [{ stop }] } as unknown as MediaStream));
+  click("Start recording");
+  await dialog.findByText("Recording in progress");
+  click("Close");
+  expect(stop).toHaveBeenCalledTimes(1);
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Record call" }));
+  expect(screen.getByRole("button", { name: "Start recording" })).toBeTruthy();
+});
+
+it("keeps uploads available after a microphone denial", async () => {
+  const { dialog, click } = openCallDialog(async () => { throw new Error("Microphone denied"); });
+  click("Start recording");
+  expect(await dialog.findByText("Microphone denied")).toBeTruthy();
+  click("Upload call");
+  expect(dialog.getByRole("radio", { name: "Transcript/chat text" })).toBeTruthy();
 });
 
 const vertexError = "Publisher Model google/gemini-2.5-pro was not found in this Vertex AI region.";

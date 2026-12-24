@@ -41,6 +41,7 @@ import {
   uploadCall,
 } from "./api";
 import satisfaiEye from "./assets/satisfai-eye.svg";
+import { CallDialog } from "./CallDialog";
 import DemoCallPage from "./DemoCallPage";
 import { QaEvaluationPanel } from "./QaEvaluationPanel";
 import { QaProfilePage } from "./QaProfilePage";
@@ -67,6 +68,7 @@ import {
 } from "./i18n";
 import { getConversationDisplayName } from "./conversationDisplay";
 import {
+  type CallUploadDraft,
   MAX_TRANSCRIPT_LENGTH,
   createCallUploadDraft,
   selectCallInputSource,
@@ -102,6 +104,7 @@ const AgentStudioPage = lazy(() => import("./AgentStudioPage").then(module => ({
 const STORAGE_KEY = "ca-analytics-settings";
 const HEADER_GRAPHIC_STORAGE_KEY = "ca-analytics-header-graphic";
 const HEADER_GRAPHIC_COLLAPSED_STORAGE_KEY = "ca-analytics-header-graphic-collapsed";
+const SHOW_DEMO_CALL_MENU = false;
 const KEYWORD_RULES_STORAGE_KEY = "ca-analytics-keyword-rules";
 
 export type AppRoute =
@@ -122,7 +125,6 @@ type AppNavKey =
   | "dashboard"
   | "agent-studio"
   | "reports"
-  | "upload"
   | "record"
   | "keyword"
   | "grid"
@@ -605,12 +607,6 @@ const formatTimestamp = (milliseconds?: number | null) => {
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-};
-
-const formatRecordingDuration = (seconds: number) => {
-  const minutes = Math.floor(seconds / 60);
-  const remainingSeconds = seconds % 60;
-  return `${String(minutes).padStart(2, "0")}:${String(remainingSeconds).padStart(2, "0")}`;
 };
 
 const classForSentiment = (value?: string) => {
@@ -1472,9 +1468,6 @@ const NavIcon = ({ name }: { name: AppNavKey }) => {
       {name === "reports" && (
         <path d="M4 20V10h4v10M10 20V4h4v16M16 20v-7h4v7M2 20h20" {...common} />
       )}
-      {name === "upload" && (
-        <path d="M12 16V4m0 0 4 4m-4-4-4 4M4 18v2h16v-2" {...common} />
-      )}
       {name === "record" && (
         <path
           d="M12 3a3 3 0 0 1 3 3v5a3 3 0 1 1-6 0V6a3 3 0 0 1 3-3ZM6 11a6 6 0 0 0 12 0M12 17v4"
@@ -1884,8 +1877,7 @@ function App() {
     "dataset-studio": canSeeCalls && read("audio") && read("annotations"), "agent-studio": canManageStudio,
     "processing-settings": canManageProcessing, "demo-call": write("demoCalls"), account: true,
   };
-  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
-  const [isRecordingModalOpen, setIsRecordingModalOpen] = useState(false);
+  const [isCallDialogOpen, setIsCallDialogOpen] = useState(false);
   const [uploadSubmitting, setUploadSubmitting] = useState(false);
   const [copiedSection, setCopiedSection] = useState<string>("");
   const [isHeaderEditorOpen, setIsHeaderEditorOpen] = useState(false);
@@ -1931,12 +1923,6 @@ function App() {
   const [errorMessage, setErrorMessage] = useState<string>("");
   const [qaExportSubmitting, setQaExportSubmitting] = useState(false);
   const [csvExportSubmitting, setCsvExportSubmitting] = useState(false);
-  const [recordingState, setRecordingState] = useState<"idle" | "recording" | "recorded">("idle");
-  const [recordingDurationSeconds, setRecordingDurationSeconds] = useState(0);
-  const [recordingErrorMessage, setRecordingErrorMessage] = useState("");
-  const [recordedAudioUrl, setRecordedAudioUrl] = useState("");
-  const [recordedAudioFile, setRecordedAudioFile] = useState<File | null>(null);
-  const [recordingUploading, setRecordingUploading] = useState(false);
   const [qaProfile, setQaProfile] = useState<QaProfile | null>(null);
   const [qaReload, setQaReload] = useState(0);
   const [qaProfileLoading, setQaProfileLoading] = useState(false);
@@ -1968,10 +1954,6 @@ function App() {
   const [isTopbarAskOpen, setIsTopbarAskOpen] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const diarizationContainerRef = useRef<HTMLDivElement | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const recordingStartedAtRef = useRef<number | null>(null);
-  const discardRecordingRef = useRef(false);
   const loadedUrlConversationIdRef = useRef("");
   const restoredAccessTokenRef = useRef("");
   const [uploadState, setUploadState] = useState(() =>
@@ -2079,31 +2061,6 @@ function App() {
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, [currentRoute, t]);
-
-  useEffect(
-    () => () => {
-      if (recordedAudioUrl) {
-        URL.revokeObjectURL(recordedAudioUrl);
-      }
-    },
-    [recordedAudioUrl],
-  );
-
-  useEffect(() => {
-    if (recordingState !== "recording") {
-      return;
-    }
-
-    const timer = window.setInterval(() => {
-      if (recordingStartedAtRef.current != null) {
-        setRecordingDurationSeconds(
-          Math.max(0, Math.floor((Date.now() - recordingStartedAtRef.current) / 1000)),
-        );
-      }
-    }, 250);
-
-    return () => window.clearInterval(timer);
-  }, [recordingState]);
 
   useEffect(() => {
     setDetailPortalTarget(null);
@@ -3231,155 +3188,15 @@ function App() {
     }
   };
 
-  const openUploadModal = () => {
+  const openCallDialog = () => {
+    setIsCallDialogOpen(true);
+  };
+
+  const closeCallDialog = () => {
+    setIsCallDialogOpen(false);
     setUploadState(createDefaultUploadDraft());
     setUploadValidationMessage("");
     setUploadErrorMessage("");
-    setIsUploadModalOpen(true);
-  };
-
-  const closeRecordingModal = () => {
-    discardRecordingRef.current = true;
-
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-      mediaRecorderRef.current.stop();
-    }
-
-    mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
-    mediaStreamRef.current = null;
-    mediaRecorderRef.current = null;
-    recordingStartedAtRef.current = null;
-
-    if (recordedAudioUrl) {
-      URL.revokeObjectURL(recordedAudioUrl);
-    }
-
-    setRecordedAudioUrl("");
-    setRecordedAudioFile(null);
-    setRecordingDurationSeconds(0);
-    setRecordingErrorMessage("");
-    setRecordingState("idle");
-    setRecordingUploading(false);
-    setIsRecordingModalOpen(false);
-  };
-
-  const openRecordingModal = async () => {
-    if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      setErrorMessage("Audio recording is not supported in this browser.");
-      return;
-    }
-
-    try {
-      discardRecordingRef.current = false;
-
-      if (recordedAudioUrl) {
-        URL.revokeObjectURL(recordedAudioUrl);
-      }
-
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
-      const chunks: Blob[] = [];
-
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          chunks.push(event.data);
-        }
-      };
-
-      recorder.onstop = () => {
-        const mimeType = recorder.mimeType || "audio/webm";
-        const blob = new Blob(chunks, { type: mimeType });
-        const extension = mimeType.includes("ogg") ? "ogg" : mimeType.includes("mp4") ? "m4a" : "webm";
-        const file = new File([blob], `recording-${Date.now()}.${extension}`, { type: mimeType });
-
-        mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
-        mediaStreamRef.current = null;
-        mediaRecorderRef.current = null;
-        recordingStartedAtRef.current = null;
-
-        if (discardRecordingRef.current) {
-          discardRecordingRef.current = false;
-          return;
-        }
-
-        setRecordedAudioFile(file);
-        setRecordedAudioUrl(URL.createObjectURL(blob));
-        setRecordingState("recorded");
-      };
-
-      mediaStreamRef.current = stream;
-      mediaRecorderRef.current = recorder;
-      recordingStartedAtRef.current = Date.now();
-      setRecordingDurationSeconds(0);
-      setRecordingErrorMessage("");
-      setRecordedAudioUrl("");
-      setRecordedAudioFile(null);
-      setRecordingState("recording");
-      setIsRecordingModalOpen(true);
-      recorder.start();
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Unable to start audio recording.");
-    }
-  };
-
-  const stopRecording = () => {
-    if (!mediaRecorderRef.current || mediaRecorderRef.current.state === "inactive") {
-      return;
-    }
-
-    mediaRecorderRef.current.stop();
-  };
-
-  const handleRecordingUpload = async () => {
-    if (!recordedAudioFile) {
-      setRecordingErrorMessage("Record audio first before uploading.");
-      return;
-    }
-
-    setRecordingUploading(true);
-    setRecordingErrorMessage("");
-
-    try {
-      const conversationId = generateConversationId();
-      setSubmissionProgress({
-        stage: "uploading",
-        conversationId,
-        source: "audio",
-        language: null,
-        error: "",
-      });
-      const uploadedCall = await uploadCall(settings, {
-        conversationId,
-        url: "",
-        file: recordedAudioFile,
-      });
-
-      setSubmissionProgress({
-        stage: getSubmissionStage(uploadedCall.status),
-        conversationId: uploadedCall.conversationId,
-        source: uploadedCall.source ?? "audio",
-        language: uploadedCall.language ?? null,
-        error: uploadedCall.error ?? "",
-      });
-
-      setStatusMessage(t("Upload accepted. {{call}} is now queued for analysis.", {
-        call: getConversationDisplayName(uploadedCall),
-      }));
-      closeRecordingModal();
-      await refreshCalls();
-      await handleLoadDetail(uploadedCall.conversationId);
-    } catch (error) {
-      if (isUnauthorizedError(error)) {
-        handleUnauthorizedSession();
-        return;
-      }
-
-      setRecordingErrorMessage(
-        error instanceof Error ? error.message : "Unable to upload the recorded audio.",
-      );
-    } finally {
-      setRecordingUploading(false);
-    }
   };
 
   const handleAudioLoad = async (conversationId: string) => {
@@ -3419,41 +3236,36 @@ function App() {
     }
   };
 
-  const handleUpload = async (event: FormEvent) => {
-    event.preventDefault();
-
-    const validationError = validateCallUploadDraft(uploadState);
-    if (validationError) {
-      setUploadErrorMessage(validationError);
-      return;
-    }
+  const submitCall = async (draft: CallUploadDraft) => {
+    const validationError = validateCallUploadDraft(draft);
+    if (validationError) return validationError;
 
     setErrorMessage("");
     setUploadValidationMessage("");
     setUploadErrorMessage("");
     setUploadSubmitting(true);
     setStatusMessage("Uploading call and queuing analysis...");
-    let activeConversationId = uploadState.conversationId;
+    let activeConversationId = draft.conversationId;
 
     try {
       const uploadedCalls: CallUploadResult[] = [];
-      const billSeconds = uploadState.billSeconds.trim()
-        ? Number(uploadState.billSeconds)
+      const billSeconds = draft.billSeconds.trim()
+        ? Number(draft.billSeconds)
         : undefined;
       const metadata = {
-        agentName: uploadState.agentName,
-        agentExternalId: uploadState.agentExternalId,
-        agentPhone: uploadState.agentPhone,
-        customerName: uploadState.customerName,
-        customerExternalId: uploadState.customerExternalId,
-        customerPhone: uploadState.customerPhone,
+        agentName: draft.agentName,
+        agentExternalId: draft.agentExternalId,
+        agentPhone: draft.agentPhone,
+        customerName: draft.customerName,
+        customerExternalId: draft.customerExternalId,
+        customerPhone: draft.customerPhone,
         isInbound:
-          uploadState.isInbound === "" ? undefined : uploadState.isInbound === "true",
+          draft.isInbound === "" ? undefined : draft.isInbound === "true",
         billSeconds,
       };
 
-      if (uploadState.source === "audio-file") {
-        for (const [index, file] of uploadState.files.entries()) {
+      if (draft.source === "audio-file") {
+        for (const [index, file] of draft.files.entries()) {
           const conversationId = generateConversationId();
           activeConversationId = conversationId;
           setSubmissionProgress({
@@ -3465,7 +3277,7 @@ function App() {
           });
           setStatusMessage(t("Uploading {{current}} of {{total}}: {{file}}", {
             current: formatSummaryNumber(index + 1, 0),
-            total: formatSummaryNumber(uploadState.files.length, 0),
+            total: formatSummaryNumber(draft.files.length, 0),
             file: file.name,
           }));
 
@@ -3480,8 +3292,8 @@ function App() {
             conversationId,
             url: "",
             file,
-            language: uploadState.language,
-            enhancement: uploadState.enhancement,
+            language: draft.language,
+            enhancement: draft.enhancement,
             metadata,
           });
 
@@ -3490,18 +3302,18 @@ function App() {
       } else {
         setSubmissionProgress({
           stage: "uploading",
-          conversationId: uploadState.conversationId,
-          source: uploadState.source === "transcript" ? "transcript" : "audio",
+          conversationId: draft.conversationId,
+          source: draft.source === "transcript" ? "transcript" : "audio",
           language: null,
           error: "",
         });
         const uploadedCall = await uploadCall(settings, {
-          conversationId: uploadState.conversationId,
-          url: uploadState.source === "audio-url" ? uploadState.url : "",
+          conversationId: draft.conversationId,
+          url: draft.source === "audio-url" ? draft.url : "",
           file: null,
-          transcript: uploadState.source === "transcript" ? uploadState.transcript : "",
-          language: uploadState.language,
-          enhancement: uploadState.enhancement,
+          transcript: draft.source === "transcript" ? draft.transcript : "",
+          language: draft.language,
+          enhancement: draft.enhancement,
           metadata,
         });
         uploadedCalls.push(uploadedCall);
@@ -3513,7 +3325,7 @@ function App() {
         conversationId: latestUploadedCall.conversationId,
         source:
           latestUploadedCall.source ??
-          (uploadState.source === "transcript" ? "transcript" : "audio"),
+          (draft.source === "transcript" ? "transcript" : "audio"),
         language: latestUploadedCall.language ?? null,
         error: latestUploadedCall.error ?? "",
       });
@@ -3528,10 +3340,7 @@ function App() {
               calls: uploadedCalls.map(getConversationDisplayName).join("; "),
             }),
       );
-      setIsUploadModalOpen(false);
-      setUploadState(createDefaultUploadDraft());
-      setUploadValidationMessage("");
-      setUploadErrorMessage("");
+      closeCallDialog();
       await refreshCalls();
       await handleLoadDetail(latestUploadedCall.conversationId);
     } catch (error) {
@@ -3547,10 +3356,16 @@ function App() {
         conversationId: current.conversationId || activeConversationId,
         error: message,
       }));
-      setUploadErrorMessage(message);
+      return message;
     } finally {
       setUploadSubmitting(false);
     }
+  };
+
+  const handleUpload = async (event: FormEvent) => {
+    event.preventDefault();
+    const message = await submitCall(uploadState);
+    if (message) setUploadErrorMessage(message);
   };
 
   const handleCopy = async (label: string, value?: string | null) => {
@@ -3587,11 +3402,6 @@ function App() {
       URL.revokeObjectURL(audioUrl);
     }
 
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-      mediaRecorderRef.current.stop();
-    }
-    mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
-
     localStorage.removeItem(STORAGE_KEY);
     restoredAccessTokenRef.current = "";
     setSettings(defaultSettings);
@@ -3617,8 +3427,7 @@ function App() {
     setIsTopbarAskOpen(false);
     setFilters(getDefaultFilters());
     setLoginPassword("");
-    setIsUploadModalOpen(false);
-    setIsRecordingModalOpen(false);
+    setIsCallDialogOpen(false);
     setUploadSubmitting(false);
     setUploadValidationMessage("");
     setUploadErrorMessage("");
@@ -3645,11 +3454,6 @@ function App() {
       URL.revokeObjectURL(audioUrl);
     }
 
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-      mediaRecorderRef.current.stop();
-    }
-    mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
-
     localStorage.removeItem(STORAGE_KEY);
     restoredAccessTokenRef.current = "";
     setSettings(defaultSettings);
@@ -3675,8 +3479,7 @@ function App() {
     setIsTopbarAskOpen(false);
     setFilters(getDefaultFilters());
     setLoginPassword("");
-    setIsUploadModalOpen(false);
-    setIsRecordingModalOpen(false);
+    setIsCallDialogOpen(false);
     setIsKeywordManagerOpen(false);
     setIsHeaderEditorOpen(false);
     setIsQaExportModalOpen(false);
@@ -4290,12 +4093,11 @@ function App() {
         setIsHeaderGraphicCollapsed(false);
       },
     },
-    { key: "upload", label: "Upload call", active: false, onClick: openUploadModal },
     {
       key: "record",
       label: "Record call",
       active: false,
-      onClick: () => void openRecordingModal(),
+      onClick: openCallDialog,
     },
     {
       key: "reports",
@@ -4315,12 +4117,12 @@ function App() {
       active: currentRoute === "dataset-studio",
       onClick: () => navigateTo("dataset-studio"),
     }] : []),
-    {
-      key: "demo",
+    ...(SHOW_DEMO_CALL_MENU ? [{
+      key: "demo" as const,
       label: "Demo call",
       active: false,
       onClick: () => navigateTo("demo-call"),
-    },
+    }] : []),
     {
       key: "keyword",
       label: "Keyword rules",
@@ -4376,7 +4178,7 @@ function App() {
           },
   ];
   const visible: Record<AppNavKey, boolean> = {
-    dashboard: canSeeCalls, grid: canSeeCalls, keyword: canSeeDetails, upload: canUpload, record: canUpload,
+    dashboard: canSeeCalls, grid: canSeeCalls, keyword: canSeeDetails, record: canUpload,
     reports: routeAllowed.reports, "agent-studio": canManageStudio, dataset: hasDatasetStudioAccess,
     demo: routeAllowed["demo-call"], qa: routeAllowed["qa-profile"], workflow: routeAllowed["workflow-automations"],
     processing: canManageProcessing, users: routeAllowed["user-management"] || routeAllowed["access-groups"],
@@ -5670,11 +5472,15 @@ function App() {
         ) : null}
       </main>
 
-      {canUpload && isUploadModalOpen ? (
-        <div className="modal-backdrop" onClick={() => setIsUploadModalOpen(false)}>
-          <section className="modal-card" onClick={(event) => event.stopPropagation()}>
+      {canUpload && isCallDialogOpen ? (
+        <CallDialog
+          submitting={uploadSubmitting}
+          canSubmit={canQueryApi}
+          onClose={closeCallDialog}
+          onUploadRecording={(file) => submitCall({ ...createDefaultUploadDraft(), files: [file] })}
+          renderError={renderTranscriptionError}
+        >
             <div className="section-heading">
-              <h2>Upload call</h2>
               <p>The conversation ID is generated automatically for each upload.</p>
             </div>
 
@@ -5919,7 +5725,8 @@ function App() {
                 <button
                   type="button"
                   className="secondary-button"
-                  onClick={() => setIsUploadModalOpen(false)}
+                  onClick={closeCallDialog}
+                  disabled={uploadSubmitting}
                 >
                   Cancel
                 </button>
@@ -5932,68 +5739,7 @@ function App() {
                 </button>
               </div>
             </form>
-          </section>
-        </div>
-      ) : null}
-
-      {canUpload && isRecordingModalOpen ? (
-        <div className="modal-backdrop" onClick={closeRecordingModal}>
-          <section className="modal-card recording-modal" onClick={(event) => event.stopPropagation()}>
-            <div className="section-heading">
-              <h2>Record call</h2>
-              <p>Use your microphone to capture a call recording, then upload it directly.</p>
-            </div>
-
-            {recordingState === "recording" ? (
-              <div className="recording-splash">
-                <div className="recording-orb">
-                  <span className="recording-orb-core" />
-                </div>
-                <div className="recording-bars" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                  <span />
-                  <span />
-                </div>
-                <strong>Recording in progress</strong>
-                <p>{formatRecordingDuration(recordingDurationSeconds)}</p>
-                <button type="button" onClick={stopRecording}>
-                  Stop recording
-                </button>
-              </div>
-            ) : (
-              <div className="recording-preview">
-                <div className="recording-preview-copy">
-                  <strong>Recording ready</strong>
-                  <p>
-                    Duration: {formatRecordingDuration(recordingDurationSeconds)}. Review it, then upload
-                    it to the dashboard.
-                  </p>
-                </div>
-                {recordedAudioUrl ? (
-                  <audio controls src={recordedAudioUrl} className="audio-player" />
-                ) : null}
-                {recordingErrorMessage ? <p className="upload-error">{renderTranscriptionError(recordingErrorMessage)}</p> : null}
-                <div className="recording-preview-actions">
-                  <button type="button" className="secondary-button" onClick={closeRecordingModal}>
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    onClick={() => void openRecordingModal()}
-                  >
-                    Record again
-                  </button>
-                  <button type="button" onClick={() => void handleRecordingUpload()} disabled={recordingUploading}>
-                    {recordingUploading ? "Uploading..." : "Upload recording"}
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
-        </div>
+        </CallDialog>
       ) : null}
 
       {canSeeDetails && isKeywordManagerOpen ? (

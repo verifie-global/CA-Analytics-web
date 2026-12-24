@@ -4610,8 +4610,92 @@ details.scroll-toggle > summary {
   overflow-y: auto;
 }
 
-.recording-modal {
-  width: min(560px, 100%);
+.call-dialog {
+  width: min(720px, calc(100% - 2rem));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  overflow: visible;
+}
+
+.call-dialog::backdrop {
+  background: rgba(20, 28, 48, 0.32);
+  backdrop-filter: blur(4px);
+}
+
+.call-dialog .modal-card {
+  --dialog-padding: clamp(1rem, 4vw, 1.6rem);
+  max-height: calc(100dvh - 2rem);
+  padding: var(--dialog-padding);
+}
+
+.call-dialog .modal-actions {
+  bottom: calc(-1 * var(--dialog-padding));
+  margin-bottom: calc(-1 * var(--dialog-padding));
+  padding: 0.85rem 0 var(--dialog-padding);
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  flex-wrap: wrap;
+}
+
+.call-dialog-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.call-dialog-modes {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.call-dialog-header button {
+  background: transparent;
+  color: var(--ink-soft);
+  padding: 0.65rem 0.4rem;
+  font-size: clamp(0.8rem, 2.4vw, 0.95rem);
+  overflow-wrap: anywhere;
+}
+
+.call-dialog-modes button[aria-pressed="true"] {
+  color: var(--blue-ink);
+  background: var(--panel);
+  box-shadow: 0 2px 6px rgba(20, 28, 48, 0.1);
+}
+
+.call-dialog-header .call-dialog-close {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  font-size: 1.6rem;
+  line-height: 1;
+}
+
+.call-dialog-close:hover {
+  background: var(--surface);
+}
+
+.call-microphone {
+  width: 72px;
+  height: 72px;
+  padding: 17px;
+  border-radius: 50%;
+  color: var(--blue-ink);
+  background: var(--blue-soft);
+}
+
+.call-dialog .recording-splash p {
+  max-width: 42ch;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
 }
 
 .modal-actions {
