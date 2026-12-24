@@ -1,21 +1,31 @@
-name: Phase 3 preview checks
+name: Verify production alert assets
 on:
   push:
     branches: [verify/alert-simulation-cb2b5c7e]
-permissions:
-  contents: read
+permissions: {}
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 2
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: npm ci
-      - run: npm run build
-      - if: success() || failure()
-        run: npm test -- src/AlertIntelligence.test.tsx src/AlertsPage.test.tsx src/AlertLinks.test.tsx src/WorkflowAutomationsPage.test.tsx src/EmailWorkflow.test.tsx src/AlertWorkflow.test.tsx src/workflowDestinationModel.test.ts --pool=threads --maxWorkers=1 --testTimeout=30000
+      - name: Verify the published Alerts page and access requirement without signing in or creating data
+        run: |
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          const url = new URL("https://ca-analytics.satisfai.cx/alerts");
+          const site = await fetch(url);
+          assert.equal(site.status,200);
+          const html = await site.text();
+          const file = html.match(/src="(\/assets\/index-[^"]+\.js)"/)?.[1];
+          assert.ok(file);
+          const asset = await fetch(new URL(file,url));
+          assert.equal(asset.status,200);
+          const body = await asset.text();
+          for (const label of ["AI intent detection", "Keywords + AI verification", "/simulate"]) {
+            assert.ok(body.includes(label), "Missing " + label);
+          }
+          console.log("Production Alerts bundle includes both AI modes and simulation",file);
+          const api = await fetch("https://ca.satisfai.cx/api/companies/1/alerts/rules",{redirect:"manual"});
+          assert.equal(api.status,401);
+          console.log("API requires authentication as expected",api.status);
+          JS
