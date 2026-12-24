@@ -11,7 +11,7 @@ import { readPhoneSignal } from "./studioPhoneSignal";
 
 type Props = {
   settings: AppSettings; agent: StudioAgent; language: StudioLanguage; enabled: boolean; externalConsent: boolean; consentRoute?: string;
-  onBusy: (busy: boolean) => void; onUnauthorized: () => void;
+  streamSpeech: boolean; onBusy: (busy: boolean) => void; onUnauthorized: () => void;
 };
 
 const strings = {
@@ -34,6 +34,13 @@ const strings = {
   fallback: ["HTTP fallback", "резервный HTTP", "պահուստային HTTP"],
   turn: ["Reply incl. network", "Ответ с учётом сети", "Պատասխան՝ ներառյալ ցանցը"],
   tts: ["TTS to first sound", "TTS до первого звука", "TTS մինչև առաջին ձայնը"],
+  wait: ["Reply to first sound", "От ответа до первого звука", "Պատասխանից մինչև առաջին ձայնը"],
+  overlap: ["Speech synthesis started {ms} ms before the model finished.",
+    "Синтез речи начался за {ms} мс до завершения ответа модели.",
+    "Խոսքի սինթեզը սկսվել է մոդելի պատասխանի ավարտից {ms} մվ առաջ։"],
+  early: ["The server started speech synthesis before the browser requested audio.",
+    "Сервер начал синтез речи до запроса аудио из браузера.",
+    "Սերվերը սկսել է խոսքի սինթեզը նախքան դիտարկիչը ձայն կպահանջեր։"],
   full: ["Full audio received", "Вся озвучка получена", "Ամբողջ ձայնը ստացվել է"],
   hint: ["The reply time includes the model. Audio arrival excludes speaker playback.",
     "Время ответа включает модель. Измеряется получение звука без вывода на динамик.",
@@ -45,13 +52,14 @@ type Step = "opening" | "speech" | "model" | "voice";
 type Report = {
   first: number; pause: number; stt: number; turn: number; model: number; tts: number; full: number;
   usedModel: boolean; cached: boolean; fallback: boolean; heard: string; answer: string;
+  speechLeadMs?: number;
 };
 
 // Only the agent's own opening is fed back. No microphone, arbitrary file or
 // browser audio output is used. This measures arrival, not device playback.
 export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio: ReturnType<typeof studioChatApi>,
     revision: number, language: StudioLanguage, externalConsent: boolean, signal: AbortSignal, stage: (step: Step) => void,
-    consentRoute?: string): Promise<Report> {
+    consentRoute?: string, streamSpeech = false): Promise<Report> {
   stage("opening");
   const ring = await phone.start(signal, { mode: "conversation", agentRevision: revision, workflowRevision: 0,
     direction: "inbound", language, voiceConsent: true, useLlm: true, externalConsent,
@@ -68,13 +76,22 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     signal.throwIfAborted();
     const recognized = performance.now();
     stage("model");
-    const result = await phone.event(signal, answered, { kind: "speech", value: text });
+    const result = await phone.event(signal, answered, { kind: "speech", value: text,
+      ...(streamSpeech && externalConsent && consentRoute ? { streamSpeech: true } : {}) });
     const reply = result.reply;
     if (!reply?.messages.length || result.state === "transferring") throw new Error("No spoken reply");
     stage("voice");
     const requested = performance.now();
     let cached = false;
-    const stream = await audio.pcm(signal, reply, source => { cached = source === "prepared"; });
+    let speechLeadMs: number | undefined;
+    const stream = await audio.pcm(signal, reply, source => {
+      cached = source === "prepared";
+      // A prefetched phrase can be discarded. Only the audio response confirms it was used.
+      if (source === "overlap") {
+        const lead = result.speechLeadMs;
+        speechLeadMs = lead != null && Number.isSafeInteger(lead) && lead > 0 ? lead : 0;
+      }
+    });
     if (!stream) throw new Error("No reply audio");
     const arrival = await readPhoneSignal(stream, signal);
     const full = Math.round(performance.now() - requested);
@@ -85,14 +102,14 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     const first = Math.round(arrival - speechEnd);
     const tts = first - requestedAt;
     return { first, pause, stt: recognizedAt - pause, turn: requestedAt - recognizedAt, fallback,
-      model: reply.llmMs, tts, full: Math.max(full, tts), usedModel: reply.source === "llm", cached,
+      model: reply.llmMs, tts, full: Math.max(full, tts), usedModel: reply.source === "llm", cached, speechLeadMs,
       heard: reply.visitorEcho ?? "", answer: reply.messages.join(" ") };
   } finally {
     await phone.close(ring.sessionId).catch(() => undefined);
   }
 }
 
-export function StudioPhoneCheck({ settings, agent, language, enabled, externalConsent, consentRoute, onBusy, onUnauthorized }: Props) {
+export function StudioPhoneCheck({ settings, agent, language, enabled, externalConsent, consentRoute, streamSpeech, onBusy, onUnauthorized }: Props) {
   const { locale } = useI18n();
   const t = (key: keyof typeof strings) => strings[key][locales[locale]];
   const active = useRef<AbortController | null>(null);
@@ -108,7 +125,7 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
         onBusy(false);
       }
     };
-  }, [agent.id, agent.revision, settings.companyId, settings.userId, language, enabled, externalConsent, consentRoute, onBusy]);
+  }, [agent.id, agent.revision, settings.companyId, settings.userId, language, enabled, externalConsent, consentRoute, streamSpeech, onBusy]);
   async function run() {
     if (!enabled || active.current) return;
     const ctl = new AbortController();
@@ -118,7 +135,8 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
     onBusy(true); setFailed(undefined); setReport(undefined);
     try {
       const out = await checkPhone(studioPhoneApi(settings, agent), studioChatApi(settings, agent),
-        agent.revision, language, externalConsent, ctl.signal, s => { current = s; if (active.current === ctl) setStep(s); }, consentRoute);
+        agent.revision, language, externalConsent, ctl.signal, s => { current = s; if (active.current === ctl) setStep(s); },
+        consentRoute, streamSpeech);
       if (active.current === ctl && !ctl.signal.aborted) setReport(out);
     } catch (e) {
       if (active.current !== ctl) return;
@@ -148,9 +166,11 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
             <div><dt>{t("pause")}</dt><dd>{report.pause} {t("ms")}</dd></div>
             <div><dt>{t("stt")} · {report.fallback ? t("fallback") : "WebSocket"}</dt><dd>{report.stt} {t("ms")}</dd></div>
             <div><dt>{t("turn")}</dt><dd>{report.turn} {t("ms")}</dd></div>
-            <div><dt>{t("tts")}</dt><dd>{report.tts} {t("ms")}{report.cached && " · " + t("cached")}</dd></div>
+            <div><dt>{t(report.speechLeadMs == null ? "tts" : "wait")}</dt><dd>{report.tts} {t("ms")}{report.cached && " · " + t("cached")}</dd></div>
           </dl>
           <small>LLM {report.usedModel || report.model > 0 ? report.model + " " + t("ms") : "—"} · {t("full")} {report.full} {t("ms")}</small>
+          {report.speechLeadMs != null && <small>{report.speechLeadMs > 0
+            ? t("overlap").replace("{ms}", String(report.speechLeadMs)) : t("early")}</small>}
           <small>{t("hint")}</small>
         </section>
         {report.heard && <p dir="auto">«{report.heard}»</p>}

@@ -161,6 +161,9 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
   const validAgent = !!options && options.agentRevision === agent.revision && !agent.archived;
   const voiceAllowed = permits(settings, "studioVoice", "write");
   const withVoice = voiceAllowed && voice && !!options?.voiceReady;
+  const streamSpeech = withVoice && external && consent && options?.voiceEngine === "pocket" &&
+    options.provider === "openrouter" && options.model === "google/gemini-3.5-flash-lite" &&
+    options.consentRoute === `${options.provider}/${options.model}`;
   const canConverse = permits(settings, "studioChat", "write");
   const canStart = validAgent && permits(settings, "agentStudio") && permits(settings, "studioPhone", "write") &&
     (conversation ? canConverse && (useLlm ? !!options?.llmReady && (!external || consent) : !!options?.knowledgeReady)
@@ -290,6 +293,9 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
   async function send(event?: PhoneEvent, handsFree = false) {
     if (!options || request.current || stopped || checking) return;
     if (event ? !live : !canStart || call) return;
+    // Avoid starting server synthesis for a muted call or a browser using WAV playback.
+    if (event?.kind === "speech" && streamSpeech && !document.hidden && voiceControls.current?.autoPcm)
+      event = { ...event, streamSpeech: true };
     if (!handsFree) stopVoice();
     const submitted = performance.now();
     if (withVoice && (event?.kind === "answer" || event?.kind === "unavailable")) output.prime();
@@ -428,7 +434,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
         <small>{safety}</small>
         {conversation && canConverse && voiceAllowed && <StudioPhoneCheck settings={settings} agent={agent} language={language}
           enabled={canStart && withVoice && useLlm && pending === undefined} externalConsent={external && consent}
-          consentRoute={options.consentRoute ?? undefined}
+          consentRoute={options.consentRoute ?? undefined} streamSpeech={streamSpeech}
           onBusy={setChecking} onUnauthorized={onUnauthorized} />}
         {alert}
         <button type="button" className="as-primary" disabled={busy || !canStart} onClick={() => void send()}>

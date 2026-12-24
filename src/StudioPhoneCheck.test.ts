@@ -10,11 +10,11 @@ vi.mock("./studioSpeechCheck", async importOriginal => ({
 
 vi.mock("./studioAsr", () => ({ openAsr: vi.fn() }));
 
-function setup() {
+function setup(source = "prepared", speechLeadMs?: number) {
   const signal = new AbortController();
   const state = { sessionId: "lab", state: "connected", reply: { sessionId: "lab", turn: 0 } };
   const event = vi.fn().mockResolvedValueOnce(state).mockResolvedValueOnce({
-    ...state, reply: { source: "llm", messages: ["Welcome"], visitorEcho: "Hello", llmMs: 34, turn: 1 }
+    ...state, speechLeadMs, reply: { source: "llm", messages: ["Welcome"], visitorEcho: "Hello", llmMs: 34, turn: 1 }
   });
   const start = vi.fn().mockResolvedValue({ sessionId: "lab", state: "ringing" });
   const close = vi.fn().mockResolvedValue(undefined);
@@ -27,7 +27,7 @@ function setup() {
   });
   vi.mocked(openAsr).mockReset().mockReturnValue({ push, finish });
   const pcm = vi.fn((_signal, _reply, identify) => {
-    identify("prepared");
+    identify(source);
     vi.advanceTimersByTime(65);
     return new ReadableStream<Uint8Array>({ start(c) {
       c.enqueue(new Uint8Array(new Int16Array(960).fill(2000).buffer));
@@ -36,9 +36,9 @@ function setup() {
   });
   const stage = vi.fn();
   vi.mocked(samplesOf).mockReset().mockResolvedValue(Float32Array.from({length: 3200}, (_, i) => .1 * Math.sin(i * .18)));
-  const run = async (route?: string) => {
+  const run = async (route?: string, streamSpeech = false) => {
     const pending = checkPhone({ start, event, close }, { speak, transcribe, pcm } as unknown as Parameters<typeof checkPhone>[1],
-      2, "en", !!route, signal.signal, stage, route);
+      2, "en", !!route, signal.signal, stage, route, streamSpeech);
     void pending.catch(() => {});
     await vi.runAllTimersAsync();
     return pending;
@@ -85,10 +85,24 @@ describe("phone service check", () => {
   it("binds the diagnostic to the approved external route", async () => {
     const test = setup();
     const consentRoute = "openrouter/google/gemini-3.5-flash-lite";
-    await test.run(consentRoute);
+    await test.run(consentRoute, true);
     expect(test.start).toHaveBeenCalledWith(test.signal.signal, expect.objectContaining({
       useLlm: true, externalConsent: true, consentRoute
     }));
+    expect(test.start.mock.calls[0][1]).not.toHaveProperty("streamSpeech");
+    expect(test.event.mock.calls[0][2]).toEqual({ kind: "answer" });
+    expect(test.event.mock.calls[1][2]).toEqual({ kind: "speech", value: "Hello", streamSpeech: true });
+  });
+  it.each([
+    ["overlap", 25, 25], ["overlap", 0, 0], ["live", 25, undefined], ["prepared", 25, undefined]
+  ] as const)("counts only post-reply wait for %s audio with a %d ms lead", async (source, lead, expected) => {
+    const test = setup(source, lead);
+    const report = await test.run("openrouter/google/gemini-3.5-flash-lite", true);
+    expect(report.speechLeadMs).toBe(expected);
+    expect(report.cached).toBe(source === "prepared");
+    expect(report.tts).toBe(65);
+    expect(report.first).toBe(report.pause + report.stt + report.turn + 65);
+    expect(test.pcm).toHaveBeenCalledOnce();
   });
   it("does not submit a turn if cancelled during recognition", async () => {
     const test = setup();

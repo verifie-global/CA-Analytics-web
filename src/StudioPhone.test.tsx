@@ -6,6 +6,8 @@ import StudioPhone from "./StudioPhone";
 import { newAgentDraft, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
 import type { ChatOptions, ChatReply } from "./studioChatApi";
 import type { PhoneCall, PhoneEvent } from "./studioPhoneApi";
+import * as speechCheck from "./studioSpeechCheck";
+import * as phoneReplay from "./studioPhoneReplay";
 
 const ui = vi.hoisted(() => ({ locale: "en" as StudioLanguage }));
 vi.mock("./i18n", () => ({ useI18n: () => ({ locale: ui.locale }) }));
@@ -22,6 +24,8 @@ const options: ChatOptions = {
   agentRevision: 3, workflowRevision: 2, workflowValid: true, llmReady: true, external: true, model: "Model",
   reason: null, provider: "provider", voiceReady: true,
 };
+const gemini: ChatOptions = { ...options, provider: "openrouter", model: "google/gemini-3.5-flash-lite",
+  consentRoute: "openrouter/google/gemini-3.5-flash-lite", voiceEngine: "pocket" };
 const greeting: ChatReply = {
   sessionId: "s1", turn: 0, language: "en", status: "waiting", intent: "start", messages: ["Choose a time"],
   steps: [{ nodeId: "ask", label: "Time", kind: "collect_data", port: null }],
@@ -70,8 +74,16 @@ async function connect() {
   await appear("Transfer to operator");
 }
 
+async function enableConversation(voice: boolean) {
+  fireEvent.change(await screen.findByLabelText("Mode"), { target: { value: "conversation" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Use language model" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /I agree to send test messages/ }));
+  if (voice) fireEvent.click(screen.getByRole("checkbox", { name: /Enable voice/ }));
+}
+
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   ui.locale = "en";
 });
@@ -113,6 +125,7 @@ describe("Studio phone simulator", () => {
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "noon" } });
     click("Send");
     await waitFor(() => expect(played).toHaveBeenCalledTimes(2));
+    expect(calls.find(c => c.data?.kind === "speech")?.data).not.toHaveProperty("streamSpeech");
     await waitFor(() => expect(closed).toHaveBeenCalledOnce());
     expect(opened).toHaveBeenCalledOnce();
     expect(calls.some(c => /listen|transcribe/.test(c.url))).toBe(false);
@@ -188,6 +201,66 @@ describe("Studio phone simulator", () => {
     expect(screen.getByText(/OpenRouter API key/)).toBeTruthy();
     expect(button("Simulate call").disabled).toBe(true);
     expect(calls.some(req => req.url.endsWith("/phone/start"))).toBe(false);
+  });
+
+  it.each([
+    ["approved streaming voice", gemini, true],
+    ["muted voice", gemini, false],
+    ["text only", gemini, false],
+    ["WAV playback", gemini, false],
+    ["different speech engine", { ...gemini, voiceEngine: "higgs" }, false],
+    ["different provider", { ...gemini, provider: "companyQa" }, false],
+    ["different model", { ...gemini, model: "different" }, false],
+    ["other route", { ...gemini, consentRoute: "other" }, false]
+  ] as const)("gates early synthesis for %s", async (mode, chat, enabled) => {
+    vi.stubGlobal("AudioContext", mode === "WAV playback" ? undefined : class extends EventTarget {
+      state = "running";
+      close = vi.fn().mockResolvedValue(undefined);
+    });
+    const { calls, events } = mount(({ kind }) => kind === "answer" ? ok(answered)
+      : ok({ ...answered, sequence: 2, turns: 1, reply: { ...greeting, turn: 1, messages: ["Test reply"] } }), chat);
+    await enableConversation(mode !== "text only");
+    await connect();
+    if (mode === "muted voice") fireEvent.click(screen.getByRole("checkbox", { name: "Read replies aloud" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "How are you?" } });
+    click("Send");
+    await screen.findByText("Test reply");
+    expect(calls.find(c => c.url.endsWith("/phone/start"))?.data).not.toHaveProperty("streamSpeech");
+    expect(events()[0]).not.toHaveProperty("streamSpeech");
+    expect(events()[1]).toEqual({ sessionId: "s1", sequence: 1, kind: "speech", value: "How are you?",
+      ...(enabled ? { streamSpeech: true } : {}) });
+    if (enabled) await waitFor(() => expect(calls.filter(c => c.url.endsWith("/speak") && c.data?.turn === 1)).toHaveLength(1));
+  });
+
+  it.each([
+    ["overlap", 35, "Speech synthesis started 35 ms before the model finished."],
+    ["overlap", 0, "The server started speech synthesis before the browser requested audio."],
+    ["live", 35, null]
+  ] as const)("reports only confirmed %s synthesis with %d ms lead", async (source, speechLeadMs, note) => {
+    vi.spyOn(speechCheck, "samplesOf").mockResolvedValue(new Float32Array(320));
+    vi.spyOn(phoneReplay, "replayPhoneSpeech").mockImplementation(async () => {
+      const endpoint = performance.now();
+      return { text: "Test", speechEnd: endpoint - 480, endpoint, fallback: false };
+    });
+    let opening = true;
+    const { events } = mount(({ kind }) => kind === "answer" ? ok(answered)
+      : ok({ ...answered, sequence: 2, turns: 1, speechLeadMs,
+        reply: { ...greeting, turn: 1, source: "llm", llmMs: 100, messages: ["Test reply"] } }), gemini, ring, () => {
+      if (opening) {
+        opening = false;
+        return new Response(new Uint8Array(256), { headers: { "Content-Type": "audio/wav" } });
+      }
+      return new Response(new Int16Array(960).fill(2000), {
+        headers: { "Content-Type": "application/octet-stream", "X-Studio-Speech": source }
+      });
+    });
+    await enableConversation(true);
+    click("Check without microphone");
+    const result = within(await screen.findByRole("region", { name: "Speech end to first audio received" }));
+    expect(events()[1]?.streamSpeech).toBe(true);
+    expect(result.getByText(note ? "Reply to first sound" : "TTS to first sound")).toBeTruthy();
+    if (note) expect(result.getByText(note)).toBeTruthy();
+    else expect(result.queryByText(/synthesis/)).toBeNull();
   });
 
   it("keeps free conversation opt-in and scopes model and voice consent to the call", async () => {

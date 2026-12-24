@@ -89,7 +89,7 @@ function play(blob: Blob, signal: AbortSignal, onPlaying?: () => void) {
   });
 }
 
-export type VoiceControls = { stop: () => void };
+export type VoiceControls = { stop: () => void; autoPcm: boolean };
 export type VoiceMetric =
   | { kind: "interrupt" }
   | { kind: "asr"; ms: number; pause?: number }
@@ -154,7 +154,7 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
     pending.current = null;
     setStatus(message);
   }
-  useImperativeHandle(ref, () => ({stop: () => stop()}));
+  useImperativeHandle(ref, () => ({ stop: () => stop(), autoPcm: live && read && !expired }));
   useEffect(() => {
     const hide = () => { if (document.hidden) stop(); };
     const leave = () => stop();
@@ -399,7 +399,7 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
     {checkResult && <div className="sc-voice-preview"><strong>{t("checked")}</strong> <span dir="auto">{checkResult}</span></div>}
     <div className="sc-voice-timings">
       {timing.source === "preloaded" && <small>{t("localVoice")}</small>}
-      {(timing.source === "prepared" || timing.source === "live") &&
+      {(timing.source === "prepared" || timing.source === "live" || timing.source === "overlap") &&
         <small>{t(timing.source === "prepared" ? "preparedVoice" : "liveVoice")}</small>}
       {!onMetric && (["asr", "first", "elapsed"] as const).map(k => timing[k] != null &&
         <small key={k}>{t(k === "asr" ? "final" : k === "elapsed" && answer.turn === 0 ? "startAudio" : k)} {timing[k]} {t("ms")}</small>)}

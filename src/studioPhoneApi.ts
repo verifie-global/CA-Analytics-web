@@ -16,7 +16,8 @@ export const mockActions = ["mockTool", "success", "error"] as const;
 export type MockAction = typeof mockActions[number];
 export type PhoneEvent =
   | { kind: "answer" | "busy" | "noAnswer" | "hangup" | "transfer" | "transferred" | "unavailable" }
-  | { kind: "speech" | "dtmf"; value: string }
+  | { kind: "speech"; value: string; streamSpeech?: boolean }
+  | { kind: "dtmf"; value: string }
   | { kind: "action"; value: MockAction };
 
 export type PhoneCall = {
@@ -24,6 +25,7 @@ export type PhoneCall = {
   state: "ringing" | "connected" | "transferring" | "ended";
   reason: typeof outcomes[number] | null;
   ringMs: number; talkMs: number; remainingMs: number; turns: number; reply: ChatReply | null;
+  speechLeadMs?: number | null;
 };
 
 export function studioPhoneApi(settings: AppSettings, agent: StudioAgent) {
