@@ -8,7 +8,7 @@ export type PhoneStart = {
   agentRevision: number; workflowRevision: number; language: StudioLanguage;
   direction: CallDirection; voiceConsent: boolean;
 } & ({ mode?: "workflow"; useLlm?: false; externalConsent?: false } |
-  { mode: "conversation"; workflowRevision: 0; useLlm: boolean; externalConsent: boolean; consentRoute?: string });
+  { mode: "conversation"; workflowRevision: 0; useLlm: boolean; externalConsent: boolean; consentRoute?: string; earlyModel?: true });
 
 const outcomes = [
   "busy", "noAnswer", "abandoned", "hangup", "completed", "declined", "cancelled", "limit", "transferred", "timeout",
@@ -21,7 +21,12 @@ export type PhoneEvent =
   | { kind: "dtmf"; value: string }
   | { kind: "action"; value: MockAction };
 
-export type PhoneCall = {
+export type EarlyModelTiming = {
+  earlyModelStatus?: "reused" | "discarded" | "unavailable" | "skipped" | null;
+  modelLeadMs?: number | null;
+};
+
+export type PhoneCall = EarlyModelTiming & {
   sessionId: string; sequence: number; direction: CallDirection;
   state: "ringing" | "connected" | "transferring" | "ended";
   reason: typeof outcomes[number] | null;

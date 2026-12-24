@@ -39,9 +39,9 @@ function setup(source = "prepared", speechLeadMs?: number) {
   });
   const stage = vi.fn();
   vi.mocked(samplesOf).mockReset().mockResolvedValue(Float32Array.from({length: 3200}, (_, i) => .1 * Math.sin(i * .18)));
-  const run = async (route?: string, streamSpeech = false) => {
+  const run = async (route?: string, streamSpeech = false, earlyModel = false) => {
     const pending = checkPhone({ start, event, close }, { speak, transcribe, pcm } as unknown as Parameters<typeof checkPhone>[1],
-      2, "en", !!route, signal.signal, stage, route, streamSpeech);
+      2, "en", !!route, signal.signal, stage, route, streamSpeech, earlyModel);
     void pending.catch(() => {});
     await vi.runAllTimersAsync();
     return pending;
@@ -59,6 +59,7 @@ describe("phone service check", () => {
     const before = { sessionId: "lab", state: "connected", direction: "inbound", sequence: 1, turns: 0,
       talkMs: 1, ringMs: 100, remainingMs: 10000, reply: { sessionId: "lab", turn: 0 } };
     const after = { ...before, sequence: 2, turns: 1, speechLeadMs: 25,
+      earlyModelStatus: "reused", modelLeadMs: 240,
       reply: { sessionId: "lab", turn: 1, source: "llm", messages: ["Welcome"], llmMs: 20 } };
     const fetch = vi.fn().mockImplementation(async () => {
       vi.advanceTimersByTime(40);
@@ -75,10 +76,11 @@ describe("phone service check", () => {
     test.event.mockReset().mockResolvedValueOnce(before).mockImplementationOnce(studioPhoneApi(settings, agent).event);
     const pending = checkPhone({ start: test.start, event: test.event, close: test.close },
       { ...studioChatApi(settings, agent), speak: test.speak }, 2, "en", true, test.signal.signal,
-      test.stage, "openrouter/google/gemini-3.5-flash-lite", true);
+      test.stage, "openrouter/google/gemini-3.5-flash-lite", true, true);
     await vi.runAllTimersAsync();
     const report = await pending;
     expect(report).toMatchObject({ combined: true, turn: 40, tts: 65, cached: source === "prepared" });
+    expect(report).toMatchObject({ earlyModelStatus: "reused", modelLeadMs: 240 });
     expect(report.speechLeadMs).toBe(source === "overlap" ? 25 : undefined);
     expect(report.first).toBe(report.pause + report.stt + report.turn + report.tts);
     expect(fetch).toHaveBeenCalledOnce();
@@ -126,8 +128,19 @@ describe("phone service check", () => {
       useLlm: true, externalConsent: true, consentRoute
     }));
     expect(test.start.mock.calls[0][1]).not.toHaveProperty("streamSpeech");
+    expect(test.start.mock.calls[0][1]).not.toHaveProperty("earlyModel");
     expect(test.event.mock.calls[0][2]).toEqual({ kind: "answer" });
     expect(test.event.mock.calls[1][2]).toEqual({ kind: "speech", value: "Hello", streamSpeech: true });
+  });
+  it.each([
+    [undefined, true],
+    ["other", true],
+    ["openrouter/google/gemini-3.5-flash-lite", false],
+  ] as const)("omits early generation on ineligible route %s with streaming %s", async (route, stream) => {
+    const test = setup();
+    const report = await test.run(route, stream, true);
+    expect(test.start.mock.calls[0][1]).not.toHaveProperty("earlyModel");
+    expect(report.earlyModelStatus).toBeUndefined();
   });
   it.each([
     ["overlap", 25, 25], ["overlap", 0, 0], ["live", 25, undefined], ["prepared", 25, undefined]

@@ -3,7 +3,7 @@ import { useI18n } from "./i18n";
 import type { AppSettings } from "./types";
 import { StudioError, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
 import { studioChatApi } from "./studioChatApi";
-import { studioPhoneApi } from "./studioPhoneApi";
+import { studioPhoneApi, type EarlyModelTiming } from "./studioPhoneApi";
 import { locales } from "./studioFlowModel";
 import { samplesOf } from "./studioSpeechCheck";
 import { replayPhoneSpeech } from "./studioPhoneReplay";
@@ -12,7 +12,7 @@ import { hasPhonePcm } from "./studioPhonePcm";
 
 type Props = {
   settings: AppSettings; agent: StudioAgent; language: StudioLanguage; enabled: boolean; externalConsent: boolean; consentRoute?: string;
-  streamSpeech: boolean; onBusy: (busy: boolean) => void; onUnauthorized: () => void;
+  streamSpeech: boolean; earlyModel: boolean; onBusy: (busy: boolean) => void; onUnauthorized: () => void;
 };
 
 const strings = {
@@ -50,10 +50,40 @@ const strings = {
   combined: ["Reply and audio in one request", "Ответ и звук за один запрос", "Պատասխանն ու ձայնը մեկ հարցումով"],
   live: ["live synthesis", "синтез в реальном времени", "սինթեզ իրական ժամանակում"],
   parallel: ["early synthesis", "синтез начался заранее", "սինթեզը սկսվել է նախապես"],
+  reused: ["The final transcript matched. The agent used the early reply.",
+    "Итоговый текст совпал. Агент использовал заранее подготовленный ответ.",
+    "Վերջնական տեքստը համընկավ։ Օգնականն օգտագործեց նախապես պատրաստված պատասխանը։"],
+  discarded: ["The agent discarded the early reply.", "Агент отбросил предварительный ответ.",
+    "Օգնականը չօգտագործեց նախնական պատասխանը։"],
+  skipped: ["The model did not start early.", "Модель не запускалась заранее.", "Մոդելը նախապես չի գործարկվել։"],
+  unavailable: ["Early generation was unavailable.", "Предварительная генерация была недоступна.",
+    "Պատասխանի նախնական պատրաստումն անհասանելի էր։"],
+  modelLead: ["The model started {ms} ms before the final text request.",
+    "Модель запустилась за {ms} мс до запроса с итоговым текстом.",
+    "Մոդելը գործարկվել է վերջնական տեքստով հարցումից {ms} մվ առաջ։"],
+  modelOverlap: ["Model time can overlap speech recognition.",
+    "Часть времени работы модели может совпадать с распознаванием речи.",
+    "Մոդելի աշխատանքի ժամանակը կարող է մասամբ համընկնել խոսքի ճանաչման հետ։"],
+  arrival: ["Audio arrival excludes speaker playback.", "Измеряется получение звука без вывода на динамик.",
+    "Չափվում է ձայնի ստացումն առանց նվագարկման։"],
   ms: ["ms", "мс", "մվ"],
 } as const;
+
+export function EarlyModelNote({ timing }: { timing: EarlyModelTiming }) {
+  const { locale } = useI18n();
+  const t = (key: keyof typeof strings) => strings[key][locales[locale]];
+  const { earlyModelStatus: status, modelLeadMs: lead } = timing;
+  if (!status || !["reused", "discarded", "skipped", "unavailable"].includes(status)) return null;
+  const started = status !== "skipped" && lead != null && Number.isSafeInteger(lead) && lead >= 0;
+  return <small>
+    {t(status)}
+    {started && <> {t("modelLead").replace("{ms}", String(lead))}</>}
+    {(started || status === "reused") && <> {t("modelOverlap")}</>}
+  </small>;
+}
+
 type Step = "opening" | "speech" | "model" | "voice";
-type Report = {
+type Report = EarlyModelTiming & {
   first: number; pause: number; stt: number; turn: number; model: number; tts: number; full: number;
   usedModel: boolean; cached: boolean; combined: boolean; fallback: boolean; heard: string; answer: string;
   speechLeadMs?: number;
@@ -63,10 +93,12 @@ type Report = {
 // browser audio output is used. This measures arrival, not device playback.
 export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio: ReturnType<typeof studioChatApi>,
     revision: number, language: StudioLanguage, externalConsent: boolean, signal: AbortSignal, stage: (step: Step) => void,
-    consentRoute?: string, streamSpeech = false): Promise<Report> {
+    consentRoute?: string, streamSpeech = false, earlyModel = false): Promise<Report> {
   stage("opening");
+  const early = earlyModel && streamSpeech && externalConsent && consentRoute === "openrouter/google/gemini-3.5-flash-lite";
   const ring = await phone.start(signal, { mode: "conversation", agentRevision: revision, workflowRevision: 0,
     direction: "inbound", language, voiceConsent: true, useLlm: true, externalConsent,
+    ...(early ? { earlyModel: true as const } : {}),
     ...(externalConsent && consentRoute ? { consentRoute } : {}) });
   try {
     signal.throwIfAborted();
@@ -106,6 +138,7 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     const first = Math.round(arrival - speechEnd);
     const tts = first - requestedAt;
     return { first, pause, stt: recognizedAt - pause, turn: requestedAt - recognizedAt, fallback,
+      ...(early ? { earlyModelStatus: result.earlyModelStatus, modelLeadMs: result.modelLeadMs } : {}),
       model: reply.llmMs, tts, full: Math.max(full, tts), usedModel: reply.source === "llm", cached, speechLeadMs,
       combined: hasPhonePcm(reply), heard: reply.visitorEcho ?? "", answer: reply.messages.join(" ") };
   } finally {
@@ -113,7 +146,8 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
   }
 }
 
-export function StudioPhoneCheck({ settings, agent, language, enabled, externalConsent, consentRoute, streamSpeech, onBusy, onUnauthorized }: Props) {
+export function StudioPhoneCheck({ settings, agent, language, enabled, externalConsent, consentRoute, streamSpeech, earlyModel,
+    onBusy, onUnauthorized }: Props) {
   const { locale } = useI18n();
   const t = (key: keyof typeof strings) => strings[key][locales[locale]];
   const active = useRef<AbortController | null>(null);
@@ -129,7 +163,7 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
         onBusy(false);
       }
     };
-  }, [agent.id, agent.revision, settings.companyId, settings.userId, language, enabled, externalConsent, consentRoute, streamSpeech, onBusy]);
+  }, [agent.id, agent.revision, settings.companyId, settings.userId, language, enabled, externalConsent, consentRoute, streamSpeech, earlyModel, onBusy]);
   async function run() {
     if (!enabled || active.current) return;
     const ctl = new AbortController();
@@ -140,7 +174,7 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
     try {
       const out = await checkPhone(studioPhoneApi(settings, agent), studioChatApi(settings, agent),
         agent.revision, language, externalConsent, ctl.signal, s => { current = s; if (active.current === ctl) setStep(s); },
-        consentRoute, streamSpeech);
+        consentRoute, streamSpeech, earlyModel);
       if (active.current === ctl && !ctl.signal.aborted) setReport(out);
     } catch (e) {
       if (active.current !== ctl) return;
@@ -173,11 +207,12 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
             <div><dt>{t(report.combined || report.speechLeadMs != null ? "wait" : "tts")}</dt><dd>{report.tts} {t("ms")}{report.cached && !report.combined && " · " + t("cached")}</dd></div>
           </dl>
           <small>LLM {report.usedModel || report.model > 0 ? report.model + " " + t("ms") : "—"} · {t("full")} {report.full} {t("ms")}</small>
+          <EarlyModelNote timing={report} />
           {report.combined && <small>{t("combined")} · {t(report.cached ? "cached" : report.speechLeadMs != null ? "parallel" : "live")}</small>}
           {report.speechLeadMs != null && report.speechLeadMs > 0 &&
             <small>{t("overlap").replace("{ms}", String(report.speechLeadMs))}</small>}
           {!report.combined && report.speechLeadMs === 0 && <small>{t("early")}</small>}
-          <small>{t("hint")}</small>
+          <small>{t(report.earlyModelStatus ? "arrival" : "hint")}</small>
         </section>
         {report.heard && <p dir="auto">«{report.heard}»</p>}
         <p dir="auto">{report.answer}</p>

@@ -89,6 +89,55 @@ afterEach(() => {
 });
 
 describe("Studio phone simulator", () => {
+  const early = () => screen.queryByRole("checkbox", { name: /Allow Gemini to start/ }) as HTMLInputElement | null;
+
+  it("requires separate consent for sending drafts and resets it when related choices change", async () => {
+    const { calls } = mount(() => ok(answered), gemini);
+    await enableConversation(false);
+    expect(early()).toBeNull();
+    const voice = () => fireEvent.click(screen.getByRole("checkbox", { name: /Enable voice/ }));
+    const external = () => fireEvent.click(screen.getByRole("checkbox", { name: /I agree to send test messages/ }));
+    const model = () => fireEvent.click(screen.getByRole("checkbox", { name: "Use language model" }));
+    voice();
+    expect(screen.getByText(/OpenRouter may receive a stable draft.*second request may cost extra/)).toBeTruthy();
+    for (const change of [external, voice, model]) {
+      expect(early()?.checked).toBe(false);
+      fireEvent.click(early()!);
+      expect(early()?.checked).toBe(true);
+      change();
+      expect(early()).toBeNull();
+      change();
+      if (change === model) external();
+    }
+    fireEvent.click(early()!);
+    fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "workflow" } });
+    expect(early()).toBeNull();
+    await enableConversation(true);
+    expect(early()?.checked).toBe(false);
+    await connect();
+    expect(calls.find(c => c.url.endsWith("/phone/start"))?.data).not.toHaveProperty("earlyModel");
+  });
+
+  it("opts in at call start only and refreshes live model timing on every turn", async () => {
+    const { calls, events } = mount(({ kind, sequence }) => kind === "answer" ? ok(answered)
+      : ok({ ...answered, sequence: sequence + 1, turns: sequence,
+        ...(sequence === 1 ? { earlyModelStatus: "reused", modelLeadMs: 345 } : {}),
+        reply: { ...greeting, turn: sequence, source: "llm", llmMs: 510, messages: ["Reply " + sequence] } }), gemini);
+    await enableConversation(true);
+    fireEvent.click(early()!);
+    await connect();
+    expect(calls.find(c => c.url.endsWith("/phone/start"))?.data).toMatchObject({
+      earlyModel: true, voiceConsent: true, useLlm: true, externalConsent: true, consentRoute: gemini.consentRoute,
+    });
+    for (const turn of [1, 2]) {
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "Test " + turn } });
+      click("Send");
+      await screen.findByText("Reply " + turn);
+      expect(!!screen.queryByText(/used the early reply.*345 ms.*overlap speech recognition/)).toBe(turn === 1);
+    }
+    expect(events().every(e => !e?.earlyModel)).toBe(true);
+  });
+
   it("warms output only on Answer and uses one device through the final reply", async () => {
     const opened = vi.fn();
     const played = vi.fn();
@@ -220,6 +269,7 @@ describe("Studio phone simulator", () => {
     const { calls, events } = mount(({ kind }) => kind === "answer" ? ok(answered)
       : ok({ ...answered, sequence: 2, turns: 1, reply: { ...greeting, turn: 1, messages: ["Test reply"] } }), chat);
     await enableConversation(mode !== "text only");
+    if (mode.startsWith("different") || mode === "other route" || mode === "text only") expect(early()).toBeNull();
     await connect();
     if (mode === "muted voice") fireEvent.click(screen.getByRole("checkbox", { name: "Read replies aloud" }));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "How are you?" } });
@@ -261,6 +311,38 @@ describe("Studio phone simulator", () => {
     expect(result.getByText(note ? "Reply to first sound" : "TTS to first sound")).toBeTruthy();
     if (note) expect(result.getByText(note)).toBeTruthy();
     else expect(result.queryByText(/synthesis/)).toBeNull();
+  });
+
+  it("shows the early model decision separately from early speech synthesis without using a microphone", async () => {
+    vi.spyOn(speechCheck, "samplesOf").mockResolvedValue(new Float32Array(320));
+    vi.spyOn(phoneReplay, "replayPhoneSpeech").mockResolvedValue({
+      text: "Final only", speechEnd: performance.now() - 600, endpoint: performance.now(), fallback: false,
+    });
+    let opening = true;
+    const { calls, events } = mount(({ kind }) => kind === "answer" ? ok(answered)
+      : ok({ ...answered, sequence: 2, turns: 1, earlyModelStatus: "discarded", modelLeadMs: 300, speechLeadMs: 23,
+        reply: { ...greeting, turn: 1, source: "llm", llmMs: 100, messages: ["Test reply"] } }), gemini, ring, () => {
+      if (opening) {
+        opening = false;
+        return new Response(new Uint8Array(256), { headers: { "Content-Type": "audio/wav" } });
+      }
+      return new Response(new Int16Array(960).fill(2000), {
+        headers: { "Content-Type": "application/octet-stream", "X-Studio-Speech": "overlap" }
+      });
+    });
+    await enableConversation(true);
+    fireEvent.click(early()!);
+    click("Check without microphone");
+    const result = within(await screen.findByRole("region", { name: "Speech end to first audio received" }));
+    expect(calls.find(c => c.url.endsWith("/phone/start"))?.data).toMatchObject({
+      earlyModel: true, voiceConsent: true, externalConsent: true, consentRoute: gemini.consentRoute,
+    });
+    expect(events()[1]).toEqual({ sessionId: "s1", sequence: 1, kind: "speech", value: "Final only", streamSpeech: true });
+    expect(result.getByText(/discarded the early reply.*300 ms/)).toBeTruthy();
+    expect(result.getByText(/Speech synthesis started 23 ms/)).toBeTruthy();
+    expect(result.queryByText(/reply time includes the model/)).toBeNull();
+    fireEvent.click(early()!);
+    expect(screen.queryByRole("region", { name: "Speech end to first audio received" })).toBeNull();
   });
 
   it("keeps free conversation opt-in and scopes model and voice consent to the call", async () => {

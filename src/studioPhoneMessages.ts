@@ -3,6 +3,12 @@ import { locales } from "./studioFlowModel";
 
 const labels = {
   title: ["Phone simulator", "Симулятор звонков", "Զանգի սիմուլյատոր"],
+  earlyModel: ["Allow Gemini to start before speech recognition finishes",
+    "Разрешить Gemini начать ответ до завершения распознавания речи",
+    "Թույլատրել Gemini-ին սկսել պատասխանը մինչև խոսքի ճանաչման ավարտը"],
+  earlyModelHint: ["OpenRouter may receive a stable draft while you are still speaking. If the text changes, a second request may cost extra. The agent replies only after checking the final transcript.",
+    "OpenRouter может получить устойчивый фрагмент текста, пока вы ещё говорите. Если текст изменится, второй запрос может стоить дополнительных денег. Агент ответит только после сверки с итоговым текстом.",
+    "OpenRouter-ը կարող է ստանալ տեքստի կայուն հատվածը, մինչ դուք դեռ խոսում եք։ Եթե տեքստը փոխվի, երկրորդ հարցումը կարող է լրացուցիչ ծախս առաջացնել։ Օգնականը կպատասխանի միայն վերջնական տեքստը ստուգելուց հետո։"],
   conversationSafety: ["Use test data only. No real calls or live business actions.",
     "Используйте тестовые данные. Реальных звонков и операций в бизнес-системах не будет.",
     "Օգտագործեք միայն փորձնական տվյալներ։ Իրական զանգեր և գործարքներ չեն կատարվում։"],

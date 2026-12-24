@@ -9,8 +9,8 @@ import { flowText } from "./studioFlowMessages";
 import { chatText } from "./studioChatMessages";
 import { studioChatApi, type ChatOptions, type ChatReply } from "./studioChatApi";
 import { StudioVoice, VoiceConsent, type VoiceControls, type VoiceMetric } from "./StudioVoice";
-import { StudioPhoneCheck } from "./StudioPhoneCheck";
-import { studioPhoneApi, type CallDirection, type PhoneCall, type PhoneEvent } from "./studioPhoneApi";
+import { EarlyModelNote, StudioPhoneCheck } from "./StudioPhoneCheck";
+import { studioPhoneApi, type CallDirection, type EarlyModelTiming, type PhoneCall, type PhoneEvent } from "./studioPhoneApi";
 import { phoneText, type PhoneLabel } from "./studioPhoneMessages";
 import { PhoneIcon, PhonePanel, duration } from "./StudioPhonePanel";
 import "./studioChat.css";
@@ -29,7 +29,7 @@ type Entry = {
   language?: StudioLanguage; citation?: ChatReply["citation"];
 };
 type Snapshot = { call: PhoneCall; received: number; submitted: number };
-type Metrics = {
+type Metrics = EarlyModelTiming & {
   reply?: Pick<ChatReply, "turn" | "elapsedMs" | "llmMs" | "source">;
   interruptions: number; greeting?: number; pause?: number; asr?: number; elapsed?: number; speech?: number;
 };
@@ -54,6 +54,7 @@ function CallMetrics({ values, voice }: { values: Metrics; voice: boolean }) {
       {ms(t("speechMs"), speech)}
       {voice && <div><dt>{t("interruptCount")}</dt><dd>{interruptions}</dd></div>}
     </dl>
+    <EarlyModelNote timing={values} />
     {voice && <small>{t("timingHint")}</small>}
   </section>;
 }
@@ -139,6 +140,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
   const [conversation, setConversation] = useState(false);
   const [useLlm, setUseLlm] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [earlyRoute, setEarlyRoute] = useState<string>();
   const [checking, setChecking] = useState(false);
   const [output] = useState(createPhoneOutput);
   const [metrics, setMetrics] = useState<Metrics>({ interruptions: 0 });
@@ -168,8 +170,10 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
   const canStart = validAgent && permits(settings, "agentStudio") && permits(settings, "studioPhone", "write") &&
     (conversation ? canConverse && (useLlm ? !!options?.llmReady && (!external || consent) : !!options?.knowledgeReady)
       : !!options?.workflowValid);
+  const offerEarly = canStart && streamSpeech;
+  const earlyModel = offerEarly && earlyRoute === options?.consentRoute;
   const safety = t(conversation ? "conversationSafety" : "safety");
-  function resetConsent() { setConsent(false); setVoice(false); setError(""); }
+  function resetConsent() { setConsent(false); setVoice(false); setEarlyRoute(undefined); setError(""); }
   function metric(event: VoiceMetric) {
     setMetrics(old => {
       if (event.kind === "interrupt") return { ...old, interruptions: old.interruptions + 1 };
@@ -311,6 +315,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
           direction, language, agentRevision: options.agentRevision, voiceConsent: withVoice,
           ...(conversation ? { mode: "conversation" as const, workflowRevision: 0 as const, useLlm,
             externalConsent: external && consent,
+            ...(earlyModel ? { earlyModel: true as const } : {}),
             ...(useLlm && external && consent && options.consentRoute ? { consentRoute: options.consentRoute } : {}) } :
             { workflowRevision: options.workflowRevision }),
         });
@@ -330,6 +335,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
       if (result.reply) {
         const { turn, elapsedMs, llmMs, source } = result.reply;
         setMetrics(previous => ({ ...previous, reply: { turn, elapsedMs, llmMs, source },
+          earlyModelStatus: earlyModel ? result.earlyModelStatus : undefined, modelLeadMs: result.modelLeadMs,
           elapsed: undefined, speech: undefined, asr: handsFree ? previous.asr : undefined,
           pause: handsFree ? previous.pause : undefined }));
       }
@@ -414,7 +420,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
         {conversation && canConverse && validAgent && <div className="sc-model">
           <label className="as-check">
             <input type="checkbox" disabled={busy || !options.llmReady} checked={useLlm}
-              onChange={e => { setUseLlm(e.target.checked); setConsent(false); setError(""); }} />
+              onChange={e => { setUseLlm(e.target.checked); setConsent(false); setEarlyRoute(undefined); setError(""); }} />
             {c("useLlm")}
           </label>
           {options.llmReady && <small>{[options.external && c("external"), options.provider, options.model].filter(Boolean).join(" · ")}</small>}
@@ -423,18 +429,28 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
             options.reason === "model_denied" ? options.reason : "llm_unavailable")}</small>}
           <small>{c(useLlm ? "free" : options.knowledgeReady ? "knowledgeChat" : "needsModel")}</small>
           {external && <label className="as-check sc-consent">
-            <input type="checkbox" checked={consent} disabled={busy} onChange={e => setConsent(e.target.checked)} />
+            <input type="checkbox" checked={consent} disabled={busy}
+              onChange={e => { setConsent(e.target.checked); setEarlyRoute(undefined); }} />
             {c("consent")}
           </label>}
         </div>}
         {!validAgent || (!conversation && !options.workflowValid) ? <p className="as-notice">
           {c(agent.archived ? "archived" : options.agentRevision !== agent.revision ? "configuration_changed"
             : options.workflowRevision ? "invalid_workflow" : "no_workflow")}
-        </p> : voiceAllowed && <VoiceConsent options={options} enabled={voice} disabled={busy} change={setVoice} />}
+        </p> : voiceAllowed && <VoiceConsent options={options} enabled={voice} disabled={busy}
+          change={next => { setVoice(next); setEarlyRoute(undefined); }} />}
+        {offerEarly && <div className="sc-model">
+          <label className="as-check">
+            <input type="checkbox" checked={earlyModel} disabled={busy} aria-describedby="sp-early-disclosure"
+              onChange={e => setEarlyRoute(e.target.checked ? options.consentRoute ?? undefined : undefined)} />
+            {t("earlyModel")}
+          </label>
+          <small id="sp-early-disclosure">{t("earlyModelHint")}</small>
+        </div>}
         <small>{safety}</small>
         {conversation && canConverse && voiceAllowed && <StudioPhoneCheck settings={settings} agent={agent} language={language}
           enabled={canStart && withVoice && useLlm && pending === undefined} externalConsent={external && consent}
-          consentRoute={options.consentRoute ?? undefined} streamSpeech={streamSpeech}
+          consentRoute={options.consentRoute ?? undefined} streamSpeech={streamSpeech} earlyModel={earlyModel}
           onBusy={setChecking} onUnauthorized={onUnauthorized} />}
         {alert}
         <button type="button" className="as-primary" disabled={busy || !canStart} onClick={() => void send()}>
