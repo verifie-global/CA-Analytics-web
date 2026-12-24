@@ -10,7 +10,7 @@ import { chatText } from "./studioChatMessages";
 import { studioChatApi, type ChatOptions, type ChatReply } from "./studioChatApi";
 import { StudioVoice, VoiceConsent, type VoiceControls, type VoiceMetric } from "./StudioVoice";
 import { EarlyModelNote, StudioPhoneCheck } from "./StudioPhoneCheck";
-import { studioPhoneApi, type CallDirection, type EarlyModelTiming, type PhoneCall, type PhoneEvent } from "./studioPhoneApi";
+import { earlyModelTiming, studioPhoneApi, type CallDirection, type EarlyModelTiming, type PhoneCall, type PhoneEvent } from "./studioPhoneApi";
 import { phoneText, type PhoneLabel } from "./studioPhoneMessages";
 import { PhoneIcon, PhonePanel, duration } from "./StudioPhonePanel";
 import "./studioChat.css";
@@ -335,7 +335,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
       if (result.reply) {
         const { turn, elapsedMs, llmMs, source } = result.reply;
         setMetrics(previous => ({ ...previous, reply: { turn, elapsedMs, llmMs, source },
-          earlyModelStatus: earlyModel ? result.earlyModelStatus : undefined, modelLeadMs: result.modelLeadMs,
+          ...earlyModelTiming(result, earlyModel),
           elapsed: undefined, speech: undefined, asr: handsFree ? previous.asr : undefined,
           pause: handsFree ? previous.pause : undefined }));
       }

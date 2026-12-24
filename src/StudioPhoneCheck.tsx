@@ -3,7 +3,7 @@ import { useI18n } from "./i18n";
 import type { AppSettings } from "./types";
 import { StudioError, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
 import { studioChatApi } from "./studioChatApi";
-import { studioPhoneApi, type EarlyModelTiming } from "./studioPhoneApi";
+import { earlyModelTiming, studioPhoneApi, type EarlyModelTiming } from "./studioPhoneApi";
 import { locales } from "./studioFlowModel";
 import { samplesOf } from "./studioSpeechCheck";
 import { replayPhoneSpeech } from "./studioPhoneReplay";
@@ -69,14 +69,52 @@ const strings = {
   ms: ["ms", "мс", "մվ"],
 } as const;
 
+type Localized = readonly [string, string, string];
+const reasons = {
+  exact: ["The final transcript matched exactly. The agent used the early reply.",
+    "Итоговый текст совпал полностью. Агент использовал предварительный ответ.",
+    "Վերջնական տեքստը լիովին համընկավ։ Օգնականն օգտագործեց նախնական պատասխանը։"],
+  formatting: ["The agent used the early reply. The words matched after accounting for permitted spelling or formatting differences.",
+    "Агент использовал предварительный ответ. Слова совпали с учётом допустимых различий в написании или оформлении.",
+    "Օգնականն օգտագործեց նախնական պատասխանը։ Բառերը համընկան՝ հաշվի առնելով գրության կամ ձևաչափի թույլատրելի տարբերությունները։"],
+  partialChanged: ["The draft changed during recognition.", "Текст изменился в ходе распознавания.", "Տեքստը փոխվեց ճանաչման ընթացքում։"],
+  finalChanged: ["The final transcript differed from the draft.", "Итоговый текст отличался от промежуточного.", "Վերջնական տեքստը տարբերվում էր նախնականից։"],
+  eventChanged: ["The submitted text differed from the final transcript.", "Отправленный текст отличался от итогового распознавания.", "Ուղարկված տեքստը տարբերվում էր ճանաչման վերջնական արդյունքից։"],
+  contextChanged: ["The conversation context changed.", "Контекст разговора изменился.", "Զրույցի համատեքստը փոխվեց։"],
+  expired: ["The early reply expired.", "Срок действия предварительного ответа истёк.", "Նախնական պատասխանի ժամկետը լրացավ։"],
+  noPartial: ["No draft arrived.", "Промежуточный текст не поступил.", "Նախնական տեքստ չստացվեց։"],
+  ineligible: ["The draft did not meet the criteria for early generation.", "Фраза не подходила для предварительной генерации.", "Արտահայտությունը չէր բավարարում նախնական պատասխանի պայմաններին։"],
+  unstable: ["The draft did not stay stable long enough.", "Текст не оставался неизменным достаточно долго.", "Տեքստը բավական երկար չմնաց անփոփոխ։"],
+  provider: ["The model did not return a usable reply.", "Модель не вернула подходящий ответ.", "Մոդելը պիտանի պատասխան չտվեց։"],
+  notStarted: ["No early request was sent.", "Предварительный запрос не отправлялся.", "Նախնական հարցում չի ուղարկվել։"],
+} as const satisfies Record<NonNullable<EarlyModelTiming["earlyModelReason"]>, Localized>;
+
+const changes = {
+  addedWords: ["Words were added.", "Добавились слова.", "Բառեր ավելացան։"],
+  removedWords: ["Words were removed.", "Исчезли слова.", "Բառեր հանվեցին։"],
+  differentWords: ["The wording changed.", "Изменились слова.", "Բառերը փոխվեցին։"],
+  punctuation: ["Punctuation changed.", "Изменилась пунктуация.", "Կետադրությունը փոխվեց։"],
+  question: ["Question marking changed.", "Изменился признак вопроса.", "Հարցական նշանը փոխվեց։"],
+  protected: ["The text required extra safeguards.", "Текст требовал дополнительной защиты.", "Տեքստը լրացուցիչ պաշտպանության կարիք ուներ։"],
+} as const satisfies Record<NonNullable<EarlyModelTiming["earlyModelChange"]>, Localized>;
+
 export function EarlyModelNote({ timing }: { timing: EarlyModelTiming }) {
   const { locale } = useI18n();
   const t = (key: keyof typeof strings) => strings[key][locales[locale]];
-  const { earlyModelStatus: status, modelLeadMs: lead } = timing;
+  const { earlyModelStatus: status, earlyModelReason: reason, earlyModelChange: change, modelLeadMs: lead } = timing;
   if (!status || !["reused", "discarded", "skipped", "unavailable"].includes(status)) return null;
+  // Never render a raw diagnostic string from the server.
+  const match = reason === "exact" || reason === "formatting";
+  const detail = typeof reason === "string" && Object.hasOwn(reasons, reason) &&
+    match === (status === "reused") ? reasons[reason][locales[locale]] : undefined;
+  const difference = (reason === "partialChanged" || reason === "finalChanged") &&
+    typeof change === "string" && Object.hasOwn(changes, change) ? changes[change][locales[locale]] : undefined;
+  const summary = detail && (match || reason === "notStarted") ? detail : t(status);
   const started = status !== "skipped" && lead != null && Number.isSafeInteger(lead) && lead >= 0;
   return <small>
-    {t(status)}
+    {summary}
+    {detail && detail !== summary && <> {detail}</>}
+    {detail && difference && <> {difference}</>}
     {started && <> {t("modelLead").replace("{ms}", String(lead))}</>}
     {(started || status === "reused") && <> {t("modelOverlap")}</>}
   </small>;
@@ -138,7 +176,7 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     const first = Math.round(arrival - speechEnd);
     const tts = first - requestedAt;
     return { first, pause, stt: recognizedAt - pause, turn: requestedAt - recognizedAt, fallback,
-      ...(early ? { earlyModelStatus: result.earlyModelStatus, modelLeadMs: result.modelLeadMs } : {}),
+      ...earlyModelTiming(result, early),
       model: reply.llmMs, tts, full: Math.max(full, tts), usedModel: reply.source === "llm", cached, speechLeadMs,
       combined: hasPhonePcm(reply), heard: reply.visitorEcho ?? "", answer: reply.messages.join(" ") };
   } finally {

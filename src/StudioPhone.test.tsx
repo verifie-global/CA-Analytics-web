@@ -3,9 +3,10 @@ import { StrictMode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StudioPhone from "./StudioPhone";
+import { EarlyModelNote } from "./StudioPhoneCheck";
 import { newAgentDraft, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
 import type { ChatOptions, ChatReply } from "./studioChatApi";
-import type { PhoneCall, PhoneEvent } from "./studioPhoneApi";
+import type { EarlyModelTiming, PhoneCall, PhoneEvent } from "./studioPhoneApi";
 import * as speechCheck from "./studioSpeechCheck";
 import * as phoneReplay from "./studioPhoneReplay";
 
@@ -121,7 +122,7 @@ describe("Studio phone simulator", () => {
   it("opts in at call start only and refreshes live model timing on every turn", async () => {
     const { calls, events } = mount(({ kind, sequence }) => kind === "answer" ? ok(answered)
       : ok({ ...answered, sequence: sequence + 1, turns: sequence,
-        ...(sequence === 1 ? { earlyModelStatus: "reused", modelLeadMs: 345 } : {}),
+        ...(sequence === 1 ? { earlyModelStatus: "reused", earlyModelReason: "formatting", modelLeadMs: 345 } : {}),
         reply: { ...greeting, turn: sequence, source: "llm", llmMs: 510, messages: ["Reply " + sequence] } }), gemini);
     await enableConversation(true);
     fireEvent.click(early()!);
@@ -134,8 +135,36 @@ describe("Studio phone simulator", () => {
       click("Send");
       await screen.findByText("Reply " + turn);
       expect(!!screen.queryByText(/used the early reply.*345 ms.*overlap speech recognition/)).toBe(turn === 1);
+      expect(!!screen.queryByText(/words matched.*spelling or formatting/)).toBe(turn === 1);
     }
     expect(events().every(e => !e?.earlyModel)).toBe(true);
+  });
+
+  it.each([
+    ["en", "partialChanged", "addedWords", /draft changed during recognition.*Words were added/],
+    ["ru", "finalChanged", "differentWords", /Итоговый текст отличался.*Изменились слова/],
+    ["hy", "finalChanged", "question", /Վերջնական տեքստը տարբերվում էր.*Հարցական նշանը փոխվեց/],
+  ] as const)("localizes the mismatch stage and change type in %s", (locale, earlyModelReason, earlyModelChange, expected) => {
+    ui.locale = locale;
+    render(<EarlyModelNote timing={{ earlyModelStatus: "discarded", earlyModelReason, earlyModelChange }} />);
+    expect(screen.getByText(expected)).toBeTruthy();
+  });
+
+  it("falls back to the status for unknown reasons and suppresses unrelated changes", () => {
+    const show = (reason: unknown, change: unknown) =>
+      <EarlyModelNote timing={{ earlyModelStatus: "discarded", earlyModelReason: reason, earlyModelChange: change } as EarlyModelTiming} />;
+    const { container, rerender } = render(show("raw transcript", "differentWords"));
+    expect(container.textContent).toBe("The agent discarded the early reply.");
+    rerender(show("eventChanged", "addedWords"));
+    expect(container.textContent).toContain("The submitted text differed");
+    expect(container.textContent).not.toContain("Words were added");
+    rerender(show("finalChanged", "raw transcript"));
+    expect(container.textContent).toContain("The final transcript differed");
+    expect(container.textContent).not.toContain("raw transcript");
+    rerender(show("constructor", "toString"));
+    expect(container.textContent).toBe("The agent discarded the early reply.");
+    rerender(<EarlyModelNote timing={{ earlyModelReason: "formatting" }} />);
+    expect(container.textContent).toBe("");
   });
 
   it("warms output only on Answer and uses one device through the final reply", async () => {
@@ -321,6 +350,7 @@ describe("Studio phone simulator", () => {
     let opening = true;
     const { calls, events } = mount(({ kind }) => kind === "answer" ? ok(answered)
       : ok({ ...answered, sequence: 2, turns: 1, earlyModelStatus: "discarded", modelLeadMs: 300, speechLeadMs: 23,
+        earlyModelReason: "finalChanged", earlyModelChange: "removedWords",
         reply: { ...greeting, turn: 1, source: "llm", llmMs: 100, messages: ["Test reply"] } }), gemini, ring, () => {
       if (opening) {
         opening = false;
@@ -339,6 +369,7 @@ describe("Studio phone simulator", () => {
     });
     expect(events()[1]).toEqual({ sessionId: "s1", sequence: 1, kind: "speech", value: "Final only", streamSpeech: true });
     expect(result.getByText(/discarded the early reply.*300 ms/)).toBeTruthy();
+    expect(result.getByText(/final transcript differed.*Words were removed/)).toBeTruthy();
     expect(result.getByText(/Speech synthesis started 23 ms/)).toBeTruthy();
     expect(result.queryByText(/reply time includes the model/)).toBeNull();
     fireEvent.click(early()!);

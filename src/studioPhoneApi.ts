@@ -23,8 +23,17 @@ export type PhoneEvent =
 
 export type EarlyModelTiming = {
   earlyModelStatus?: "reused" | "discarded" | "unavailable" | "skipped" | null;
+  earlyModelReason?: "exact" | "formatting" | "partialChanged" | "finalChanged" | "eventChanged" |
+    "contextChanged" | "expired" | "noPartial" | "ineligible" | "unstable" | "provider" | "notStarted" | null;
+  earlyModelChange?: "addedWords" | "removedWords" | "differentWords" | "punctuation" | "question" | "protected" | null;
   modelLeadMs?: number | null;
 };
+
+// Always replace all four fields, including when the next reply has no diagnostics.
+export function earlyModelTiming(result: EarlyModelTiming, enabled: boolean): EarlyModelTiming {
+  const { earlyModelStatus, earlyModelReason, earlyModelChange, modelLeadMs } = enabled ? result : {};
+  return { earlyModelStatus, earlyModelReason, earlyModelChange, modelLeadMs };
+}
 
 export type PhoneCall = EarlyModelTiming & {
   sessionId: string; sequence: number; direction: CallDirection;
