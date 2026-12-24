@@ -3,6 +3,18 @@ import { locales } from "./studioFlowModel";
 
 const labels = {
   title: ["Phone simulator", "Симулятор звонков", "Զանգի սիմուլյատոր"],
+  conversationSafety: ["Use test data only. No real calls or live business actions.",
+    "Используйте тестовые данные. Реальных звонков и операций в бизнес-системах не будет.",
+    "Օգտագործեք միայն փորձնական տվյալներ։ Իրական զանգեր և գործարքներ չեն կատարվում։"],
+  interruptCount: ["Interruptions", "Перебивания", "Ընդհատումներ"],
+  greetingMs: ["Answer to first sound", "От ответа до начала звука", "Պատասխանելուց մինչև առաջին ձայնը"],
+  speechMs: ["Speech end to audio", "От конца речи до звука", "Խոսքի ավարտից մինչև ձայնը"],
+  sendMs: ["Send to audio", "От отправки до звука", "Ուղարկումից մինչև ձայնը"],
+  asrMs: ["ASR finalization", "Завершение ASR", "ASR-ի ավարտ"],
+  timingHint: ["Playback estimates include the browser audio queue. Speech timing starts when the pause is detected.",
+    "Оценка учитывает очередь воспроизведения браузера. Время после речи отсчитывается с момента обнаружения паузы.",
+    "Հաշվարկը ներառում է դիտարկիչի ձայնի վերարտադրման հերթը։ Խոսքից հետո ժամանակը հաշվվում է դադարը հայտնաբերելու պահից։"],
+  voiceUnavailable: ["Voice is unavailable. Restart without voice.", "Голос недоступен. Начните заново без голоса.", "Ձայնը հասանելի չէ։ Նորից սկսեք առանց ձայնի։"],
   mode: ["Simulated call", "Тестовый звонок", "Փորձնական զանգ"],
   safety: ["Only test data. No real calls, live integrations or language model requests.",
     "Используйте тестовые данные. Реальные звонки, интеграции и запросы к языковой модели отключены.",

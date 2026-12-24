@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { StudioChat } from "./StudioChat";
+import StudioPhone from "./StudioPhone";
 import { newAgentDraft } from "./agentStudioApi";
 import { openAsr } from "./studioAsr";
 import { openVoiceMic } from "./studioMicrophone";
@@ -54,6 +55,67 @@ async function start() {
 }
 
 afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.resetAllMocks();});
+
+it("counts only spoken interruptions, sends final speech once and stops both streams on hangup", async () => {
+  const events: { kind: string; value?: string }[] = [];
+  const call = { sessionId:"p", direction:"inbound", sequence:0, turns:0, remainingMs:30000,
+    state:"ringing", ringMs:0, talkMs:0, reason:null, reply:null };
+  vi.stubGlobal("AudioContext", class {});
+  vi.stubGlobal("fetch", vi.fn(async (url:string, init:RequestInit) => {
+    if (url.endsWith("/chat")) return Response.json({ agentRevision:2, workflowRevision:0,
+      workflowValid:false, llmReady:true, external:false, voiceReady:true });
+    if (url.endsWith("/speak")) return new Response(new Uint8Array(80),
+      {headers:{"Content-Type":"application/octet-stream","X-Studio-Speech":"live"}});
+    if (url.endsWith("/phone/start")) return Response.json(call);
+    if (url.endsWith("/close")) return new Response(null, {status:204});
+    if (!url.endsWith("/phone/event")) throw new Error("Unexpected call");
+    const event = JSON.parse(String(init.body));
+    events.push(event);
+    const sequence = events.length;
+    if (event.kind === "hangup") return Response.json({...call, sequence, state:"ended", reason:"hangup"});
+    return Response.json({...call, sequence, state:"connected", turns:sequence-1, reply:{
+      sessionId:"p", turn:sequence-1, language:"en", status:"waiting", intent:"chat",
+      messages:["Reply"], actions:[], steps:[], variables:{}, source:sequence > 1 ? "llm" : "local",
+      elapsedMs:112, llmMs:sequence > 1 ? 91 : 0,
+    }});
+  }));
+  play.mockImplementation((_body, s, ready, _ctx, audible) => new Promise((_, reject) => {
+    ready();
+    audible?.(performance.now());
+    s.addEventListener("abort", () => reject(new DOMException("stop","AbortError")));
+  }));
+  mic.mockImplementation((_s, _frame, ready) => { ready(); return new Promise(()=>{}); });
+  recognize.mockImplementation((_api, _reply, _s, partial) => {
+    partial("preview");
+    return { push:vi.fn(), finish:async () => "final" };
+  });
+  render(<StudioPhone settings={settings} agent={agent} onExit={vi.fn()} onDirtyChange={vi.fn()} onUnauthorized={vi.fn()}/>);
+  fireEvent.change(await screen.findByLabelText("Mode"), { target:{ value:"conversation" } });
+  fireEvent.click(screen.getByRole("checkbox", {name:/Use language model/}));
+  fireEvent.click(screen.getByRole("checkbox", {name:/Enable voice/}));
+  click("Simulate call");
+  fireEvent.click(await screen.findByRole("button", { name:"Answer" }));
+  await screen.findByText("Answer to first sound");
+  click("Hands-free");
+  await screen.findByText(/Speak to interrupt/);
+  const frame = mic.mock.calls[0][1];
+  act(() => { frame(signal); for(let i=0; i<25; i++) frame(quiet); });
+  expect(play.mock.calls[0][1].aborted).toBe(false);
+  act(() => { for(let i=0; i<8; i++) frame(signal); });
+  expect(play.mock.calls[0][1].aborted).toBe(true);
+  expect(screen.getByText("Interruptions").nextElementSibling?.textContent).toBe("1");
+  expect(events).toHaveLength(1);
+  await act(async () => { for(let i=0; i<55; i++) frame(quiet); });
+  await screen.findByText("Speech end to audio");
+  expect(screen.getByText("ASR finalization")).toBeTruthy();
+  expect(screen.getByText("Model time").nextElementSibling?.textContent).toBe("91 ms");
+  expect(events.filter(e => e.kind === "speech")).toEqual([expect.objectContaining({value:"final"})]);
+  click("Hang up");
+  await screen.findByRole("button", { name:"New call" });
+  expect(mic.mock.calls[0][0].aborted).toBe(true);
+  expect(play.mock.calls[1][1].aborted).toBe(true);
+  expect(screen.queryByText("preview")).toBeNull();
+});
 
 it("ignores clicks, interrupts on sustained speech, streams before end and submits only final",async()=>{
   const {view,turns,push,frame} = await start();

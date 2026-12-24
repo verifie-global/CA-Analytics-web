@@ -8,7 +8,8 @@ import { kindTitle } from "./studioFlowModel";
 import { flowText } from "./studioFlowMessages";
 import { chatText } from "./studioChatMessages";
 import { studioChatApi, type ChatOptions, type ChatReply } from "./studioChatApi";
-import { StudioVoice, VoiceConsent, type VoiceControls } from "./StudioVoice";
+import { StudioVoice, VoiceConsent, type VoiceControls, type VoiceMetric } from "./StudioVoice";
+import { StudioPhoneCheck } from "./StudioPhoneCheck";
 import { studioPhoneApi, type CallDirection, type PhoneCall, type PhoneEvent } from "./studioPhoneApi";
 import { phoneText, type PhoneLabel } from "./studioPhoneMessages";
 import { PhoneIcon, PhonePanel, duration } from "./StudioPhonePanel";
@@ -28,6 +29,33 @@ type Entry = {
   language?: StudioLanguage; citation?: ChatReply["citation"];
 };
 type Snapshot = { call: PhoneCall; received: number; submitted: number };
+type Metrics = {
+  reply?: Pick<ChatReply, "turn" | "elapsedMs" | "llmMs" | "source">;
+  interruptions: number; greeting?: number; asr?: number; elapsed?: number; speech?: number;
+};
+
+function CallMetrics({ values, voice }: { values: Metrics; voice: boolean }) {
+  const { locale } = useI18n();
+  const c = chatText(locale);
+  const t = phoneText(locale);
+  const { reply, interruptions, greeting, asr, elapsed, speech } = values;
+  if (!reply) return null;
+  const ms = (title: string, value?: number) => value == null ? null :
+    <div><dt>{title}</dt><dd>{value} {c("ms")}</dd></div>;
+  return <section className="sp-metrics" aria-label={c("lastReply")}>
+    <dl>
+      <div><dt>{c("source")}</dt><dd>{c(reply.source)}</dd></div>
+      {ms(c("elapsed"), reply.elapsedMs)}
+      {ms(c("llmMs"), reply.llmMs > 0 || reply.source === "llm" ? reply.llmMs : undefined)}
+      {ms(t("greetingMs"), greeting)}
+      {ms(t("asrMs"), asr)}
+      {ms(t("sendMs"), elapsed)}
+      {ms(t("speechMs"), speech)}
+      {voice && <div><dt>{t("interruptCount")}</dt><dd>{interruptions}</dd></div>}
+    </dl>
+    {voice && <small>{t("timingHint")}</small>}
+  </section>;
+}
 
 function Transcript({ entries }: { entries: Entry[] }) {
   const { locale } = useI18n();
@@ -72,6 +100,11 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
   const [language, setLanguage] = useState(agent.draft.defaultLanguage);
   const [direction, setDirection] = useState<CallDirection>("inbound");
   const [voice, setVoice] = useState(false);
+  const [conversation, setConversation] = useState(false);
+  const [useLlm, setUseLlm] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [metrics, setMetrics] = useState<Metrics>({ interruptions: 0 });
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [message, setMessage] = useState("");
@@ -86,8 +119,26 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
   const call = snapshot?.call;
   const live = !!call && !stopped && call.state !== "ended";
   const active = live && call.state === "connected";
-  const busy = pending !== undefined;
-  const canStart = options?.workflowValid && options.agentRevision === agent.revision && !agent.archived;
+  const busy = pending !== undefined || checking;
+  const external = conversation && useLlm && !!options?.external;
+  const validAgent = !!options && options.agentRevision === agent.revision && !agent.archived;
+  const voiceAllowed = permits(settings, "studioVoice", "write");
+  const withVoice = voiceAllowed && voice && !!options?.voiceReady;
+  const canConverse = permits(settings, "studioChat", "write");
+  const canStart = validAgent && permits(settings, "agentStudio") && permits(settings, "studioPhone", "write") &&
+    (conversation ? canConverse && (useLlm ? !!options?.llmReady && (!external || consent) : !!options?.knowledgeReady)
+      : !!options?.workflowValid);
+  const safety = t(conversation ? "conversationSafety" : "safety");
+  function resetConsent() { setConsent(false); setVoice(false); setError(""); }
+  function metric(event: VoiceMetric) {
+    setMetrics(old => {
+      if (event.kind === "interrupt") return { ...old, interruptions: old.interruptions + 1 };
+      if (event.kind === "asr") return { ...old, asr: event.ms };
+      if (old.reply?.turn !== event.turn) return old;
+      return event.turn === 0 ? { ...old, greeting: event.elapsed }
+        : { ...old, elapsed: event.elapsed, speech: event.speech };
+    });
+  }
   const answer = call?.reply;
   const [audioFailed, setAudioFailed] = useState(false);
   function hasClosingLine(result: PhoneCall) {
@@ -122,7 +173,9 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
       "busy", "stale_session", "mock_unknown", "invalid_mapping", "limit"] as const;
     const label = handled.find(key => key === code);
     const invalid = code === "invalid_signal" || code === "invalid_chat";
-    const response = reason instanceof StudioError && reason.status === 403 ? c("noAccess")
+    const response = code === "llm_unavailable" || code === "external_consent_required" ? c(code)
+      : code === "voice_unavailable" ? t("voiceUnavailable")
+      : reason instanceof StudioError && reason.status === 403 ? c("noAccess")
       : reason instanceof StudioError && reason.status === 429 ? c("limit")
       : invalid ? t("invalid") : label ? c(label) : c("failed");
     setError(response);
@@ -192,7 +245,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
   }
 
   async function send(event?: PhoneEvent, handsFree = false) {
-    if (!options || request.current || stopped) return;
+    if (!options || request.current || stopped || checking) return;
     if (event ? !live : !canStart || call) return;
     if (!handsFree) stopVoice();
     const submitted = performance.now();
@@ -204,8 +257,9 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
       const result = event && call
         ? await phone.event(controller.signal, call, event)
         : await phone.start(controller.signal, {
-          direction, language, agentRevision: options.agentRevision, workflowRevision: options.workflowRevision,
-          voiceConsent: voice && !!options.voiceReady,
+          direction, language, agentRevision: options.agentRevision, voiceConsent: withVoice,
+          ...(conversation ? { mode: "conversation" as const, workflowRevision: 0 as const, useLlm,
+            externalConsent: external && consent } : { workflowRevision: options.workflowRevision }),
         });
       if (!event) {
         const close = () => { void phone.close(result.sessionId).catch(() => {}); };
@@ -219,6 +273,11 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
         release.current = null;
       }
       const item = entry(result, event);
+      if (result.reply) {
+        const { turn, elapsedMs, llmMs, source } = result.reply;
+        setMetrics(previous => ({ ...previous, reply: { turn, elapsedMs, llmMs, source },
+          elapsed: undefined, speech: undefined, asr: handsFree ? previous.asr : undefined }));
+      }
       setEntries(current => [...current, item]);
       setMessage("");
       setSnapshot({ call: result, submitted, received: performance.now() });
@@ -263,7 +322,8 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
         <button type="button" title={wf("back")} aria-label={wf("back")} onClick={onExit}><PhoneIcon name="back" /></button>
         <div className="as-truncate"><h2>{agent.draft.name}</h2><small>{t("title")} · {wf("simulation")}</small></div>
       </div>
-      {options && <span className="as-badge">{wf("workflow")} · v{options.workflowRevision}</span>}
+      {options && <span className="as-badge">{conversation ? c("conversation") :
+        <>{wf("workflow")} · v{options.workflowRevision}</>}</span>}
     </header>
     {!options ? alert || <p role="status">{s("loading")}</p> : !call ? <section className="sc-card sp-setup">
       <div className="sp-cover">
@@ -276,28 +336,55 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
         <div className="as-segment" role="group" aria-label={t("direction")}>
           {(["inbound", "outbound"] as const).map(key =>
             <button key={key} disabled={busy} aria-pressed={direction === key}
-              onClick={() => { setDirection(key); setVoice(false); }}>
+              onClick={() => { setDirection(key); resetConsent(); }}>
               <PhoneIcon name={key} />{t(key)}
             </button>)}
         </div>
-        <label>{t("language")}
-          <select value={language} disabled={busy}
-            onChange={e => { setLanguage(e.target.value as StudioLanguage); setVoice(false); }}>
-            {agent.draft.supportedLanguages.map(code => <option value={code} key={code}>{s(code)}</option>)}
-          </select>
-        </label>
-        {!canStart ? <p className="as-notice">
+        <div className="as-pair">
+          <label>{c("mode")}
+            <select value={conversation ? "conversation" : "workflow"} disabled={busy}
+              onChange={e => { setConversation(e.target.value === "conversation"); setUseLlm(false); resetConsent(); }}>
+              <option value="workflow">{wf("workflow")}</option>
+              <option value="conversation" disabled={!canConverse}>{c("conversation")}</option>
+            </select>
+          </label>
+          <label>{t("language")}
+            <select value={language} disabled={busy}
+              onChange={e => { setLanguage(e.target.value as StudioLanguage); resetConsent(); }}>
+              {agent.draft.supportedLanguages.map(code => <option value={code} key={code}>{s(code)}</option>)}
+            </select>
+          </label>
+        </div>
+        {conversation && canConverse && validAgent && <div className="sc-model">
+          <label className="as-check">
+            <input type="checkbox" disabled={busy || !options.llmReady} checked={useLlm}
+              onChange={e => { setUseLlm(e.target.checked); setConsent(false); setError(""); }} />
+            {c("useLlm")}
+          </label>
+          {options.llmReady && <small>{[options.external && c("external"), options.provider, options.model].filter(Boolean).join(" · ")}</small>}
+          {!options.llmReady && <small>{c(options.reason === "local_only" || options.reason === "unconfigured" ||
+            options.reason === "model_denied" ? options.reason : "llm_unavailable")}</small>}
+          <small>{c(useLlm ? "free" : options.knowledgeReady ? "knowledgeChat" : "needsModel")}</small>
+          {external && <label className="as-check sc-consent">
+            <input type="checkbox" checked={consent} disabled={busy} onChange={e => setConsent(e.target.checked)} />
+            {c("consent")}
+          </label>}
+        </div>}
+        {!validAgent || (!conversation && !options.workflowValid) ? <p className="as-notice">
           {c(agent.archived ? "archived" : options.agentRevision !== agent.revision ? "configuration_changed"
             : options.workflowRevision ? "invalid_workflow" : "no_workflow")}
-        </p> : permits(settings, "studioVoice", "write") && <VoiceConsent options={options} enabled={voice} disabled={busy} change={setVoice} />}
-        <small>{t("safety")}</small>
+        </p> : voiceAllowed && <VoiceConsent options={options} enabled={voice} disabled={busy} change={setVoice} />}
+        <small>{safety}</small>
+        {conversation && canConverse && voiceAllowed && <StudioPhoneCheck settings={settings} agent={agent} language={language}
+          enabled={canStart && withVoice && useLlm && pending === undefined} externalConsent={external && consent}
+          onBusy={setChecking} onUnauthorized={onUnauthorized} />}
         {alert}
-        <button type="button" className="as-primary" disabled={!permits(settings, "studioPhone", "write") || busy || !canStart} onClick={() => void send()}>
-          <PhoneIcon name="phone" />{busy ? c("wait") : t("start")}
+        <button type="button" className="as-primary" disabled={busy || !canStart} onClick={() => void send()}>
+          <PhoneIcon name="phone" />{pending ? c("wait") : t("start")}
         </button>
       </div>
     </section> : <div className="sp-grid">
-      {live && snapshot && <PhonePanel call={call} received={snapshot.received} busy={busy} send={send}
+      {live && snapshot && <PhonePanel call={call} received={snapshot.received} busy={busy} send={send} conversation={conversation}
         ending={pending === "hangup"} stopVoice={stopVoice} hangup={() => hangup()} />}
       {final && <aside className="sc-card sp-result">
         <div className="sp-display" data-state="ended">
@@ -324,12 +411,14 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
           <small>{t("mode")} · {t("line")}</small>
         </div>
         <Transcript entries={entries} />
+        {(conversation || withVoice) && <CallMetrics values={metrics} voice={withVoice} />}
         {call.state === "ringing" && live && <p className="as-hint sp-empty">{t("empty")}</p>}
         {(active || closing) && answer && snapshot ? <div className="sc-compose">
           {alert}
           {closing && audioFailed && <small>{t("audioFailed")}</small>}
-          {voice && !audioFailed && options.voiceReady &&
+          {withVoice && !audioFailed &&
             <StudioVoice ref={voiceControls} api={chat} answer={answer} busy={busy} submitted={snapshot.submitted}
+              onMetric={metric}
               hasText={!!message} seconds={closing ? 60 : agent.draft.maxDurationSeconds}
               onFailure={reason => {
                 if (closing) setAudioFailed(true);
@@ -355,7 +444,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
               }} />
             <button className="as-primary" type="submit" disabled={!message.trim() || busy}>{c("send")}</button>
           </form>
-          <small>{busy ? c("wait") : t("safety")}</small></>}
+          <small>{busy ? c("wait") : safety}</small></>}
         </div> : alert}
       </section>
     </div>}

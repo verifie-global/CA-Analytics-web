@@ -7,7 +7,7 @@ const chunkFrames = 1280; // 80 ms
 
 // Accept only the replay format produced by studioPlayback, with no extra chunks.
 // Decoding resamples at the offline context's rate and never uses a physical device.
-async function samplesOf(wav: Blob, signal: AbortSignal) {
+export async function samplesOf(wav: Blob, signal: AbortSignal) {
   signal.throwIfAborted();
   if (wav.type !== "audio/wav" || wav.size <= 44 || wav.size % 2 || wav.size > 44 + 48000 * 90)
     throw new Error("Invalid replay");

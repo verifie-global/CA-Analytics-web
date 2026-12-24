@@ -25,7 +25,8 @@ function replay(pcm: Uint8Array<ArrayBuffer>) {
 
 // Input is mono signed little-endian PCM16. Keep one bounded copy for replay
 // and schedule only a short window of decoded buffers on the device clock.
-export function playPcm(stream: ReadableStream<Uint8Array>, signal: AbortSignal, onStart: () => void, sessionContext?: AudioContext): Promise<Blob> {
+export function playPcm(stream: ReadableStream<Uint8Array>, signal: AbortSignal, onStart: () => void,
+  sessionContext?: AudioContext, onAudible?: (at: number) => void): Promise<Blob> {
   return new Promise((resolve, reject) => {
     const reader = stream.getReader();
     const sources = new Set<AudioBufferSourceNode>();
@@ -37,11 +38,21 @@ export function playPcm(stream: ReadableStream<Uint8Array>, signal: AbortSignal,
     let eof = false;
     let closed = false;
     let resumeTimer: ReturnType<typeof setTimeout> | undefined;
+    let audibleTimer: ReturnType<typeof setTimeout> | undefined;
+    let firstSound: number | undefined;
+    function audible() {
+      audibleTimer = undefined;
+      if (firstSound != null && !signal.aborted) onAudible?.(firstSound);
+    }
 
     function close(error?: unknown) {
       if (closed) return;
       closed = true;
       clearTimeout(resumeTimer);
+      if (audibleTimer !== undefined) {
+        clearTimeout(audibleTimer);
+        if (error === undefined) audible();
+      }
       signal.removeEventListener("abort", abort);
       for (const source of sources) {
         source.onended = null;
@@ -85,6 +96,17 @@ export function playPcm(stream: ReadableStream<Uint8Array>, signal: AbortSignal,
           if (nextTime <= now) nextTime = now + .024;
           source.start(nextTime);
           sources.add(source);
+          // Estimate audible onset on the device clock. Skip silence and
+          // low-level quantization noise in μ-law audio (threshold ≈ -48 dBFS).
+          if (onAudible && firstSound === undefined) {
+            const index = samples.findIndex(sample => Math.abs(sample) >= 128 / 32768);
+            if (index >= 0) {
+              const delay = (nextTime - now + index / sampleRate +
+                (context.baseLatency || 0) + (context.outputLatency || 0)) * 1000;
+              firstSound = performance.now() + delay;
+              audibleTimer = setTimeout(audible, Math.ceil(delay));
+            }
+          }
           nextTime += count / sampleRate;
           scheduled += count * 2;
           if (scheduled === count * 2) onStart();

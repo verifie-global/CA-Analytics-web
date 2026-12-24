@@ -67,12 +67,12 @@ export function VoiceConsent({options, enabled, disabled, change}: {
   </div>;
 }
 
-function play(blob: Blob, signal: AbortSignal) {
+function play(blob: Blob, signal: AbortSignal, onPlaying?: () => void) {
   return new Promise<void>((resolve, reject) => {
     const audio = new Audio();
     const url = URL.createObjectURL(blob);
     function end() {
-      audio.onended = audio.onerror = null;
+      audio.onplaying = audio.onended = audio.onerror = null;
       signal.removeEventListener("abort", end);
       audio.pause();
       audio.removeAttribute("src");
@@ -83,12 +83,17 @@ function play(blob: Blob, signal: AbortSignal) {
     signal.addEventListener("abort", end, { once: true });
     audio.onended = end;
     audio.onerror = failed;
+    audio.onplaying = onPlaying ?? null;
     audio.src = url;
     audio.play().catch(failed);
   });
 }
 
 export type VoiceControls = { stop: () => void };
+export type VoiceMetric =
+  | { kind: "interrupt" }
+  | { kind: "asr"; ms: number }
+  | { kind: "audio"; turn: number; elapsed: number; speech?: number };
 type Props = {
   ref: Ref<VoiceControls>;
   api: ReturnType<typeof studioChatApi>;
@@ -98,10 +103,11 @@ type Props = {
   busy: boolean;
   hasText: boolean;
   seconds: number;
+  onMetric?: (event: VoiceMetric) => void;
   onTranscript: (text: string, send: boolean) => void;
   onFailure: (reason: StudioError) => void;
 };
-export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText, seconds, onTranscript, onFailure}: Props) {
+export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText, seconds, onTranscript, onFailure, onMetric}: Props) {
   const t = translate(useI18n().locale);
   const [status, setStatus] = useState<Label>();
   const [read, setRead] = useState(true);
@@ -113,6 +119,8 @@ export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText
   const [checkResult, setCheckResult] = useState("");
   const [timing, setTiming] = useState<{asr?:number; first?:number; elapsed?:number; source?:string | null}>({});
   const sentAt = useRef<number | undefined>(undefined);
+  const speechEnd = useRef<number | undefined>(undefined);
+  const audibleRequest = useRef<AbortController | null>(null);
   const mic = useRef<AbortController | null>(null);
   const vad = useRef<LiveVad | undefined>(undefined);
   const recognizing = useRef<ReturnType<typeof openAsr> | undefined>(undefined);
@@ -138,6 +146,8 @@ export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText
   function stop(message?: Label) {
     closeMic();
     sentAt.current = undefined;
+    speechEnd.current = undefined;
+    audibleRequest.current = null;
     setCheckResult("");
     pending.current?.abort();
     pending.current = null;
@@ -190,8 +200,11 @@ export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText
       if (event.event === "timeout") return stop("quiet");
       if (event.event === "start") {
         // Silence both the device queue and the in-flight fetch before any network round trip.
+        const interrupted = pending.current && pending.current === audibleRequest.current;
         pending.current?.abort();
         pending.current = null;
+        audibleRequest.current = null;
+        if (interrupted) onMetric?.({ kind: "interrupt" });
         setStatus("listening");
         const {api, answer} = current.current;
         recognizing.current = openAsr(api, answer, signal, text => { if (!signal.aborted) setPreview(text); });
@@ -206,7 +219,10 @@ export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText
       void stream.finish().then(text => {
         if (signal.aborted) return;
         const now = performance.now();
-        setTiming({asr: Math.round(now - endpoint)});
+        const ms = Math.round(now - endpoint);
+        setTiming({asr: ms});
+        onMetric?.({ kind: "asr", ms });
+        speechEnd.current = auto ? endpoint : undefined;
         sentAt.current = auto ? now : undefined;
         setPreview("");
         setStatus(undefined);
@@ -254,9 +270,12 @@ export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText
       if (signal.aborted) return;
       captured = true;
       setStatus("sending");
+      const endpoint = performance.now();
       const { text } = await api.transcribe(signal, answer, blob);
       if (signal.aborted) return;
       if (!text?.trim() || text.length > 2048) return stop("quiet");
+      onMetric?.({kind: "asr", ms: Math.round(performance.now() - endpoint)});
+      speechEnd.current = auto ? endpoint : undefined;
       pending.current = null;
       setStatus(undefined);
       onTranscript(text.trim(), auto);
@@ -269,12 +288,23 @@ export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText
     if (document.hidden || expired) return stop();
     pending.current?.abort();
     const request = new AbortController();
+    audibleRequest.current = null;
     pending.current = request;
     const {signal} = request;
     try {
       if (answer.messages.length && (manual || read)) {
         setStatus("preparing");
         const began = performance.now();
+        const endpoint = speechEnd.current;
+        speechEnd.current = undefined;
+        const audible = (at: number) => {
+          if (signal.aborted || request !== pending.current || audibleRequest.current === request) return;
+          audibleRequest.current = request;
+          if (!manual && submitted != null) {
+            onMetric?.({ kind: "audio", turn: answer.turn, elapsed: Math.round(at - submitted),
+              speech: endpoint == null ? undefined : Math.round(at - endpoint) });
+          }
+        };
         let source: string | null = null;
         const identify = (value: string | null) => { source = value; };
         const started = () => {
@@ -292,8 +322,8 @@ export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText
           const stream = clip?.stream ?? await api.pcm(signal, answer, identify);
           if (signal.aborted) return;
           if (stream) {
-            const replay = clip?.context ? await playPcm(stream, signal, started, clip.context)
-              : await playPcm(stream, signal, started);
+            const replay = onMetric ? await playPcm(stream, signal, started, clip?.context, audible)
+              : clip?.context ? await playPcm(stream, signal, started, clip.context) : await playPcm(stream, signal, started);
             if (!signal.aborted && !answer.citation) cached.current = replay;
           }
         } else {
@@ -302,7 +332,7 @@ export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText
           if (blob) {
             if (!answer.citation) cached.current = blob;
             started();
-            await play(blob, signal);
+            await play(blob, signal, onMetric ? () => audible(performance.now()) : undefined);
           }
         }
       }
@@ -365,7 +395,7 @@ export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText
       {timing.source === "preloaded" && <small>{t("localVoice")}</small>}
       {(timing.source === "prepared" || timing.source === "live") &&
         <small>{t(timing.source === "prepared" ? "preparedVoice" : "liveVoice")}</small>}
-      {(["asr", "first", "elapsed"] as const).map(k => timing[k] != null &&
+      {!onMetric && (["asr", "first", "elapsed"] as const).map(k => timing[k] != null &&
         <small key={k}>{t(k === "asr" ? "final" : k === "elapsed" && answer.turn === 0 ? "startAudio" : k)} {timing[k]} {t("ms")}</small>)}
       {live && active && cached.current && !continuous && !processing && !speaking &&
         <button type="button" disabled={busy || hasText} title={t("explain")} onClick={() => void runCheck()}>{t("check")}</button>}

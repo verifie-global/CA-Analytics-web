@@ -76,6 +76,75 @@ afterEach(() => {
 });
 
 describe("Studio phone simulator", () => {
+  it("keeps free conversation opt-in and scopes model and voice consent to the call", async () => {
+    const { calls } = mount(({kind, sequence}) => kind === "answer" ? ok(answered)
+      : ok({ ...ring, sequence: sequence + 1, state: "ended", reason: "hangup", remainingMs: 0 }),
+      { ...options, workflowValid: false });
+    await appear("Simulate call");
+    expect(button("Simulate call").disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "conversation" } });
+    const model = screen.getByRole("checkbox", {name:"Use language model"}) as HTMLInputElement;
+    const voice = screen.getByRole("checkbox", {name:/Enable voice/}) as HTMLInputElement;
+    expect(model.checked || voice.checked).toBe(false);
+    fireEvent.click(model);
+    expect(button("Simulate call").disabled).toBe(true);
+    const consent = screen.getByRole("checkbox", {name:/I agree to send test messages/}) as HTMLInputElement;
+    fireEvent.click(consent);
+    expect(button("Simulate call").disabled).toBe(false);
+    fireEvent.click(voice);
+    fireEvent.change(screen.getByLabelText("Call language"), { target: { value: "hy" } });
+    expect(consent.checked || voice.checked).toBe(false);
+    expect(button("Simulate call").disabled).toBe(true);
+    fireEvent.click(consent);
+    await connect();
+    expect(calls.find(req => req.url.endsWith("/phone/start"))?.data).toEqual({
+      direction: "inbound", language: "hy", agentRevision: 3, workflowRevision: 0,
+      mode: "conversation", useLlm: true, externalConsent: true, voiceConsent: false,
+    });
+    expect(screen.queryByRole("group", {name:"Keypad"})).toBeNull();
+    expect(calls.some(req => req.url.endsWith("/speak"))).toBe(false);
+    click("Hang up");
+    await appear("New call");
+    click("New call");
+    await appear("Simulate call");
+    expect((screen.getByLabelText("Mode") as HTMLSelectElement).value).toBe("workflow");
+    expect(screen.queryByRole("checkbox", {name:/I agree to send test messages/})).toBeNull();
+  });
+
+  it("allows a knowledge-only call without a workflow, a model or an external request", async () => {
+    const {calls} = mount(() => ok(answered), { ...options, workflowValid:false, llmReady:false, knowledgeReady:true });
+    await appear("Simulate call");
+    fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "conversation" } });
+    await connect();
+    expect(calls.find(req => req.url.endsWith("/phone/start"))?.data).toMatchObject({
+      mode:"conversation", workflowRevision:0, useLlm:false, voiceConsent:false, externalConsent:false,
+    });
+    expect(calls.every(req => /\/chat(?:\/phone\/(?:start|event))?$/.test(req.url))).toBe(true);
+  });
+
+  it("shows reported model time and preserves transfer controls for local model calls", async () => {
+    const { calls } = mount(({ kind, sequence }) => {
+      if (kind === "answer") return ok(answered);
+      if (kind === "transfer") return ok({ ...ring, sequence: sequence + 1, state:"transferring" });
+      return ok({ ...answered, sequence: sequence + 1, turns:1, reply: {
+        ...greeting, turn:1, source:"llm", elapsedMs:146, llmMs:117, messages:["Test answer"],
+      }});
+    }, { ...options, external:false });
+    await appear("Simulate call");
+    fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "conversation" } });
+    fireEvent.click(screen.getByRole("checkbox", { name:"Use language model" }));
+    await connect();
+    expect(calls.find(req => req.url.endsWith("/phone/start"))?.data).toMatchObject({ useLlm:true, externalConsent:false });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value:"Test input" } });
+    click("Send");
+    await screen.findByText("Test answer");
+    expect(screen.getByText("117 ms")).toBeTruthy();
+    expect(screen.getByText("146 ms")).toBeTruthy();
+    click("Transfer to operator");
+    await appear("Transfer accepted");
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
   it("never connects during ringing and records an unanswered outbound simulation", async () => {
     const { calls, onDirtyChange } = mount(() => ok({ ...ring, sequence: 1, direction: "outbound",
       state: "ended", reason: "noAnswer", ringMs: 5400, remainingMs: 0 }), options, { ...ring, direction: "outbound" });

@@ -10,7 +10,7 @@ class Source {
   onended: (() => void) | null = null;
 }
 
-function setup(suspended = false) {
+function setup(suspended = false, onAudible?: (at: number) => void) {
   let controller!: ReadableStreamDefaultController<Uint8Array>;
   const cancel = vi.fn();
   const stream = new ReadableStream<Uint8Array>({start(c) { controller = c; }, cancel});
@@ -38,13 +38,41 @@ function setup(suspended = false) {
   });
   const start = vi.fn();
   const ctrl = new AbortController();
-  const result = playPcm(stream, ctrl.signal, start);
+  const result = playPcm(stream, ctrl.signal, start, undefined, onAudible);
   return {controller, stream, cancel, close, clock, sources, start, ctrl, result};
 }
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("streaming speech playback", () => {
+  it("distinguishes scheduled silence from the first signal, including the audio queue", async () => {
+    const audible = vi.fn();
+    const {controller, sources, start, result} = setup(false, audible);
+    const before = performance.now();
+    controller.enqueue(new Uint8Array(1920));
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(audible).not.toHaveBeenCalled();
+    controller.enqueue(new Uint8Array([0, 128]));
+    controller.close();
+    await vi.waitFor(() => expect(audible).toHaveBeenCalledOnce());
+    expect(audible.mock.calls[0][0] - before).toBeGreaterThanOrEqual(63);
+    sources.forEach(s => s.onended!());
+    await result;
+  });
+
+  it("clears the pending onset timer on barge-in", async () => {
+    vi.useFakeTimers();
+    const audible = vi.fn();
+    const {controller, ctrl, result, sources} = setup(false, audible);
+    controller.enqueue(new Uint8Array([0, 128]));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sources).toHaveLength(1);
+    ctrl.abort();
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(audible).not.toHaveBeenCalled();
+  });
+
   it("starts before EOF, joins split samples and resolves with exact WAV only after playback", async () => {
     const {controller, stream, sources, start, close, result} = setup();
     const end = vi.fn();

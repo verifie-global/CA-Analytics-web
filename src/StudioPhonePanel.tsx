@@ -85,9 +85,10 @@ function Keypad({ busy, send, confirm, stopVoice }: Controls & { confirm: boolea
 
 type Props = Controls & {
   call: PhoneCall; received: number; stopVoice: () => void; hangup: () => void; ending: boolean;
+  conversation: boolean;
 };
 
-export function PhonePanel({ call, received, busy, send, stopVoice, hangup, ending }: Props) {
+export function PhonePanel({ call, received, busy, send, stopVoice, hangup, ending, conversation }: Props) {
   const { locale } = useI18n();
   const t = phoneText(locale);
   const c = chatText(locale);
@@ -115,10 +116,10 @@ export function PhonePanel({ call, received, busy, send, stopVoice, hangup, endi
         <button disabled={busy} onClick={() => send({ kind: "unavailable" })}>{c("unavailable")}</button>
       </>}
       {call.state === "connected" && <>
-        {mocks.length > 0 ? mocks.map(value => <button key={value} type="button" disabled={busy}
+        {!conversation && (mocks.length > 0 ? mocks.map(value => <button key={value} type="button" disabled={busy}
           onClick={() => send({ kind: "action", value })}>{c(value)}</button>) :
           <Keypad key={call.sequence} confirm={actions.includes("accepted") && actions.includes("declined")}
-            send={send} busy={busy} stopVoice={stopVoice} />}
+            send={send} busy={busy} stopVoice={stopVoice} />)}
         <button disabled={busy} onClick={() => send({ kind: "transfer" })}>
           <PhoneIcon name="transfer" />{t("transfer")}
         </button>

@@ -102,6 +102,24 @@
 .studio-phone .sp-entry .sc-line { margin-block: .6rem 0; }
 .studio-phone .sp-empty { text-align: center; padding: 1rem; }
 .studio-phone .sp-thread > .as-alert { margin: .9rem; }
+.studio-phone .sp-metrics {
+  min-width: 0;
+  padding: .7rem 1rem;
+  background: var(--sc-surface);
+  border-top: 1px solid var(--line);
+}
+.studio-phone .sp-metrics dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+  gap: .65rem 1rem;
+  margin: 0;
+}
+.studio-phone .sp-metrics dl > div { min-width: 0; overflow-wrap: anywhere; }
+.studio-phone .sp-metrics dt, .studio-phone .sp-metrics small { font-size: .73rem; color: var(--as-muted); }
+.studio-phone .sp-metrics dd { margin: .12rem 0 0; font-weight: 600; font-size: .86rem; font-variant-numeric: tabular-nums; }
+.studio-phone .sp-metrics small { display: block; margin-top: .55rem; }
+.studio-phone .sc-setup .sc-model { overflow-wrap: anywhere; }
+.studio-phone .sc-setup select { max-width: 100%; min-width: 0; }
 @container studio (max-width: 710px) {
   .studio-phone :is(.sp-setup, .sp-grid) { grid-template-columns: minmax(0, 1fr); }
   .studio-phone .sp-cover { gap: .35rem; padding: 1rem; }
