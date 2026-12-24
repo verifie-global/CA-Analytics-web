@@ -1,6 +1,9 @@
 import type { LocaleCode } from "./types";
 
 const strings = {
+  evaluationFailed: ["AI check failed after retries", "ԱԲ ստուգումը ձախողվեց կրկնափորձերից հետո", "Проверка ИИ не удалась после повторных попыток"],
+  evaluationSkipped: ["AI check skipped · redacted text missing or too long", "ԱԲ ստուգումը բաց է թողնվել․ ապանձնավորված տեքստը բացակայում է կամ չափազանց երկար է", "Проверка ИИ пропущена · обезличенный текст отсутствует или слишком длинный"],
+  needsRedaction: ["Enable external text redaction in Settings before activating AI alerts.", "ԱԲ ահազանգերն ակտիվացնելուց առաջ կարգավորումներում միացրեք տեքստի արտաքին ապանձնավորումը։", "Перед включением оповещений ИИ включите внешнее обезличивание текста в настройках."],
   title: ["Alert Management", "Ահազանգերի կառավարում", "Управление оповещениями"],
   overview: ["Overview", "Ամփոփում", "Обзор"],
   inbox: ["Inbox", "Մուտքային", "Входящие"],

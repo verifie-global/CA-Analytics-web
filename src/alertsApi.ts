@@ -3,12 +3,14 @@ import { request } from "./api";
 
 export const severities = ["critical", "high", "medium", "low"] as const;
 export type Severity = typeof severities[number];
+export type AlertDetection = "keywords" | "verify" | "semantic";
 export type AlertStatus = "open" | "acknowledged" | "resolved" | "falsePositive";
 export type AlertFilters = {
   page?: number; size?: number; severity?: string; status?: string; ruleId?: number;
   conversationId?: string; mine?: boolean; q?: string; id?: number;
 };
 export type AlertItem = {
+  detection?: AlertDetection; confidence?: number | null;
   id: number; version: number; ruleId: number; name: string; severity: Severity;
   status: AlertStatus; actionText: string; assignedToId: number | null;
   conversationId: string; agent: string | null; term: string; speaker: string;
@@ -29,6 +31,7 @@ export type AlertAction = {
   assignedToId?: number | null; note?: string;
 };
 export type AlertRule = {
+  detection?: AlertDetection; intent?: string; minConfidence?: number;
   id: number; version: number; name: string; enabled: boolean; severity: Severity;
   actionText: string; terms: string[]; exclude: string[]; logic: "any" | "all" | "absent";
   match: "contains" | "phrase" | "fuzzy"; minCount: number; speaker: "any" | "customer" | "agent";
@@ -39,6 +42,13 @@ export type AlertRule = {
 };
 export type AlertDirectory = {
   rules: AlertRule[]; destinations: {id: number; name: string; platform: string}[]; emailConfigured: boolean;
+};
+export type AlertSimulation = {
+  scanned: number; matched: number; skipped: number; unavailable: number;
+  hits: {
+    conversationId: string; createdAt: string; term: string; speaker: string;
+    startSeconds: number | null; excerpt: string | null; confidence: number | null;
+  }[];
 };
 export type AlertEvent = {
   id: number; createdAt: string; alertId: number | null; name: string;
@@ -65,12 +75,17 @@ export function fetchAlertHistory(settings: AppSettings, signal?: AbortSignal, a
     alertId ? new URLSearchParams({alertId: String(alertId)}) : undefined);
 }
 
-const jsonPost = (body: AlertRule | AlertAction): RequestInit => ({
+const jsonPost = (body: AlertRule | AlertAction | {rule: AlertRule; limit: number}): RequestInit => ({
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
 });
 
 export function saveAlertRule(settings: AppSettings, rule: AlertRule) {
   return request<AlertRule>(settings, root(settings) + "/rules", jsonPost(rule));
+}
+
+export function simulateAlertRule(settings: AppSettings, rule: AlertRule, limit: number, signal: AbortSignal) {
+  return request<AlertSimulation>(settings, root(settings) + "/simulate",
+    { ...jsonPost({rule, limit}), signal, cache: "no-store" });
 }
 
 export function updateAlert(settings: AppSettings, id: number, changes: AlertAction) {

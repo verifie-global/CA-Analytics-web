@@ -2,11 +2,13 @@ import { useState, type FormEvent } from "react";
 import { useI18n } from "./i18n";
 import { permits } from "./permissions";
 import { alertMessages, type AlertText } from "./alertMessages";
-import { severities, type AlertRule, type AlertUser, type AlertDirectory } from "./alertsApi";
+import { AlertPreview, intelligenceMessages } from "./AlertIntelligence";
+import { severities, type AlertDetection, type AlertRule, type AlertUser, type AlertDirectory } from "./alertsApi";
 import type { AppSettings } from "./types";
 
 export const blankRule = (): AlertRule => ({
   id: 0, version: 0, name: "", actionText: "", enabled: false, severity: "medium",
+  detection: "keywords", intent: "", minConfidence: 80,
   terms: [], exclude: [], logic: "any", match: "contains", minCount: 1, speaker: "any",
   language: "", agent: "", department: "", channel: "", sentiment: "",
   maxQa: null, maxSatisfaction: null, startTime: "", endTime: "", timeZone: "Asia/Yerevan",
@@ -49,44 +51,67 @@ export function UserField({ label, users, value, onSelect, empty = "unassigned" 
 type EditorProps = {
   settings: AppSettings; initial: AlertRule; users: AlertUser[]; directory: AlertDirectory;
   mode: "rule" | "routes" | "import"; busy: boolean; error?: string;
+  onSimulationDenied?: (error: unknown) => void;
   onClose: () => void; onSave: (rule: AlertRule) => void;
 };
 
-export function AlertRuleEditor({settings, initial, users, directory, mode, busy, error, onClose, onSave}: EditorProps) {
-  const t = alertMessages(useI18n().locale);
+export function AlertRuleEditor({settings, initial, users, directory, mode, busy, error, onClose, onSave, onSimulationDenied}: EditorProps) {
+  const {locale} = useI18n();
+  const t = alertMessages(locale);
+  const ai = intelligenceMessages(locale);
   const [rule, setRule] = useState(initial);
   const [terms, setTerms] = useState(initial.terms.join("\n"));
   const [exclude, setExclude] = useState(initial.exclude.join("\n"));
-  const [validation, setValidation] = useState<AlertText>();
+  const [validation, setValidation] = useState<string>();
   const canEdit = permits(settings, "alerts.rules", "write");
   const canRoute = canEdit && permits(settings, "alerts.notifications", "write");
   const routes = mode === "routes";
   const importing = mode === "import";
+  const detection = rule.detection ?? "keywords";
+  const semantic = detection === "semantic";
+  const usesAi = detection !== "keywords";
   const change = (fields: Partial<AlertRule>) => {
     setValidation(undefined);
     setRule(previous => ({...previous, ...fields}));
   };
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
+  function prepareRule(): AlertRule | undefined {
     if (busy || !canEdit || (routes && !canRoute)) return;
+    setValidation(undefined);
     const includeTerms = lines(terms);
     const excludeTerms = lines(exclude);
-    if (!includeTerms.length || includeTerms.length > 30 || excludeTerms.length > 30 ||
+    if ((!semantic && !includeTerms.length) || includeTerms.length > 30 || excludeTerms.length > 30 ||
       [...includeTerms, ...excludeTerms].some(term => term.length > 120 || !/[\p{L}\p{N}]/u.test(term))) {
-      setValidation("invalidTerms");
+      setValidation(semantic ? ai("invalidExamples") : t("invalidTerms"));
+      return;
+    }
+    const intent = rule.intent?.trim() ?? "";
+    const minConfidence = rule.minConfidence ?? 80;
+    if (usesAi && (intent.length < 5 || intent.length > 600)) {
+      setValidation(ai("invalidIntent"));
+      return;
+    }
+    if (usesAi && (!Number.isInteger(minConfidence) || minConfidence < 50 || minConfidence > 100)) {
+      setValidation(ai("invalidConfidence"));
       return;
     }
     if (!!rule.startTime !== !!rule.endTime || (rule.startTime && rule.startTime === rule.endTime)) {
-      setValidation("invalidTime");
+      setValidation(t("invalidTime"));
       return;
     }
     if (rule.recipientIds.length > 50 || rule.destinationIds.length > 20) {
-      setValidation("routingLimit");
+      setValidation(t("routingLimit"));
       return;
     }
-    onSave({...rule, terms: includeTerms, exclude: excludeTerms, name: rule.name.trim(),
-      actionText: rule.actionText.trim(), enabled: importing ? false : rule.enabled});
+    return {...rule, terms: includeTerms, exclude: excludeTerms, name: rule.name.trim(),
+      ...(usesAi && {intent, minConfidence}),
+      actionText: rule.actionText.trim(), enabled: importing ? false : rule.enabled};
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const draft = prepareRule();
+    if (draft) onSave(draft);
   }
 
   const scheduleActive = Boolean(rule.startTime || rule.endTime);
@@ -109,8 +134,20 @@ export function AlertRuleEditor({settings, initial, users, directory, mode, busy
   return <form className="ac-rule" onSubmit={submit}>
     {!routes && <fieldset disabled={busy || !canEdit}>
       <div className="ac-form-grid">
-        <label className="ac-wide">{t("name")}
+        <label>{t("name")}
           <input required maxLength={120} pattern=".*\S.*" value={rule.name} onChange={e => change({name: e.target.value})} />
+        </label>
+        <label>{ai("detection")}
+          <select value={detection} onChange={e => {
+            const next = e.target.value as AlertDetection;
+            change({detection: next,
+              ...(next === "semantic" && {logic: "any", minCount: 1, match: "contains"}),
+              ...(next === "verify" && rule.logic === "absent" && {logic: "any"}),
+              ...(next === "keywords" && {intent: "", minConfidence: 80})});
+          }}>
+            {(["keywords", "verify", "semantic"] as const).map(key =>
+              <option key={key} value={key}>{ai(key)}</option>)}
+          </select>
         </label>
         <label>{t("severity")}
           <select value={rule.severity} onChange={e => change({severity: e.target.value as AlertRule["severity"]})}>
@@ -122,16 +159,24 @@ export function AlertRuleEditor({settings, initial, users, directory, mode, busy
             {(["any", "customer", "agent"] as const).map(key => <option key={key} value={key}>{t(key)}</option>)}
           </select>
         </label>
-        <label>{t("terms")}<textarea rows={3} value={terms} placeholder={t("onePerLine")} required
+        {usesAi && <div className="ac-wide ac-intent">
+          <label>{ai("intent")}
+            <textarea required rows={3} minLength={5} maxLength={600} value={rule.intent ?? ""}
+              placeholder={ai(semantic ? "semanticExample" : "verifyExample")}
+              aria-describedby="ac-intent-note" onChange={e => change({intent: e.target.value})}/>
+          </label>
+          <small id="ac-intent-note">{ai(semantic ? "semanticHelp" : "verifyHelp")} {ai("usage")}</small>
+        </div>}
+        <label>{semantic ? ai("examples") : t("terms")}<textarea rows={3} value={terms} placeholder={t("onePerLine")} required={!semantic}
           onChange={e => {setTerms(e.target.value); setValidation(undefined);}} /></label>
         <label>{t("exceptions")}<textarea rows={3} value={exclude} placeholder={t("onePerLine")}
           onChange={e => {setExclude(e.target.value); setValidation(undefined);}} /></label>
-        <label>{t("logic")}
+        {!semantic && <><label>{t("logic")}
           <select value={rule.logic} onChange={e => change({logic: e.target.value as AlertRule["logic"],
             ...(e.target.value === "absent" && {minCount: 1})})}>
             <option value="any">{t("matchAny")}</option>
             <option value="all">{t("matchAll")}</option>
-            <option value="absent">{t("missing")}</option>
+            {!usesAi && <option value="absent">{t("missing")}</option>}
           </select>
         </label>
         <label>{t("match")}
@@ -141,7 +186,7 @@ export function AlertRuleEditor({settings, initial, users, directory, mode, busy
             <option value="fuzzy">{t("fuzzy")}</option>
           </select>
           {rule.match === "fuzzy" && <small>{t("fuzzyHint")}</small>}
-        </label>
+        </label></>}
         <label>{t("language")}
           <select value={rule.language} onChange={e => change({language: e.target.value})}>
             <option value="">{t("any")}</option>
@@ -150,9 +195,13 @@ export function AlertRuleEditor({settings, initial, users, directory, mode, busy
             <option value="ru">Русский</option>
           </select>
         </label>
-        {rule.logic !== "absent" && <label>{t("count")}
+        {!semantic && rule.logic !== "absent" && <label>{t("count")}
           <input type="number" min={1} max={1000} value={rule.minCount || ""} required
             onChange={e => change({minCount: Number(e.target.value)})} />
+        </label>}
+        {usesAi && <label className={semantic ? undefined : "ac-wide"}>{ai("minConfidence")} (%)
+          <input type="number" required min={50} max={100} step={1} value={(rule.minConfidence ?? 80) || ""}
+            onChange={e => change({minConfidence: Number(e.target.value)})}/>
         </label>}
         <label className="ac-wide">{t("actionText")}<textarea rows={2} value={rule.actionText} maxLength={500}
           onChange={e => change({actionText: e.target.value})} /></label>
@@ -220,8 +269,11 @@ export function AlertRuleEditor({settings, initial, users, directory, mode, busy
           </div>
         </details>
       </fieldset>}
+    {!routes && canEdit && permits(settings, "calls") && permits(settings, "calls.details") &&
+      <AlertPreview settings={settings} usesAi={usesAi} busy={busy} prepareRule={prepareRule}
+        revision={JSON.stringify([rule, terms, exclude])} onDenied={onSimulationDenied}/>}
     <footer className="ac-actions">
-      {(validation || error) && <div role="alert">{validation ? t(validation) : error}</div>}
+      {(validation || error) && <div role="alert">{validation || error}</div>}
       {!routes && !importing && <label className="ac-check"><input type="checkbox" checked={rule.enabled}
         disabled={!canEdit || busy} onChange={e => change({enabled: e.target.checked})} />{t("enableRule")}</label>}
       <button className="secondary-button" type="button" disabled={busy} onClick={onClose}>{t("cancel")}</button>

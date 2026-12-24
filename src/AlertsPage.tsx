@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "./i18n";
 import { permits } from "./permissions";
 import { alertMessages, type AlertText } from "./alertMessages";
+import { intelligenceMessages } from "./AlertIntelligence";
 import { AlertRuleEditor, blankRule, browserRules, UserField } from "./AlertRuleEditor";
 import {
   fetchAlerts, fetchAlertHistory, fetchAlertRules, saveAlertRule, updateAlert, severities,
@@ -22,6 +23,7 @@ type Translate = ReturnType<typeof alertMessages>;
 
 const pageSize = 25;
 const events: Record<string, AlertText> = {
+  evaluationFailed: "evaluationFailed", evaluationSkipped: "evaluationSkipped",
   open: "open", acknowledged: "acknowledged", resolved: "resolved", falsePositive: "false_positive",
   assigned: "assigned", created: "created", escalated: "escalated", delivered: "delivered", retry: "retry",
   failed: "failed", ruleCreated: "ruleCreated", ruleUpdated: "ruleUpdated", read: "read",
@@ -93,6 +95,7 @@ function Review({item, users, settings, save, onOpenCall, busy, error, history}:
   const change = (action: AlertAction["action"]) => save({
     version: item.version, action, note: note.trim() || undefined, ...(action === "assign" && {assignedToId: owner}),
   });
+  const ai = intelligenceMessages(useI18n().locale);
   const speaker = item.speaker === "agent" || item.speaker === "customer" ? t(item.speaker) : t("unknown");
   return <div className="ac-review">
     <div className="ac-row">
@@ -112,9 +115,11 @@ function Review({item, users, settings, save, onOpenCall, busy, error, history}:
       {item.resolvedAt && <div><dt>{statusLabel(t, item.status)}</dt><dd><When value={item.resolvedAt} /></dd></div>}
     </dl>
     {permits(settings, "calls.details") && <section className="ac-evidence">
-      <h3>{item.count ? t("matched") : t("noPhrase")}</h3>
+      <h3>{item.detection === "semantic" || item.detection === "verify" ? ai(item.detection) :
+        item.count ? t("matched") : t("noPhrase")}</h3>
       {!!item.term && <strong>{item.term}</strong>}
-      <small>{speaker} · {t("occurrences")} {item.count}</small>
+      <small>{speaker}{item.detection !== "semantic" && <> · {t("occurrences")} {item.count}</>}
+        {item.confidence != null && <> · {ai("confidence")} {item.confidence}%</>}</small>
       {item.excerpt && <blockquote>{item.excerpt}</blockquote>}
       <button type="button" className="ac-link"
         onClick={() => onOpenCall(item.conversationId, item.startSeconds)}>
@@ -204,6 +209,7 @@ function Filters({filters, change, directory}: {
 }
 
 function Inbox({data, inspect}: {data: AlertPage; inspect: (item: AlertItem) => void}) {
+  const ai = intelligenceMessages(useI18n().locale);
   const t = alertMessages(useI18n().locale);
   return <table className="ac-table">
     <thead><tr>
@@ -214,7 +220,9 @@ function Inbox({data, inspect}: {data: AlertPage; inspect: (item: AlertItem) => 
         <td><button className="ac-link" onClick={() => inspect(item)}>
           {item.unread && <span className="ac-dot" aria-label={t("unread")} role="img"/>}
           {item.name}
-        </button><small>{item.agent ? item.agent + " · " : ""}{item.conversationId}</small></td>
+        </button><small>{item.agent ? item.agent + " · " : ""}{item.conversationId}</small>
+          {item.confidence != null && item.detection && <small>{ai(item.detection)} · {ai("confidence")} {item.confidence}%</small>}
+        </td>
         <td data-label={t("severity")}><SeverityBadge level={item.severity} /></td>
         <td data-label={t("status")}><div>{statusLabel(t, item.status)}
           {item.escalatedAt ? <small className="ac-urgent">{t("escalated")}</small> :
@@ -233,6 +241,7 @@ function RuleList({directory, routes, users, canEdit, open}: {
   open: (editor: Editor) => void;
 }) {
   const t = alertMessages(useI18n().locale);
+  const ai = intelligenceMessages(useI18n().locale);
   if (!directory.rules.length) return <div className="empty-state ac-empty">
     <h3>{t("noRules")}</h3><p>{t(routes ? "routingMissing" : "rulesHint")}</p>
   </div>;
@@ -269,8 +278,10 @@ function RuleList({directory, routes, users, canEdit, open}: {
             </> : <>
               <td data-label={t("conditions")}><div>
                 <SeverityBadge level={rule.severity}/>
-                <small>{t(rule.logic === "any" ? "matchAny" : rule.logic === "absent" ? "missing" : "matchAll")}</small>
-                <span className="ac-truncate">{rule.terms.join(", ")}</span>
+                {rule.detection && rule.detection !== "keywords" ?
+                  <small>{ai(rule.detection)} · ≥ {rule.minConfidence ?? 80}%</small> :
+                  <small>{t(rule.logic === "any" ? "matchAny" : rule.logic === "absent" ? "missing" : "matchAll")}</small>}
+                <span className="ac-truncate">{rule.detection === "semantic" ? rule.intent : rule.terms.join(", ")}</span>
               </div></td>
               <td data-label={t("speaker")}>{t(rule.speaker)}</td>
             </>}
@@ -335,7 +346,8 @@ function Workspace({settings, onUnauthorized, onOpenCall, onChange, initialId, i
       const known: Record<string, AlertText> = {
         "Choose an active user with access to this call and alerts.": "invalidUser",
         "Choose active recipients with calls, alerts and any required QA permissions.": "invalidUser",
-        "Configure the alert SMTP server before enabling email.": "noMail",
+        "Configure SMTP in Settings before enabling email.": "noMail",
+        "Enable external redaction before activating AI alerts.": "needsRedaction",
         "Select an email recipient.": "chooseRecipient",
         "Select active alert workflow destinations.": "invalidDestination",
         "The company rule limit has been reached.": "ruleLimit",
@@ -518,7 +530,7 @@ function Workspace({settings, onUnauthorized, onOpenCall, onChange, initialId, i
     {editor && directory && data &&
       <Dialog title={editor.mode === "routes" ? editor.rule.name : editor.mode === "import" ? t("import") :
         editor.rule.id ? canEdit ? t("editRule") : editor.rule.name : t("create")} close={close} busy={busy}>
-        <AlertRuleEditor settings={settings} initial={editor.rule} users={data.users} directory={directory}
+        <AlertRuleEditor onSimulationDenied={failure} settings={settings} initial={editor.rule} users={data.users} directory={directory}
           mode={editor.mode} busy={busy} error={modalIssue && t(modalIssue)} onClose={close}
           onSave={rule => void mutate(() => saveAlertRule(session, rule))}/>
       </Dialog>}
