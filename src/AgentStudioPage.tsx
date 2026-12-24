@@ -1,0 +1,583 @@
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
+import type { AppSettings } from "./types";
+import { useI18n } from "./i18n";
+import {
+  getStudioHistory, listStudioAgents, listStudioCompanies, newAgentDraft,
+  saveStudioAgent, setStudioArchived, StudioError,
+  type AgentDraft, type StudioAgent, type StudioAudit, type StudioCompany, type StudioLanguage,
+} from "./agentStudioApi";
+import { studioMessages, type StudioMessage } from "./agentStudioMessages";
+import "./agentStudio.css";
+import { flowText } from "./studioFlowMessages";
+import { chatText } from "./studioChatMessages";
+
+const StudioFlowBuilder = lazy(() => import("./StudioFlowBuilder").then(module => ({default: module.StudioFlowBuilder})));
+const StudioChat = lazy(() => import("./StudioChat").then(module => ({default: module.StudioChat})));
+const StudioApiBuilder = lazy(() => import("./StudioApiBuilder").then(module => ({default: module.StudioApiBuilder})));
+
+type Props = {
+  settings: AppSettings;
+  onUnauthorized: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+};
+
+const languages: StudioLanguage[] = ["hy", "ru", "en"];
+const sections = ["profile", "messages", "settings", "history"] as const;
+type Section = typeof sections[number];
+type Editor = { original: StudioAgent | null; initial: AgentDraft; draft: AgentDraft };
+type FieldsProps = { draft: AgentDraft; change: (patch: Partial<AgentDraft>) => void };
+type Translator = ReturnType<typeof studioMessages>;
+
+const glyphs = {
+  add: "M12 5v14M5 12h14",
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6",
+  agent: "M12 3v4M5 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM9 12v2m6-2v2",
+  archive: "M3 4h18v4H3zM5 8v12h14V8M10 12h4",
+  restore: "M4 4v6h6M4 10a8 8 0 1 1 2 8",
+  check: "m5 12 4 4L19 6",
+  moon: "M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z",
+  sun: "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5",
+  history: "M3 5v5h5M4 9a9 9 0 1 1 1 9M12 7v5l3 2",
+} as const;
+
+function Icon({ name }: { name: keyof typeof glyphs }) {
+  return <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+    strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={glyphs[name]} /></svg>;
+}
+
+function Avatar({ name }: { name: string }) {
+  const parts = name.trim().split(/\s+/).slice(0, 2);
+  return <span className="as-avatar" aria-hidden="true">
+    {name.trim() ? parts.map(part => Array.from(part)[0]).join("").toUpperCase() : <Icon name="agent" />}
+  </span>;
+}
+
+function failure(error: unknown, onUnauthorized: Props["onUnauthorized"], fallback: StudioMessage): StudioMessage {
+  if (error instanceof StudioError) {
+    if (error.status === 401) onUnauthorized();
+    if (error.status === 401 || error.status === 403) return "noAccess";
+    if (error.status === 412 || error.status === 404) return "stale";
+    if (error.code === "duplicate_name") return "duplicate";
+    if (error.code === "storage_unavailable") return "offline";
+    if (error.status === 400 || error.status === 422) return "invalid";
+  }
+  return fallback;
+}
+
+function validate(draft: AgentDraft): [Section, StudioMessage] | undefined {
+  if (!draft.name.trim()) return ["profile", "requiredName"];
+  if (draft.fallback === "transfer" && !draft.transferTarget.trim()) return ["settings", "requiredTarget"];
+  if (!Number.isFinite(draft.temperature) || draft.temperature < 0 || draft.temperature > 2 ||
+      !Number.isInteger(draft.maxTurns) || draft.maxTurns < 1 || draft.maxTurns > 1000 ||
+      !Number.isInteger(draft.maxDurationSeconds) || draft.maxDurationSeconds < 1 || draft.maxDurationSeconds > 86400) {
+    return ["settings", "invalidLimits"];
+  }
+}
+
+function ProfileFields({ draft, change }: FieldsProps) {
+  const t = studioMessages(useI18n().locale);
+  const prose = (key: "description" | "personality" | "businessObjective" | "systemInstructions",
+    label: StudioMessage, hint: StudioMessage, rows: number) => (
+    <label>{t(label)}
+      <textarea rows={rows} maxLength={key === "systemInstructions" ? 16000 : 2000}
+        value={draft[key]} onChange={event => change({ [key]: event.target.value })} placeholder={t(hint)} />
+    </label>
+  );
+  return <>
+    <label>{t("name")}
+      <input required maxLength={120} value={draft.name} placeholder={t("nameHint")}
+        onChange={event => change({ name: event.target.value })} />
+    </label>
+    {prose("description", "description", "descriptionHint", 2)}
+    <div className="as-pair">
+      {prose("personality", "personality", "personalityHint", 3)}
+      {prose("businessObjective", "objective", "objectiveHint", 3)}
+    </div>
+    {prose("systemInstructions", "instructions", "instructionsHint", 6)}
+    <p className="as-hint">{t("secrets")}</p>
+  </>;
+}
+
+function MessageFields({ draft, change, disabled }: FieldsProps & { disabled: boolean }) {
+  const t = studioMessages(useI18n().locale);
+  const [language, setLanguage] = useState(draft.defaultLanguage);
+  const enabled = draft.supportedLanguages;
+  function toggle(code: StudioLanguage, checked: boolean) {
+    if (code === draft.defaultLanguage) return;
+    change({ supportedLanguages: checked ? [...enabled, code] : enabled.filter(item => item !== code) });
+    if (checked) setLanguage(code);
+    else if (code === language) setLanguage(draft.defaultLanguage);
+  }
+
+  return <>
+    <fieldset className="as-fields" disabled={disabled}>
+      <div>
+        <h3>{t("languages")}</h3>
+        <div className="as-languages">
+          {languages.map(code => <label key={code} className="as-check">
+            <input type="checkbox" checked={enabled.includes(code)} disabled={code === draft.defaultLanguage}
+              onChange={event => toggle(code, event.target.checked)} />{t(code)}
+          </label>)}
+        </div>
+      </div>
+      <div className="as-pair">
+        <label>{t("defaultLanguage")}
+          <select value={draft.defaultLanguage} onChange={event => {
+            const code = event.target.value as StudioLanguage;
+            change({ defaultLanguage: code });
+            setLanguage(code);
+          }}>
+            {enabled.map(code => <option key={code} value={code}>{t(code)}</option>)}
+          </select>
+        </label>
+        <div className="as-auto">
+          <label className="as-check">
+            <input type="checkbox" checked={draft.autoDetectLanguage}
+              onChange={event => change({ autoDetectLanguage: event.target.checked })} />
+            {t("auto")}
+          </label>
+          <p className="as-hint">{t("autoHint")}</p>
+        </div>
+      </div>
+    </fieldset>
+    <div className="as-divider" />
+    <div className="as-row">
+      <h3>{t("messageLanguage")}</h3>
+      <div className="as-segment" role="group" aria-label={t("messageLanguage")}>
+        {enabled.map(code => <button key={code} type="button" aria-pressed={code === language}
+          onClick={() => setLanguage(code)}>{t(code)}</button>)}
+      </div>
+    </div>
+    {(["greeting", "goodbye"] as const).map(key => <label key={key}>{t(key)}
+      <textarea lang={language} rows={4} disabled={disabled} maxLength={2000} value={draft[key][language]}
+        onChange={event => change({ [key]: { ...draft[key], [language]: event.target.value } })} />
+    </label>)}
+  </>;
+}
+
+function SettingsFields({ draft, change }: FieldsProps) {
+  const t = studioMessages(useI18n().locale);
+  function numeric(field: "temperature" | "maxDurationSeconds" | "maxTurns", label: StudioMessage,
+    min: number, max: number, step: number | "any" = 1) {
+    return <label>{t(label)}
+      <input type="number" min={min} max={max} step={step} required placeholder={min + " – " + max}
+        value={Number.isFinite(draft[field]) ? draft[field] : ""}
+        onChange={event => change({ [field]: event.target.valueAsNumber })} />
+      <small className="as-hint" aria-hidden="true">{min} – {max}</small>
+    </label>;
+  }
+
+  return <>
+    <p className="as-notice">{t("declarative")}</p>
+    <h3>{t("providers")}</h3>
+    <div className="as-pair">
+      <label>{t("model")}
+        <input value={draft.model} maxLength={120} placeholder={t("companyDefault")}
+          onChange={event => change({ model: event.target.value })} />
+      </label>
+      <label>{t("voice")}
+        <select value={draft.voiceEngine} onChange={e => change({ voiceEngine: e.target.value as AgentDraft["voiceEngine"] })}>
+          <option value="company">{t("companyDefault")}</option>
+          <option value="pocket">Pocket TTS</option><option value="higgs">Higgs TTS</option>
+        </select>
+      </label>
+    </div>
+    <h3>{t("limits")}</h3>
+    <div className="as-trio">
+      {numeric("temperature", "temperature", 0, 2, "any")}
+      {numeric("maxTurns", "maxTurns", 1, 1000)}
+      {numeric("maxDurationSeconds", "duration", 1, 86400)}
+    </div>
+    <div className="as-pair">
+      <label>{t("fallback")}
+        <select value={draft.fallback} onChange={e => change({ fallback: e.target.value as AgentDraft["fallback"] })}>
+          {(["clarify", "transfer", "end"] as const).map(item => <option key={item} value={item}>{t(item)}</option>)}
+        </select>
+      </label>
+      {draft.fallback === "transfer" && <label>{t("destination")}
+        <input required maxLength={160} value={draft.transferTarget} onChange={e => change({ transferTarget: e.target.value })} />
+      </label>}
+    </div>
+    <h3>{t("privacy")}</h3>
+    <div className="as-pair">
+      <label>{t("mode")}
+        <select value={draft.processingMode} onChange={e => change({ processingMode: e.target.value as AgentDraft["processingMode"] })}>
+          <option value="localOnly">{t("local")}</option><option value="approvedExternal">{t("approved")}</option>
+        </select>
+      </label>
+      <label>{t("record")}
+        <select value={draft.recordingPolicy} onChange={e => change({ recordingPolicy: e.target.value as AgentDraft["recordingPolicy"] })}>
+          <option value="off">{t("off")}</option><option value="explicitConsent">{t("consent")}</option>
+        </select>
+      </label>
+    </div>
+  </>;
+}
+
+function AgentHistory({ agent, settings, onUnauthorized }: Props & { agent: StudioAgent }) {
+  const { locale, formatDate } = useI18n();
+  const t = studioMessages(locale);
+  const [rows, setRows] = useState<StudioAudit[] | null>(null);
+  const [error, setError] = useState<StudioMessage | null>(null);
+  const [retry, setRetry] = useState(0);
+  const auth = useEffectEvent(() => ({ settings, onUnauthorized }));
+
+  useEffect(() => {
+    const { settings, onUnauthorized } = auth();
+    const controller = new AbortController();
+    getStudioHistory(settings, agent.companyId, agent.id, controller.signal).then(events => {
+      if (!controller.signal.aborted) setRows(events);
+    }).catch(reason => {
+      if (!controller.signal.aborted) setError(failure(reason, onUnauthorized, "loadError"));
+    });
+    return () => controller.abort();
+  }, [agent.id, agent.companyId, retry]);
+
+  if (error) return <div role="alert" className="as-alert">{t(error)}
+    <button type="button" onClick={() => { setError(null); setRetry(retry + 1); }}>{t("retry")}</button>
+  </div>;
+  if (!rows) return <p role="status">{t("loading")}</p>;
+  if (!rows.length) return <p>{t("emptyHistory")}</p>;
+  return <ol className="as-history">
+    {rows.map(item => <li key={item.revision}>
+      <Icon name="history" />
+      <div>
+        <strong>{t(item.action)}</strong>
+        <small>{t("user")} #{item.actorUserId} · {t("revision")} {item.revision}</small>
+      </div>
+      <time dateTime={item.occurredAt}>{formatDate(item.occurredAt, { dateStyle: "medium", timeStyle: "short" })}</time>
+    </li>)}
+  </ol>;
+}
+
+function ThemeButton({ dark, onClick, t }: { dark: boolean; onClick: () => void; t: Translator }) {
+  return <button type="button" aria-label={t(dark ? "lightMode" : "darkMode")} onClick={onClick}>
+    <Icon name={dark ? "sun" : "moon"} />
+  </button>;
+}
+
+export function AgentStudioPage(props: Props) {
+  const { baseUrl, companyId, userId } = props.settings;
+  return <StudioSession key={JSON.stringify([baseUrl, companyId, userId])} {...props} />;
+}
+
+function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
+  const { locale, formatDate } = useI18n();
+  const t = studioMessages(locale);
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
+  const [companies, setCompanies] = useState<StudioCompany[]>([]);
+  const [companyId, setCompanyId] = useState<number | null>(null);
+  const [agents, setAgents] = useState<StudioAgent[] | null>(null);
+  const [reload, setReload] = useState(0);
+  const [loadError, setLoadError] = useState<StudioMessage | null>(null);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [section, setSection] = useState<Section>("profile");
+  const [archived, setArchived] = useState(false);
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [workflow, setWorkflow] = useState(false);
+  const [chat, setChat] = useState(false);
+  const [apiBuilder, setApiBuilder] = useState(false);
+  const [apiDirty, setApiDirty] = useState(false);
+  const [workflowDirty, setWorkflowDirty] = useState(false);
+  const wf = flowText(locale);
+  const [error, setError] = useState<StudioMessage | null>(null);
+  const [notice, setNotice] = useState<StudioMessage | null>(null);
+  const pending = useRef(false);
+  const request = useRef<{ draft: AgentDraft; key: string } | null>(null);
+  const mounted = useRef(true);
+  const auth = useEffectEvent(() => ({ settings, onUnauthorized }));
+
+  const agent = editor?.original;
+  const dirty = Boolean(editor && JSON.stringify(editor.draft) !== JSON.stringify(editor.initial));
+  const locked = busy || Boolean(agent?.archived);
+  const loading = !agents && !loadError;
+  const currentCompany = companies.find(item => item.id === companyId);
+
+  function open(next?: StudioAgent, initial?: AgentDraft) {
+    const draft = next?.draft ?? initial;
+    setEditor(draft ? { original: next ?? null, initial: draft, draft } : null);
+    setSection("profile");
+    setError(null);
+    setNotice(null);
+    request.current = null;
+  }
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!dirty && !busy && !apiDirty) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty, busy, apiDirty]);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty || busy || workflowDirty || apiDirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, busy, workflowDirty, apiDirty, onDirtyChange]);
+
+  const loaded = useEffectEvent((rows: StudioAgent[]) => {
+    setAgents(rows);
+    const selected = rows.find(item => item.id === agent?.id) ?? rows.find(item => item.archived === archived);
+    if (selected) setArchived(selected.archived);
+    open(selected);
+  });
+
+  useEffect(() => {
+    const { settings, onUnauthorized } = auth();
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      try {
+        if (companyId == null) {
+          const options = await listStudioCompanies(settings, signal);
+          if (signal.aborted) return;
+          if (!options.length) { setLoadError("noAccess"); return; }
+          setCompanies(options);
+          setCompanyId((options.find(item => item.id === Number(settings.companyId)) ?? options[0]).id);
+        } else {
+          const rows = await listStudioAgents(settings, companyId, signal);
+          if (!signal.aborted) loaded(rows);
+        }
+      } catch (reason) {
+        if (!signal.aborted) setLoadError(failure(reason, onUnauthorized, "loadError"));
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [companyId, reload]);
+
+  const pool = agents ?? [];
+  const archiveCount = pool.filter(item => item.archived).length;
+  const normalizedQuery = query.trim().toLowerCase();
+  const filtered = pool.filter(item => item.archived === archived &&
+    (item.draft.name + " " + item.draft.description).toLowerCase().includes(normalizedQuery));
+
+  function canLeave() {
+    return !pending.current && (!dirty || window.confirm(t("confirmDiscard")));
+  }
+
+  function changeCompany(id: number) {
+    if (!canLeave()) return;
+    setAgents(null);
+    setQuery("");
+    setArchived(false);
+    open();
+    setLoadError(null);
+    setCompanyId(id);
+  }
+
+  function refresh() {
+    if (!canLeave()) return;
+    setLoadError(null);
+    setAgents(null);
+    setReload(count => count + 1);
+  }
+
+  function change(patch: Partial<AgentDraft>) {
+    if (!editor || locked) return;
+    setEditor({ ...editor, draft: { ...editor.draft, ...patch } });
+    setNotice(null);
+    if (error !== "stale") setError(null);
+  }
+
+  function create() {
+    if (!canLeave()) return;
+    setQuery("");
+    setArchived(false);
+    open(undefined, newAgentDraft(locale));
+  }
+
+  function selectGroup(group: boolean) {
+    if (group === archived || !canLeave()) return;
+    setQuery("");
+    setArchived(group);
+    open(pool.find(item => item.archived === group));
+  }
+
+  async function commit(action: "save" | "archive" | "restore") {
+    if (pending.current || !editor || !companyId || !agents || error === "stale") return;
+    const { draft, original } = editor;
+    if (action === "save") {
+      if (locked || !dirty) return;
+      const invalid = validate(draft);
+      if (invalid) { setSection(invalid[0]); setError(invalid[1]); return; }
+    } else if (!original || dirty || (action === "archive" && !window.confirm(t("confirmArchive")))) return;
+
+    pending.current = true;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      let result: StudioAgent;
+      if (action === "save") {
+        if (request.current?.draft !== draft) request.current = { draft, key: crypto.randomUUID() };
+        result = await saveStudioAgent(settings, companyId, draft, original, request.current.key);
+      } else {
+        if (!original) return;
+        result = await setStudioArchived(settings, companyId, original, action === "archive");
+      }
+      if (!mounted.current) return;
+      setAgents([result, ...agents.filter(item => item.id !== result.id)]);
+      setArchived(result.archived);
+      setQuery("");
+      open(result);
+      if (action === "save") setSection(section);
+      setNotice(action === "archive" ? "archived" : action === "restore" ? "restored" : "saved");
+    } catch (reason) {
+      if (mounted.current) setError(failure(reason, onUnauthorized, "saveError"));
+    } finally {
+      pending.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+
+  const fields = editor && { draft: editor.draft, change };
+  if (apiBuilder && agent) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
+    <Suspense fallback={<p role="status">{t("loading")}</p>}>
+      <StudioApiBuilder key={agent.id} settings={settings} agent={agent} onDirtyChange={setApiDirty}
+        onExit={() => setApiBuilder(false)} onUnauthorized={onUnauthorized} />
+    </Suspense>
+  </section>;
+  if (chat && agent) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
+    <Suspense fallback={<p role="status">{t("loading")}</p>}>
+      <StudioChat key={agent.id} settings={settings} agent={agent} onExit={() => setChat(false)}
+        onUnauthorized={onUnauthorized} />
+    </Suspense>
+  </section>;
+  if (workflow && agent) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
+    <Suspense fallback={<p role="status">{t("loading")}</p>}>
+      <StudioFlowBuilder key={agent.id} settings={settings} agent={agent} onDirtyChange={setWorkflowDirty}
+        onExit={() => setWorkflow(false)} onUnauthorized={onUnauthorized} />
+    </Suspense>
+  </section>;
+  return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
+    <header className="as-row as-top">
+      <div>
+        <h1>Agent Studio</h1>
+        <p className="as-hint">{t("subtitle")}</p>
+      </div>
+      <div className="as-actions">
+        {companies.length > 1 ? <select aria-label={t("company")} value={companyId ?? ""} disabled={busy}
+          onChange={event => changeCompany(Number(event.target.value))}>
+          {companies.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+        </select> : currentCompany && <span className="as-company">{currentCompany.name}</span>}
+        <ThemeButton dark={dark} t={t} onClick={() => setDark(!dark)} />
+        <button className="as-primary" type="button" disabled={busy || !agents} onClick={create}>
+          <Icon name="add" />{t("newAgent")}
+        </button>
+      </div>
+    </header>
+    {loadError ? <div role="alert" className="as-alert">
+      {t(loadError)}<button type="button" onClick={refresh}>{t("retry")}</button>
+    </div> : loading ? <p role="status">{t("loading")}</p> :
+      <div className="as-layout">
+        <aside className="as-catalog" aria-label={t("agents")}>
+          <div className="as-segment">
+            <button type="button" disabled={busy} aria-pressed={!archived} aria-label={t("drafts")}
+              onClick={() => selectGroup(false)}>{t("drafts")} <span>{pool.length - archiveCount}</span></button>
+            <button type="button" disabled={busy} aria-pressed={archived} aria-label={t("archiveGroup")}
+              onClick={() => selectGroup(true)}>{t("archiveGroup")} <span>{archiveCount}</span></button>
+          </div>
+          <div className="as-search">
+            <Icon name="search" />
+            <input type="search" aria-label={t("search")} value={query} placeholder={t("search")}
+              onChange={event => setQuery(event.target.value)} />
+          </div>
+          <div className="as-list">
+            {filtered.map(item => (
+              <button key={item.id} type="button" disabled={busy} aria-current={item.id === agent?.id}
+                aria-label={item.draft.name} onClick={() => {
+                  if (item.id !== agent?.id && canLeave()) open(item);
+                }}>
+                <Avatar name={item.draft.name} />
+                <span className="as-truncate">
+                  <strong>{item.draft.name}</strong>
+                  <small>{item.draft.supportedLanguages.join(" · ").toUpperCase()} · {t("revision")} {item.revision}</small>
+                </span>
+              </button>
+            ))}
+            {!filtered.length && <div className="as-hint">
+              {t(normalizedQuery ? "noResults" : archived ? "emptyArchive" : "empty")}
+              {normalizedQuery && <button type="button" onClick={() => setQuery("")}>{t("clearSearch")}</button>}
+            </div>}
+          </div>
+        </aside>
+
+        {editor && fields ? <form className="as-editor" autoComplete="off" noValidate
+          onSubmit={event => { event.preventDefault(); void commit("save"); }}>
+          <header className="as-row as-editor-head">
+            <div className="as-identity">
+              <Avatar name={editor.draft.name} />
+              <div className="as-truncate">
+                <h2>{editor.draft.name.trim() || t("newAgent")}</h2>
+                {agent && <small>{t("revision")} {agent.revision} · <time dateTime={agent.updatedAt}>
+                  {formatDate(agent.updatedAt, { dateStyle: "medium", timeStyle: "short" })}
+                </time></small>}
+              </div>
+            </div>
+            <span className="as-badge">{t(archived ? "archivedBadge" : "draft")}</span>
+          </header>
+
+          <div className="as-tabs" role="group" aria-label={t("sections")}>
+            {sections.map(key => (key !== "history" || agent) && <button key={key} type="button" disabled={busy}
+              aria-pressed={section === key} onClick={() => setSection(key)}>{t(key)}</button>)}
+            {agent && <button type="button" disabled={busy || dirty} title={dirty ? wf("saveAgent") : undefined}
+              onClick={() => setWorkflow(true)}>{wf("workflow")}</button>}
+            {agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? wf("saveAgent") : undefined}
+              onClick={() => setApiBuilder(true)}>API Builder</button>}
+            {agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? t("save") : undefined}
+              onClick={() => setChat(true)}>{chatText(locale)("chat")}</button>}
+          </div>
+          <div className="as-body" key={agent?.id ?? "new"}>
+            {archived && <p className="as-notice">{t("archivedHint")}</p>}
+            {section === "profile" && <fieldset className="as-fields" disabled={locked}><ProfileFields {...fields} /></fieldset>}
+            {section === "messages" && <MessageFields {...fields} disabled={locked} />}
+            {section === "settings" && <fieldset className="as-fields" disabled={locked}><SettingsFields {...fields} /></fieldset>}
+            {section === "history" && agent && <AgentHistory key={agent.revision}
+              settings={settings} agent={agent} onUnauthorized={onUnauthorized} />}
+          </div>
+          <footer className="as-footer">
+            {error && <div role="alert" className="as-alert">{t(error)}
+              {error === "stale" && <button type="button" onClick={refresh}>{t("reload")}</button>}
+            </div>}
+            <div className="as-row">
+              <div className="as-actions">
+                {agent && !archived && !dirty && <button type="button" className="as-secondary" disabled={busy || error === "stale"}
+                  onClick={() => void commit("archive")}><Icon name="archive" />{t("archive")}</button>}
+                <span className="as-hint" role="status">
+                  {busy ? t("saving") : notice ? t(notice) : dirty ? t("editing") : null}
+                </span>
+              </div>
+              <div className="as-actions">
+                {archived ? <button type="button" className="as-primary" disabled={busy || error === "stale"}
+                  onClick={() => void commit("restore")}><Icon name="restore" />{t("restore")}</button> :
+                  <>
+                    {(!agent || dirty) && <button type="button" disabled={busy} onClick={() => {
+                      if (canLeave()) open(agent ?? pool.find(item => !item.archived));
+                    }}>{t(agent ? "discard" : "cancel")}</button>}
+                    <button type="submit" className="as-primary" disabled={busy || !dirty || error === "stale"}>
+                      <Icon name="check" />{t("save")}
+                    </button>
+                  </>}
+              </div>
+            </div>
+          </footer>
+        </form> : <div className="as-empty">
+          <span className="as-avatar"><Icon name={archived ? "archive" : "agent"} /></span>
+          <h2>{t(archived ? "archiveGroup" : "drafts")}</h2>
+          <p className="as-hint">{t(archived ? "emptyArchive" : "empty")}</p>
+          <button type="button" onClick={archived ? () => selectGroup(false) : create}>
+            {archived ? t("drafts") : t("createFirst")}
+          </button>
+        </div>}
+      </div>}
+  </section>;
+}

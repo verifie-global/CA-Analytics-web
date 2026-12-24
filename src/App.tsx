@@ -4,6 +4,8 @@ import {
   KeyboardEvent,
   MouseEvent,
   ReactNode,
+  lazy,
+  Suspense,
   useEffect,
   useMemo,
   useRef,
@@ -94,6 +96,7 @@ import type {
   LocaleCode,
 } from "./types";
 
+const AgentStudioPage = lazy(() => import("./AgentStudioPage").then(module => ({ default: module.AgentStudioPage })));
 const STORAGE_KEY = "ca-analytics-settings";
 const HEADER_GRAPHIC_STORAGE_KEY = "ca-analytics-header-graphic";
 const HEADER_GRAPHIC_COLLAPSED_STORAGE_KEY = "ca-analytics-header-graphic-collapsed";
@@ -101,6 +104,7 @@ const KEYWORD_RULES_STORAGE_KEY = "ca-analytics-keyword-rules";
 
 export type AppRoute =
   | "dashboard"
+  | "agent-studio"
   | "reports"
   | "qa-profile"
   | "workflow-automations"
@@ -113,6 +117,7 @@ export type AppRoute =
   | "processing-settings";
 type AppNavKey =
   | "dashboard"
+  | "agent-studio"
   | "reports"
   | "upload"
   | "record"
@@ -524,6 +529,10 @@ export const getRouteFromPath = (pathName: string, hash = ""): AppRoute => {
 
   if (pathName === "/admin/stt-settings" || pathName === "/admin/stt-settings/") {
     return "processing-settings";
+  }
+
+  if (pathName === "/agent-studio" || pathName === "/agent-studio/") {
+    return "agent-studio";
   }
 
   if (pathName === "/settings/workflow-automations") {
@@ -1495,6 +1504,9 @@ const NavIcon = ({ name }: { name: AppNavKey }) => {
       {name === "processing" && (
         <path d="M4 6h5m4 0h7M4 12h10m4 0h2M4 18h2m4 0h10M9 4v4m5 2v4m-8 2v4" {...common} />
       )}
+      {name === "agent-studio" && (
+        <path d="M12 3v4M5 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM9 12v2m6-2v2M1 12v3m22-3v3" {...common} />
+      )}
       {name === "workflow" && (
         <path
           d="M5 7h5m4 0h5M5 17h5m4 0h5M10 7a2 2 0 1 0 4 0 2 2 0 0 0-4 0ZM10 17a2 2 0 1 0 4 0 2 2 0 0 0-4 0ZM12 9v6"
@@ -1802,6 +1814,8 @@ function App() {
   });
   const [draftSettings, setDraftSettings] = useState<AppSettings>(settings);
   const datasetWorkspaceRef = useRef<DatasetWorkspace | null>(null);
+  const studioDirty = useRef(false);
+  const confirmLeaveStudio = () => !studioDirty.current || window.confirm(t("Discard unsaved agent changes?"));
   useEffect(() => {
     const protectDatasetDrafts = (event: BeforeUnloadEvent) => {
       if (datasetWorkspaceRef.current?.drafts.size) {
@@ -1953,8 +1967,11 @@ function App() {
     );
 
   const navigateTo = (route: AppRoute) => {
+    if (currentRoute === "agent-studio" && (route === currentRoute || !confirmLeaveStudio())) return;
     const nextPath =
-      route === "dataset-studio"
+      route === "agent-studio"
+        ? "/agent-studio"
+        : route === "dataset-studio"
         ? "/dataset-studio"
         : route === "processing-settings"
         ? "/admin/processing-settings"
@@ -2023,12 +2040,17 @@ function App() {
 
   useEffect(() => {
     const handlePopState = () => {
-      setCurrentRoute(getRouteFromPath(window.location.pathname, window.location.hash));
+      const next = getRouteFromPath(window.location.pathname, window.location.hash);
+      if (currentRoute === "agent-studio" && next !== currentRoute && !confirmLeaveStudio()) {
+        window.history.pushState({}, "", "/agent-studio");
+        return;
+      }
+      setCurrentRoute(next);
     };
 
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
+  }, [currentRoute, t]);
 
   useEffect(
     () => () => {
@@ -2510,6 +2532,8 @@ function App() {
   const canReviewKnowledge = settings.userId != null && !!settings.accessToken && !settings.apiToken;
   const canManageQaScore = hasAdminAccess;
   const canManageProcessing = hasAdminAccess && !settings.apiToken && settings.userId != null;
+  const canManageStudio = hasAdminAccess && !settings.apiToken && settings.userId != null &&
+    settings.userRole?.trim().toLowerCase() === "admin";
   const activeQaScoreMaximum =
     qaScoringSettings?.qaScoreMaximum ??
     qaProfile?.qaScoreMaximum ??
@@ -3544,6 +3568,7 @@ function App() {
   };
 
   const handleLogout = () => {
+    if (currentRoute === "agent-studio" && !confirmLeaveStudio()) return;
     datasetAccess.revoke();
     if (audioUrl) {
       URL.revokeObjectURL(audioUrl);
@@ -4290,6 +4315,12 @@ function App() {
       active: currentRoute === "reports",
       onClick: () => navigateTo("reports"),
     },
+    ...(canManageStudio ? [{
+      key: "agent-studio" as const,
+      label: "Agent Studio",
+      active: currentRoute === "agent-studio",
+      onClick: () => navigateTo("agent-studio"),
+    }] : []),
     ...(hasDatasetStudioAccess ? [{
       key: "dataset" as const,
       label: "Dataset Studio",
@@ -4362,7 +4393,7 @@ function App() {
   ];
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-studio-active={currentRoute === "agent-studio" && canManageStudio ? "true" : undefined}>
       <aside className="sidebar">
         <div className="sidebar-brand">
           <EyeLogo />
@@ -4373,18 +4404,19 @@ function App() {
               <button
                 type="button"
                 className={`nav-item ${item.active ? "nav-item-active" : ""}`}
+                aria-labelledby={currentRoute === "agent-studio" ? `nav-${item.key}` : undefined}
                 onClick={item.onClick}
               >
                 <NavIcon name={item.key} />
-                <span>{item.label}</span>
+                <span id={`nav-${item.key}`}>{item.label}</span>
               </button>
             </Fragment>
           ))}
         </nav>
         <div className="sidebar-foot">
-          <button type="button" className="nav-item" onClick={handleLogout}>
+          <button type="button" className="nav-item" aria-labelledby={currentRoute === "agent-studio" ? "nav-logout" : undefined} onClick={handleLogout}>
             <NavIcon name="logout" />
-            <span>Log out</span>
+            <span id="nav-logout">Log out</span>
           </button>
           <LanguageSelector
             className="sidebar-language-selector"
@@ -4679,6 +4711,23 @@ function App() {
             </section>
           ) : (
             <AccountPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
+          )
+        ) : currentRoute === "agent-studio" ? (
+          canManageStudio ? (
+            <Suspense fallback={<section className="panel" role="status">{t("Loading...")}</section>}>
+              <AgentStudioPage
+                key={`${settings.baseUrl}:${settings.companyId}:${settings.userId}`}
+                settings={settings}
+                onUnauthorized={handleUnauthorizedSession}
+                onDirtyChange={dirty => { studioDirty.current = dirty; }}
+              />
+            </Suspense>
+          ) : (
+            <section className="panel permission-denied" role="alert">
+              <h1>{t("Permission denied")}</h1>
+              <p>{t("Sign in as a company administrator to manage AI agents.")}</p>
+              <button type="button" onClick={() => navigateTo("dashboard")}>{t("Return to dashboard")}</button>
+            </section>
           )
         ) : currentRoute === "processing-settings" ? (
           canManageProcessing ? (

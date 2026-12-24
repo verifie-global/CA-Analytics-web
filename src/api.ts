@@ -82,6 +82,7 @@ import type {
 
 export type RequestError = Error & {
   status?: number;
+  code?: string;
   fieldErrors?: Record<string, string>;
 };
 
@@ -231,11 +232,16 @@ export async function request<T>(
 
   if (!response.ok) {
     const text = await response.text();
-    throw createRequestError(
+    const error = createRequestError(
       parseRequestErrorMessage(text, `Request failed with status ${response.status}`),
       response.status,
       parseRequestFieldErrors(text),
     );
+    try {
+      const code: unknown = JSON.parse(text)?.code;
+      if (typeof code === "string") error.code = code;
+    } catch { /* A plain-text response has no error code. */ }
+    throw error;
   }
 
   if (response.status === 204) {

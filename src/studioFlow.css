@@ -1,0 +1,82 @@
+.agent-studio .wf-builder {
+  --wf-green: #08796b;
+  --wf-light: #e5f5ef;
+  --wf-surface: color-mix(in srgb, var(--panel) 50%, var(--bg));
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
+}
+.agent-studio[data-theme=dark] .wf-builder { --wf-green: #77e2c5; --wf-light: #153d39; }
+.wf-heading h2 { overflow-wrap: anywhere; max-width: 460px; }
+.wf-heading .as-actions { min-width: 0; }
+.agent-studio .wf-run, .wf-pass { color: var(--wf-green); background: var(--wf-light); border-color: transparent; }
+.wf-tools, .wf-tabs, .wf-palette, .wf-replies, .wf-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.wf-tools { border-block: 1px solid var(--line); padding: 8px 0; }
+.wf-spacer { flex: 1; }
+.agent-studio .wf-tools select { width: auto; max-width: 230px; padding: .35rem .6rem; font-size: .82rem; min-height: 34px; }
+.agent-studio .wf-tools input[hidden] { display: none; }
+.agent-studio :is(.wf-tools, .wf-tabs, .wf-palette) button {
+  border-radius: 8px; padding: .38rem .54rem; min-height: 34px; font-size: .79rem;
+  background: transparent; border: 1px solid transparent; color: var(--as-muted);
+}
+.agent-studio .wf-tools .wf-icon { width: 34px; padding: 0; font-size: 1.2rem; color: var(--ink); }
+.agent-studio .wf-builder button:disabled { cursor: default; opacity: .48; }
+.wf-content { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 12px; align-items: start; }
+.wf-side, .wf-board { min-width: 0; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); overflow: hidden; }
+.wf-board { display: grid; grid-template-columns: minmax(0,1fr); }
+.wf-palette { gap: 2px; padding: 8px; border-bottom: 1px solid var(--line); }
+.agent-studio .wf-palette button { gap: 5px; color: var(--ink); font-size: .77rem; padding: .28rem .45rem; }
+.wf-symbol { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 7px; background: color-mix(in srgb, currentColor 12%, white); }
+.wf-surface { position: relative; height: clamp(450px, 59vh, 850px); background: var(--wf-surface); }
+.wf-caption { padding: .65rem .85rem; border-top: 1px solid var(--line); }
+.agent-studio .wf-tabs { padding: .6rem; border-bottom: 1px solid var(--line); gap: 3px; }
+.agent-studio .wf-tabs button { flex: auto; min-height: 30px; }
+.agent-studio .wf-tabs button[aria-pressed=true], .agent-studio .wf-trace button[aria-current=true] { background: var(--blue-row); color: var(--blue-ink); }
+.wf-panel { padding: 14px; max-height: max(470px, 65vh); overflow-y: auto; scrollbar-width: thin; }
+.wf-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; }
+.wf-stack label { display: grid; gap: .4rem; font-size: .81rem; }
+.wf-version { display: grid; gap: 5px; font-size: .85rem; padding-top: .85rem; border-top: 1px solid var(--line); }
+.wf-version button { justify-self: start; }
+.wf-pager { justify-content: space-between; font-variant-numeric: tabular-nums; }
+.wf-preview, .wf-pass { display: grid; gap: .35rem; padding: 12px; border-radius: 10px; }
+.wf-preview { background: var(--surface-alt); }
+.wf-preview p { white-space: pre-wrap; }
+.wf-trace { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.agent-studio .wf-trace button { display: grid; grid-template-columns: auto 1fr auto; justify-content: start; text-align: left; padding: 6px 8px; width: 100%; border: 0; }
+.wf-trace button span:first-child { min-width: 18px; font: .75rem var(--font-mono); color: var(--as-muted); }
+.agent-studio button.wf-issue { display: grid; text-align: start; justify-content: start; background: var(--pink-row); color: var(--pink-ink); border: none; font-weight: 400; }
+.agent-studio .wf-disconnect { position: absolute; top: 10px; left: 10px; z-index: 6; }
+.agent-studio .react-flow {
+  --xy-background-color: transparent; --xy-controls-button-background-color: var(--panel);
+  --xy-controls-button-color: var(--ink); --xy-minimap-background-color: var(--panel);
+  --xy-controls-button-border-color: var(--line); --xy-controls-button-background-color-hover: var(--surface-alt);
+}
+.agent-studio .react-flow__controls button { border-radius: 0; min-height: 30px; width: 30px; padding: 6px; border-width: 0 0 1px; }
+.agent-studio .react-flow__node-step { width: 198px; }
+.wf-card { position: relative; color: var(--ink); background: var(--panel); border: 1.5px solid var(--line-strong);
+  box-shadow: 0 2px 8px #1328420c; border-radius: 12px; padding: 10px 12px; font-size: 13px; }
+.wf-card.selected { border-color: var(--as-primary); box-shadow: 0 0 0 3px var(--blue-soft); }
+.wf-card.visited { border-color: #0a9479; }
+.wf-card.active { box-shadow: 0 0 0 4px #19ad8c3f; background: var(--wf-light); }
+.wf-card.invalid { border-color: var(--pink-ink); background: var(--pink-row); }
+.wf-card-head { display: flex; align-items: center; gap: 7px; }
+.wf-card-head strong, .wf-card p, .wf-port span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; min-width: 0; }
+.agent-studio .wf-card p { margin-top: 5px; font-size: 12px; color: var(--as-muted); }
+.wf-port { position: relative; display: flex; justify-content: end; gap: 6px; color: var(--as-muted); margin-top: 6px; font-size: 11.5px; line-height: 18px; }
+.agent-studio .wf-card .react-flow__handle {
+  background: var(--as-primary); width: 12px; height: 12px; border: 2px solid var(--panel); box-shadow: 0 0 0 1px var(--line-strong);
+}
+.wf-card .react-flow__handle-right { right: -13px; }
+.wf-card .react-flow__handle-left { left: -1px; }
+@container studio (max-width: 840px) {
+  .wf-content { grid-template-columns: minmax(0,1fr); }
+  .wf-surface { height: clamp(320px, 48vh, 520px); }
+  .wf-panel { max-height: none; }
+  .wf-palette { flex-wrap: nowrap; overflow: auto; scrollbar-width: thin; }
+  .agent-studio .wf-palette button { flex: none; }
+  .wf-spacer { display: none; }
+}
+@container studio (max-width: 520px) {
+  .agent-studio .wf-heading .as-actions { gap: 6px; }
+  .agent-studio .wf-heading button { font-size: .78rem; padding-inline: .55rem; }
+  .wf-surface .react-flow__minimap { display: none; }
+  .agent-studio .wf-tools select { max-width: 145px; }
+}

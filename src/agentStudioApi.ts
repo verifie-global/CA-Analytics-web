@@ -1,0 +1,112 @@
+import { request, type RequestError } from "./api";
+import type { AppSettings } from "./types";
+
+export type StudioLanguage = "en" | "hy" | "ru";
+export type StudioCompany = { id: number; name: string };
+export type AgentDraft = {
+  name: string;
+  description: string;
+  personality: string;
+  systemInstructions: string;
+  businessObjective: string;
+  supportedLanguages: StudioLanguage[];
+  defaultLanguage: StudioLanguage;
+  autoDetectLanguage: boolean;
+  greeting: Record<StudioLanguage, string>;
+  goodbye: Record<StudioLanguage, string>;
+  temperature: number;
+  maxTurns: number;
+  maxDurationSeconds: number;
+  fallback: "clarify" | "transfer" | "end";
+  transferTarget: string;
+  recordingPolicy: "off" | "explicitConsent";
+  processingMode: "localOnly" | "approvedExternal";
+  voiceEngine: "company" | "pocket" | "higgs";
+  model: string;
+};
+
+export type StudioAgent = {
+  id: string; companyId: number; revision: number; archived: boolean;
+  createdAt: string; updatedAt: string; draft: AgentDraft;
+};
+export type StudioAudit = {
+  action: "created" | "updated" | "archived" | "restored";
+  actorUserId: number; revision: number; occurredAt: string;
+};
+
+export function newAgentDraft(language: StudioLanguage): AgentDraft {
+  return {
+    name: "", description: "", personality: "", systemInstructions: "", businessObjective: "",
+    supportedLanguages: [language], defaultLanguage: language, autoDetectLanguage: true,
+    greeting: { en: "", hy: "", ru: "" }, goodbye: { en: "", hy: "", ru: "" },
+    temperature: 0.2, maxTurns: 50, maxDurationSeconds: 900,
+    fallback: "clarify", transferTarget: "", recordingPolicy: "off",
+    processingMode: "localOnly", voiceEngine: "company", model: "",
+  };
+}
+
+export class StudioError extends Error {
+  constructor(public readonly status: number, public readonly code: string) {
+    super(code);
+    this.name = "StudioError";
+  }
+}
+
+async function call<T>(settings: AppSettings, companyId: number, suffix: string, options?: RequestInit) {
+  if (!Number.isSafeInteger(companyId) || companyId < 1) throw new StudioError(400, "invalid_company");
+  try {
+    return await request<T>(settings, `/api/companies/${companyId}/agent-studio/${suffix}`, {
+      cache: "no-store", credentials: "omit", redirect: "error", ...options,
+    });
+  } catch (error) {
+    if (options?.signal?.aborted) throw error;
+    const { status, code } = error as RequestError;
+    throw new StudioError(status || 0, code || "request_failed");
+  }
+}
+
+export { call as callStudio };
+
+export const listStudioCompanies = (settings: AppSettings, signal?: AbortSignal) =>
+  call<StudioCompany[]>(settings, Number(settings.companyId), "companies", { signal });
+
+export async function listStudioAgents(settings: AppSettings, companyId: number, signal?: AbortSignal) {
+  const agents = await call<StudioAgent[]>(settings, companyId, "agents", { signal });
+  if (agents.some(agent => agent.companyId !== companyId)) throw new StudioError(403, "invalid_company");
+  return agents;
+}
+
+const agentPath = (id: string) => `agents/${encodeURIComponent(id)}`;
+export const getStudioHistory = (settings: AppSettings, companyId: number, id: string, signal?: AbortSignal) =>
+  call<StudioAudit[]>(settings, companyId, agentPath(id) + "/history", { signal });
+
+async function write(
+  settings: AppSettings, companyId: number, agent: StudioAgent | null,
+  suffix: string, init: RequestInit,
+) {
+  if (agent && agent.companyId !== companyId) throw new StudioError(403, "invalid_company");
+  const result = await call<StudioAgent>(settings, companyId, suffix, init);
+  if (result.companyId !== companyId || (agent && result.id !== agent.id)) {
+    throw new StudioError(409, "invalid_response");
+  }
+  return result;
+}
+
+export function saveStudioAgent(
+  settings: AppSettings, companyId: number, draft: AgentDraft, existing: StudioAgent | null, requestId: string,
+) {
+  return write(settings, companyId, existing, existing ? agentPath(existing.id) : "agents", {
+    method: existing ? "PUT" : "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(existing ? { "If-Match": `"${existing.revision}"` } : { "Idempotency-Key": requestId }),
+    },
+    body: JSON.stringify(draft),
+  });
+}
+
+export function setStudioArchived(settings: AppSettings, companyId: number, agent: StudioAgent, archived: boolean) {
+  return write(settings, companyId, agent, agentPath(agent.id) + (archived ? "/archive" : "/restore"), {
+    method: "POST", headers: { "If-Match": `"${agent.revision}"` },
+  });
+}

@@ -1,0 +1,76 @@
+.sb-builder :is(.as-catalog, .as-editor, .as-list, .sb-operations, .as-actions, .as-identity) { min-width: 0; }
+.sb-builder .as-layout.sb-single { grid-template-columns: minmax(0, 1fr); max-width: 940px; margin-inline: auto; }
+.sb-builder .as-top button[aria-pressed="true"] { background: var(--blue-row); color: var(--blue-ink); }
+.sb-builder :is(input, select, textarea) { width: 100%; max-width: 100%; }
+.sb-builder label:not(.as-check) { align-content: start; }
+.sb-builder .as-check input { width: 17px; }
+.sb-builder .as-list small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sb-builder input[hidden] { display: none; }
+.sb-builder .sb-upload {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 1rem;
+  padding: clamp(2rem, 5cqi, 4rem) 1rem;
+  background: var(--surface-alt);
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+}
+.sb-upload svg { color: var(--blue-ink); }
+.sb-operations, .sb-builder .sb-pairs { display: grid; gap: .65rem; }
+.sb-builder .sb-operations { max-height: 55dvh; overflow: auto; padding: .3rem; margin: -.3rem; }
+.sb-builder .sb-operations button {
+  justify-content: flex-start;
+  gap: .9rem;
+  padding: .9rem 1rem;
+  text-align: left;
+  min-width: 0;
+  border-color: var(--line);
+}
+.sb-builder .sb-operations button > span:last-child { margin-left: auto; font-size: 1.35rem; color: var(--blue-ink); }
+.sb-builder .sb-method {
+  display: inline-block;
+  flex: none;
+  min-width: 4.25rem;
+  padding: .38rem .5rem;
+  border-radius: 6px;
+  background: var(--blue-row);
+  color: var(--blue-ink);
+  font: 600 .75rem/1.15 var(--font-mono);
+  text-align: center;
+}
+.sb-builder .sb-method[data-method="GET"] { background: color-mix(in srgb, #169766 12%, var(--panel)); color: #08734c; }
+[data-theme="dark"] .sb-builder .sb-method[data-method="GET"] { color: #72e0b4; }
+.sb-builder .sb-method[data-method="DELETE"] { background: var(--pink-row); color: var(--pink-ink); }
+.sb-builder .sb-method-row, .sb-builder .sb-pair {
+  display: grid;
+  grid-template-columns: minmax(7.4rem, 22%) minmax(0, 1fr);
+  gap: .75rem;
+}
+.sb-builder .sb-pair { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 40px; }
+.sb-builder .sb-pair button { font-size: 1.1rem; color: var(--as-muted); }
+.sb-builder .sb-inputs { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(10rem,100%),1fr)); gap: .85rem; }
+.sb-builder .sb-pairs + .sb-pairs { border-top: 1px solid var(--line); padding-top: 1rem; }
+.sb-builder .sb-code, .sb-builder pre, .sb-builder .sb-pair input, .sb-builder code { font: 400 .85rem/1.55 var(--font-mono); }
+.sb-builder .sb-code { resize: vertical; tab-size: 2; }
+.sb-builder .sb-target { display: flex; align-items: center; gap: .8rem; overflow-wrap: anywhere; }
+.sb-builder .sb-result { display: grid; gap: .8rem; min-width: 0; grid-template-columns: minmax(0,1fr); border-top: 1px solid var(--line); padding-top: 1rem; }
+.sb-builder .sb-result > .as-row { padding: .7rem .85rem; border-radius: 10px; background: var(--pink-row); color: var(--pink-ink); }
+.sb-builder .sb-result[data-outcome="success"] > .as-row { background: var(--blue-row); color: var(--blue-ink); }
+.sb-builder .sb-result pre {
+  white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-alt); color: var(--ink);
+  max-height: 24rem; overflow: auto; margin: 0; padding: .9rem; border-radius: 10px;
+}
+.sb-builder .sb-result summary { color: var(--blue-ink); font-weight: 550; cursor: pointer; }
+.sb-builder .sb-result details[open] summary { margin-bottom: .7rem; }
+.sb-builder .sb-result dl { display: grid; margin: 0; }
+.sb-builder .sb-result dl div { display: grid; grid-template-columns: 1fr 2fr; gap: .75rem; padding: .3rem 0; }
+.sb-builder .sb-result dt { color: var(--as-muted); }
+.sb-builder .sb-result dd { margin: 0; font-family: var(--font-mono); }
+@container studio (max-width: 500px) {
+  .sb-builder .sb-method-row { grid-template-columns: minmax(0, 1fr); }
+  .sb-builder .sb-pair { grid-template-columns: minmax(0,1fr) 40px; gap: .45rem; }
+  .sb-builder .sb-pair :nth-child(2) { grid-row: 2; }
+  .sb-builder .sb-pair button { grid-row: 1 / 3; grid-column: 2; }
+  .sb-builder .as-top .as-actions button { flex-grow: 1; }
+}
