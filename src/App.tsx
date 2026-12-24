@@ -4100,6 +4100,15 @@ function App() {
       onClick: openCallDialog,
     },
     {
+      key: "grid",
+      label: "Calls Grid",
+      active: currentRoute === "dashboard" && isHeaderGraphicCollapsed,
+      onClick: () => {
+        navigateTo("dashboard");
+        setIsHeaderGraphicCollapsed(true);
+      },
+    },
+    {
       key: "reports",
       label: "Reports",
       active: currentRoute === "reports",
@@ -4128,15 +4137,6 @@ function App() {
       label: "Keyword rules",
       active: false,
       onClick: () => setIsKeywordManagerOpen(true),
-    },
-    {
-      key: "grid",
-      label: "Calls Grid",
-      active: currentRoute === "dashboard" && isHeaderGraphicCollapsed,
-      onClick: () => {
-        navigateTo("dashboard");
-        setIsHeaderGraphicCollapsed(true);
-      },
     },
     {
       key: "qa",
