@@ -1,0 +1,236 @@
+// @vitest-environment jsdom
+import { StrictMode } from "react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import StudioPhone from "./StudioPhone";
+import { newAgentDraft, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
+import type { ChatOptions, ChatReply } from "./studioChatApi";
+import type { PhoneCall, PhoneEvent } from "./studioPhoneApi";
+
+const ui = vi.hoisted(() => ({ locale: "en" as StudioLanguage }));
+vi.mock("./i18n", () => ({ useI18n: () => ({ locale: ui.locale }) }));
+
+const settings = {
+  baseUrl: "https://studio.invalid", companyId: "1", userId: 8, userRole: "Admin",
+  accessToken: "test-only", apiToken: "",
+};
+const agent: StudioAgent = {
+  id: "test-agent", companyId: 7, archived: false, revision: 3, createdAt: "", updatedAt: "",
+  draft: { ...newAgentDraft("en"), name: "Test desk", supportedLanguages: ["en", "hy", "ru"] },
+};
+const options: ChatOptions = {
+  agentRevision: 3, workflowRevision: 2, workflowValid: true, llmReady: true, external: true, model: "Model",
+  reason: null, provider: "provider", voiceReady: true,
+};
+const greeting: ChatReply = {
+  sessionId: "s1", turn: 0, language: "en", status: "waiting", intent: "start", messages: ["Choose a time"],
+  steps: [{ nodeId: "ask", label: "Time", kind: "collect_data", port: null }],
+  variables: {}, actions: [], source: "local", elapsedMs: 25, llmMs: 0, inputTokens: null, outputTokens: null, costUsd: null,
+};
+const ring: PhoneCall = {
+  sessionId: "s1", sequence: 0, direction: "inbound", state: "ringing", reason: null,
+  remainingMs: 30000, ringMs: 0, talkMs: 0, turns: 0, reply: null,
+};
+const answered: PhoneCall = { ...ring, sequence: 1, state: "connected", ringMs: 2500, reply: greeting };
+const ok = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
+const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+const click = (name: string) => fireEvent.click(button(name));
+const appear = (name: string) => screen.findByRole("button", { name }, { timeout: 8000 });
+
+type Request = { url: string; signal: AbortSignal; data?: Record<string, unknown> };
+function mount(event: (input: PhoneEvent & { sequence: number }) => Response | Promise<Response>, opts = options,
+  initial = ring) {
+  const calls: Request[] = [];
+  const onUnauthorized = vi.fn();
+  const onDirtyChange = vi.fn();
+  vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit) => {
+    const path = new URL(url).pathname;
+    const data = init.body && JSON.parse(String(init.body));
+    calls.push({ url: path, signal: init.signal!, data });
+    if (path.endsWith("/chat")) return ok(opts);
+    if (path.endsWith("/phone/start")) return ok(initial);
+    if (path.endsWith("/phone/event")) return event(data);
+    if (path.endsWith("/close") || path.endsWith("/speak")) return new Response(null, { status: 204 });
+    throw new Error("Unexpected route");
+  }));
+  const view = (a: StudioAgent) => <StrictMode><StudioPhone settings={settings} agent={a}
+    onExit={vi.fn()} onUnauthorized={onUnauthorized} onDirtyChange={onDirtyChange} /></StrictMode>;
+  const rendered = render(view(agent));
+  return {
+    calls, onDirtyChange, onUnauthorized, switchAgent: () => rendered.rerender(view({ ...agent, id: "another" })),
+    unmount: rendered.unmount, events: () => calls.filter(c => c.url.endsWith("/event")).map(c => c.data),
+  };
+}
+
+async function connect() {
+  fireEvent.click(await appear("Simulate call"));
+  fireEvent.click(await appear("Answer"));
+  await appear("Transfer to operator");
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  ui.locale = "en";
+});
+
+describe("Studio phone simulator", () => {
+  it("never connects during ringing and records an unanswered outbound simulation", async () => {
+    const { calls, onDirtyChange } = mount(() => ok({ ...ring, sequence: 1, direction: "outbound",
+      state: "ended", reason: "noAnswer", ringMs: 5400, remainingMs: 0 }), options, { ...ring, direction: "outbound" });
+    await appear("Simulate call");
+    click("Outgoing");
+    fireEvent.change(screen.getByLabelText("Call language"), { target: { value: "hy" } });
+    click("Simulate call");
+    await appear("Answer");
+    expect(calls.at(-1)).toMatchObject({
+      url: "/api/companies/7/agent-studio/agents/test-agent/chat/phone/start",
+      data: { agentRevision: 3, workflowRevision: 2, language: "hy", direction: "outbound", voiceConsent: false },
+    });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    click("No answer");
+    await appear("New call");
+    expect(screen.getByText("00:05", { selector: "dd" })).toBeTruthy();
+    expect(calls.some(c => c.url.endsWith("/speak"))).toBe(false);
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("sends one buffered DTMF event, discards cleared digits and confirms only with 1 or 2", async () => {
+    const { events } = mount(({ sequence }) => sequence === 0 ? ok(answered)
+      : sequence === 1 ? ok({ ...answered, sequence: 2, reply: { ...greeting, turn: 1,
+        actions: ["accepted", "declined"], messages: ["Book this slot?"], visitorEcho: "1239" } })
+      : ok({ ...ring, sequence: 3, state: "ended", reason: "declined", turns: 2, remainingMs: 0 }));
+    await connect();
+    click("7");
+    click("* · Clear digits");
+    expect(button("# · Send digits").disabled).toBe(true);
+    for (const digit of "1239") click(digit);
+    expect(events()).toHaveLength(1);
+    expect(document.body.textContent).not.toContain("1239");
+    click("# · Send digits");
+    await appear("2 · Decline");
+    expect(events()[1]).toEqual({ sessionId: "s1", sequence: 1, kind: "dtmf", value: "1239" });
+    expect(screen.getByRole("log").textContent).not.toContain("1239");
+    click("2 · Decline");
+    await appear("New call");
+    expect(events()[2]).toEqual({ sessionId: "s1", sequence: 2, kind: "dtmf", value: "2" });
+    expect(screen.getByRole("status").textContent).toBe("Customer declined");
+  });
+
+  it("retains only server echoes, handles transfer refusal and never calls live API tools", async () => {
+    const { calls, events } = mount(({ kind, sequence }) => {
+      if (kind === "answer") return ok(answered);
+      if (kind === "speech") return ok({ ...answered, sequence: 2, reply: {
+        ...greeting, messages: ["Check availability"], actions: ["mockTool", "success", "error"], visitorEcho: "•••",
+      } });
+      if (kind === "transfer") return ok({ ...ring, sequence: sequence + 1, state: "transferring" });
+      return ok({ ...answered, sequence: sequence + 1, reply: { ...greeting, messages: ["Welcome back"] } });
+    });
+    await connect();
+    const text = screen.getByRole("textbox");
+    fireEvent.change(text, { target: { value: "synthetic private value" } });
+    fireEvent.keyDown(text, { key: "Enter" });
+    await appear("Use saved mock response");
+    const transcript = within(screen.getByRole("log"));
+    expect(transcript.getByText("•••")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("synthetic private value");
+    click("Use saved mock response");
+    await appear("1");
+    click("Transfer to operator");
+    await appear("Operator unavailable");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    click("Operator unavailable");
+    await appear("1");
+    expect(events().map(e => e?.kind)).toEqual(["answer", "speech", "action", "transfer", "unavailable"]);
+    expect(calls.every(c => /\/chat(?:\/phone\/(?:start|event))?$/.test(c.url))).toBe(true);
+  });
+
+  it("requires separate voice opt-in and does not open voice during ringing or transfer", async () => {
+    const { calls } = mount(({ kind }) => kind === "answer" ? ok(answered)
+      : ok({ ...ring, sequence: 2, state: "transferring" }));
+    const consent = await screen.findByRole("checkbox", { name: /Enable voice/ });
+    fireEvent.click(consent);
+    click("Simulate call");
+    await appear("Answer");
+    expect(calls.at(-1)?.data?.voiceConsent).toBe(true);
+    expect(calls.some(c => c.url.endsWith("/speak"))).toBe(false);
+    click("Answer");
+    await appear("Dictate");
+    await waitFor(() => expect(calls.some(c => c.url.endsWith("/speak"))).toBe(true));
+    click("Transfer to operator");
+    await appear("Transfer accepted");
+    expect(screen.queryByText("Dictate")).toBeNull();
+    expect(calls.some(c => /listen|transcribe/.test(c.url))).toBe(false);
+  });
+
+  it("plays a final reply without an active mic and releases it on restart", async () => {
+    const { calls } = mount(({ kind }) => kind === "answer" ? ok(answered)
+      : ok({ ...answered, sequence: 2, state: "ended", reason: "completed", remainingMs: 0, turns: 1,
+        reply: { ...greeting, turn: 1, status: "completed", messages: ["Thank you"] } }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Enable voice/ }));
+    await connect();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "noon" } });
+    click("Send");
+    await appear("New call");
+    await waitFor(() => expect(calls.some(c => c.url.endsWith("/speak") && c.data?.turn === 1)).toBe(true));
+    expect(screen.queryByText("Dictate")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(calls.some(c => c.url.endsWith("/close"))).toBe(false);
+    click("New call");
+    await appear("Simulate call");
+    expect(calls.some(c => c.url.endsWith("/close"))).toBe(true);
+  });
+
+  it("releases active calls on scope changes and rejects responses for a different session", async () => {
+    const { calls, switchAgent } = mount(() => ok({ ...answered, sessionId: "wrong-call" }));
+    fireEvent.click(await appear("Simulate call"));
+    await appear("Answer");
+    switchAgent();
+    await appear("Simulate call");
+    expect(calls.some(c => c.url.endsWith("/close") && c.data?.sessionId === "s1")).toBe(true);
+    expect(screen.queryByRole("timer")).toBeNull();
+    click("Simulate call");
+    fireEvent.click(await appear("Answer"));
+    await appear("New call");
+    expect(screen.getByRole("alert").textContent).toContain("progressed");
+    expect(screen.queryByText("Choose a time")).toBeNull();
+  });
+
+  it("does not start an invalid workflow and honors Armenian interface labels", async () => {
+    ui.locale = "hy";
+    const { calls } = mount(() => ok(answered), { ...options, workflowValid: false });
+    expect((await appear("Նմանակել զանգը") as HTMLButtonElement).disabled).toBe(true);
+    expect(calls.every(c => c.url.endsWith("/chat"))).toBe(true);
+  });
+
+  it("interrupts a pending response and releases the session on hangup", async () => {
+    const { calls } = mount(({ kind }) => kind === "answer" ? ok(answered) : new Promise<Response>(() => {}));
+    await connect();
+    click("Transfer to operator");
+    const event = calls.at(-1);
+    click("Hang up");
+    await appear("New call");
+    expect(event?.signal.aborted).toBe(true);
+    expect(calls.at(-1)?.url).toMatch(/\/chat\/close$/);
+  });
+
+  it("closes the active session when the page is hidden for navigation", async () => {
+    const { calls } = mount(() => ok(answered));
+    await connect();
+    fireEvent(window, new Event("pagehide"));
+    await appear("New call");
+    expect(calls.at(-1)).toMatchObject({ url: "/api/companies/7/agent-studio/agents/test-agent/chat/close",
+      data: { sessionId: "s1" } });
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("expires unanswered calls on the server deadline", async () => {
+    const { events } = mount(() => ok({ ...ring, sequence: 1, state: "ended", remainingMs: 0, reason: "timeout" }),
+      options, { ...ring, remainingMs: 10 });
+    fireEvent.click(await appear("Simulate call"));
+    await appear("New call");
+    expect(events()).toEqual([{ sessionId: "s1", sequence: 0, kind: "hangup" }]);
+  });
+});

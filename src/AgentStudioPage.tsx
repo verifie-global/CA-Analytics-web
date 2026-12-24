@@ -12,9 +12,11 @@ import { PhraseStatus, StudioPhrases, validPhrases } from "./StudioPhrases";
 import { flowText } from "./studioFlowMessages";
 import { chatText } from "./studioChatMessages";
 import { generatorText } from "./studioGeneratorMessages";
+import { phoneText } from "./studioPhoneMessages";
 
 const StudioFlowBuilder = lazy(() => import("./StudioFlowBuilder").then(module => ({default: module.StudioFlowBuilder})));
 const StudioChat = lazy(() => import("./StudioChat").then(module => ({default: module.StudioChat})));
+const StudioPhone = lazy(() => import("./StudioPhone"));
 const StudioGenerator = lazy(() => import("./StudioGenerator"));
 const StudioKnowledge = lazy(() => import("./StudioKnowledge"));
 const StudioApiBuilder = lazy(() => import("./StudioApiBuilder").then(module => ({default: module.StudioApiBuilder})));
@@ -282,6 +284,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   const [busy, setBusy] = useState(false);
   const [workflow, setWorkflow] = useState(false);
   const [chat, setChat] = useState(false);
+  const [phone, setPhone] = useState(false);
   const [generator, setGenerator] = useState<"create" | "edit" | null>(null);
   const [knowledge, setKnowledge] = useState(false);
   const [apiBuilder, setApiBuilder] = useState(false);
@@ -474,6 +477,12 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
         onExit={() => setApiBuilder(false)} onUnauthorized={onUnauthorized} />
     </Suspense>
   </section>;
+  if (phone && agent) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
+    <Suspense fallback={<p role="status">{t("loading")}</p>}>
+      <StudioPhone key={agent.id} settings={settings} agent={agent} onDirtyChange={setApiDirty}
+        onExit={() => { setApiDirty(false); setPhone(false); }} onUnauthorized={onUnauthorized} />
+    </Suspense>
+  </section>;
   if (chat && agent) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
     <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <StudioChat key={agent.id} settings={settings} agent={agent} onExit={() => setChat(false)}
@@ -570,6 +579,8 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
               onClick={() => setKnowledge(true)}>{chatText(locale)("knowledge")}</button>}
             {agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? t("save") : undefined}
               onClick={() => setChat(true)}>{chatText(locale)("chat")}</button>}
+            {agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? t("save") : undefined}
+              onClick={() => setPhone(true)}>{phoneText(locale)("title")}</button>}
           </div>
           <div className="as-body" key={agent?.id ?? "new"}>
             {archived && <p className="as-notice">{t("archivedHint")}</p>}

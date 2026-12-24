@@ -46,6 +46,39 @@ afterEach(() => {
 });
 
 describe("Agent Studio", () => {
+  it("opens the phone simulator for a saved agent and releases its ringing session on return", async () => {
+    const root = "/api/companies/7/agent-studio/agents";
+    const chat = root + "/" + initial.id + "/chat";
+    const closed: string[] = [];
+    const { onDirtyChange } = mount((path, init) => {
+      if (path === root) return json([initial]);
+      if (path === chat) return json({
+        agentRevision: initial.revision, workflowRevision: 2, workflowValid: true, voiceReady: false,
+      });
+      if (path === chat + "/phone/start") return json({
+        sessionId: "first", sequence: 0, direction: "inbound", state: "ringing", reason: null,
+        remainingMs: 30000, ringMs: 0, talkMs: 0, turns: 0, reply: null,
+      });
+      if (path === chat + "/close") {
+        closed.push(JSON.parse(String(init.body)).sessionId);
+        return new Response(null, { status: 204 });
+      }
+      return json({}, 404);
+    });
+    await screen.findByDisplayValue("Help desk");
+    change("Agent name", "Unsaved change");
+    expect((button("Phone simulator") as HTMLButtonElement).disabled).toBe(true);
+    change("Agent name", "Help desk");
+    click("Phone simulator");
+    fireEvent.click(await screen.findByRole("button", { name: "Simulate call" }, { timeout: 8000 }));
+    await screen.findByRole("button", { name: "Answer" });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    click("Back to agent");
+    await screen.findByDisplayValue("Help desk");
+    await waitFor(() => expect(closed).toEqual(["first"]));
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  });
+
   it("creates a local-only multilingual draft using the current session and retries the same create safely", async () => {
     const writes: RequestInit[] = [];
     mount((url, init) => {

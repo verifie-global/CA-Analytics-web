@@ -1,0 +1,60 @@
+import { callStudio, StudioError, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
+import type { ChatReply } from "./studioChatApi";
+import type { AppSettings } from "./types";
+
+export type CallDirection = "inbound" | "outbound";
+export type PhoneStart = {
+  agentRevision: number; workflowRevision: number; language: StudioLanguage;
+  direction: CallDirection; voiceConsent: boolean;
+};
+
+const outcomes = [
+  "busy", "noAnswer", "abandoned", "hangup", "completed", "declined", "cancelled", "limit", "transferred", "timeout",
+] as const;
+export const mockActions = ["mockTool", "success", "error"] as const;
+export type MockAction = typeof mockActions[number];
+export type PhoneEvent =
+  | { kind: "answer" | "busy" | "noAnswer" | "hangup" | "transfer" | "transferred" | "unavailable" }
+  | { kind: "speech" | "dtmf"; value: string }
+  | { kind: "action"; value: MockAction };
+
+export type PhoneCall = {
+  sessionId: string; sequence: number; direction: CallDirection;
+  state: "ringing" | "connected" | "transferring" | "ended";
+  reason: typeof outcomes[number] | null;
+  ringMs: number; talkMs: number; remainingMs: number; turns: number; reply: ChatReply | null;
+};
+
+export function studioPhoneApi(settings: AppSettings, agent: StudioAgent) {
+  const chat = "agents/" + encodeURIComponent(agent.id) + "/chat/";
+  const root = chat + "phone/";
+  async function submit(
+    path: string, signal: AbortSignal, body: PhoneStart | (PhoneEvent & { sessionId: string; sequence: number }),
+    direction: CallDirection, current?: PhoneCall,
+  ) {
+    const next = await callStudio<PhoneCall>(settings, agent.companyId, root + path, {
+      method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    if (!next?.sessionId || next.direction !== direction ||
+        ![next.ringMs, next.talkMs, next.remainingMs, next.turns].every(n => Number.isSafeInteger(n) && n >= 0) ||
+        !["ringing", "connected", "transferring", "ended"].includes(next.state) ||
+        (current ? next.sessionId !== current.sessionId || next.sequence !== current.sequence + 1
+          : next.sequence !== 0 || next.state !== "ringing") ||
+        (next.reply && next.reply.sessionId !== next.sessionId) ||
+        (next.state === "ringing" && next.reply) || (next.state === "connected" && !next.reply) ||
+        (next.reason && !outcomes.some(value => value === next.reason))) {
+      throw new StudioError(409, "stale_session");
+    }
+    return next;
+  }
+  return {
+    // A page refresh can otherwise cancel the final close. Ownership and expiry remain server-enforced.
+    close: (sessionId: string) => callStudio<void>(settings, agent.companyId, chat + "close", {
+      method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
+      body: JSON.stringify({ sessionId }),
+    }),
+    start: (signal: AbortSignal, input: PhoneStart) => submit("start", signal, input, input.direction),
+    event: (signal: AbortSignal, call: PhoneCall, event: PhoneEvent) =>
+      submit("event", signal, { sessionId: call.sessionId, sequence: call.sequence, ...event }, call.direction, call),
+  };
+}

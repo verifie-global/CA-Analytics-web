@@ -1,0 +1,362 @@
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import type { AppSettings } from "./types";
+import { useI18n } from "./i18n";
+import { StudioError, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
+import { studioMessages } from "./agentStudioMessages";
+import { kindTitle } from "./studioFlowModel";
+import { flowText } from "./studioFlowMessages";
+import { chatText } from "./studioChatMessages";
+import { studioChatApi, type ChatOptions, type ChatReply } from "./studioChatApi";
+import { StudioVoice, VoiceConsent, type VoiceControls } from "./StudioVoice";
+import { studioPhoneApi, type CallDirection, type PhoneCall, type PhoneEvent } from "./studioPhoneApi";
+import { phoneText, type PhoneLabel } from "./studioPhoneMessages";
+import { PhoneIcon, PhonePanel, duration } from "./StudioPhonePanel";
+import "./studioChat.css";
+import "./studioPhone.css";
+
+type Props = {
+  settings: AppSettings;
+  agent: StudioAgent;
+  onExit: () => void;
+  onUnauthorized: () => void;
+  onDirtyChange: (dirty: boolean) => void;
+};
+
+type Entry = {
+  label: string; at: number; echo?: string; messages: string[];
+  language?: StudioLanguage; citation?: ChatReply["citation"];
+};
+type Snapshot = { call: PhoneCall; received: number; submitted: number };
+
+function Transcript({ entries }: { entries: Entry[] }) {
+  const { locale } = useI18n();
+  const c = chatText(locale);
+  const t = phoneText(locale);
+  const log = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [entries]);
+  return <div className="sc-log sp-log" role="log" aria-label={t("events")} aria-live="polite"
+    aria-relevant="additions" tabIndex={0} ref={log}>
+    {entries.map(({ label, messages, language, echo, at, citation }, i) => <div className="sp-entry" key={i}>
+      <div className="sp-event"><span>{duration(at)}</span>{label}</div>
+      {echo && <div className="sc-line" data-speaker="you"><small>{t("customer")}</small><p dir="auto">{echo}</p></div>}
+      {messages.map((message, j) => <div className="sc-line" data-speaker="agent" key={j}>
+        <small>{c("agent")}</small>
+        <p lang={j === 0 && citation ? citation.language : language} dir="auto">{message}</p>
+        {j === 0 && citation && <small>{c("source")} · {citation.title} · {c("kbRevision")} {citation.revision}</small>}
+      </div>)}
+    </div>)}
+  </div>;
+}
+
+export default function StudioPhone(props: Props) {
+  const [attempt, setAttempt] = useState(0);
+  const { settings, agent } = props;
+  const scope = JSON.stringify([settings.baseUrl, settings.companyId, settings.userId, agent.companyId, agent.id,
+    agent.revision, attempt]);
+  return <PhoneSession key={scope} {...props} restart={() => setAttempt(n => n + 1)} />;
+}
+
+function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, restart }: Props & { restart: () => void }) {
+  const { locale } = useI18n();
+  const t = phoneText(locale);
+  const c = chatText(locale);
+  const s = studioMessages(locale);
+  const wf = flowText(locale);
+  const chat = studioChatApi(settings, agent);
+  const phone = studioPhoneApi(settings, agent);
+
+  const [options, setOptions] = useState<ChatOptions>();
+  const [language, setLanguage] = useState(agent.draft.defaultLanguage);
+  const [direction, setDirection] = useState<CallDirection>("inbound");
+  const [voice, setVoice] = useState(false);
+  const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [stopped, setStopped] = useState<"stopped" | "timeout">();
+  const [pending, setPending] = useState<PhoneEvent["kind"] | "start">();
+
+  const request = useRef<AbortController | null>(null);
+  const release = useRef<(() => void) | null>(null);
+  const voiceControls = useRef<VoiceControls>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const call = snapshot?.call;
+  const live = !!call && !stopped && call.state !== "ended";
+  const active = live && call.state === "connected";
+  const busy = pending !== undefined;
+  const canStart = options?.workflowValid && options.agentRevision === agent.revision && !agent.archived;
+  const answer = call?.reply;
+  const [audioFailed, setAudioFailed] = useState(false);
+  function hasClosingLine(result: PhoneCall) {
+    return voice && !stopped && result.state === "ended" &&
+      (result.reason === "completed" || result.reason === "declined" || result.reason === "cancelled") &&
+      (result.reply?.status === "completed" || result.reply?.status === "cancelled") && !!result.reply.messages.length;
+  }
+  const closing = !!call && hasClosingLine(call);
+  const step = active ? answer?.steps.at(-1) : undefined;
+  const final = stopped ?? (call?.state === "ended" ?
+    (call.reason === "hangup" || !call.reason ? "ended" : call.reason) : undefined);
+
+  function stopVoice() { voiceControls.current?.stop(); }
+  function stop(reason: "stopped" | "timeout" = "stopped") {
+    stopVoice();
+    request.current?.abort();
+    request.current = null;
+    setPending(undefined);
+    release.current?.();
+    release.current = null;
+    setMessage("");
+    if (call) setStopped(reason);
+  }
+
+  function fail(reason: unknown) {
+    if (reason instanceof StudioError && reason.status === 401) {
+      onUnauthorized();
+      return;
+    }
+    const code = reason instanceof StudioError ? reason.code : "";
+    const handled = ["archived", "configuration_changed", "invalid_workflow", "no_workflow", "expired",
+      "busy", "stale_session", "mock_unknown", "invalid_mapping", "limit"] as const;
+    const label = handled.find(key => key === code);
+    const invalid = code === "invalid_signal" || code === "invalid_chat";
+    const response = reason instanceof StudioError && reason.status === 403 ? c("noAccess")
+      : reason instanceof StudioError && reason.status === 429 ? c("limit")
+      : invalid ? t("invalid") : label ? c(label) : c("failed");
+    setError(response);
+    // A lost response could have advanced the call. Never assume a retry is safe.
+    if (call && !(invalid || code === "busy" || code === "invalid_mapping" || code === "mock_unknown")) {
+      stop(code === "expired" ? "timeout" : "stopped");
+    }
+  }
+
+  const load = useEffectEvent(async (signal: AbortSignal) => {
+    try {
+      const config = await chat.options(signal);
+      if (!signal.aborted) setOptions(config);
+    } catch (reason) {
+      if (!signal.aborted) fail(reason);
+    }
+  });
+  const leave = useEffectEvent(() => {
+    if (live || pending === "start") stop();
+    else {
+      stopVoice();
+      if (closing) setAudioFailed(true);
+      release.current?.();
+      release.current = null;
+    }
+  });
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    const onHide = () => leave();
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      controller.abort();
+      request.current?.abort();
+      release.current?.();
+    };
+  }, []);
+  useEffect(() => {
+    onDirtyChange(live || busy);
+    return () => onDirtyChange(false);
+  }, [live, busy, onDirtyChange]);
+
+  function entry(result: PhoneCall, event?: PhoneEvent): Entry {
+    const reply = result.reply;
+    let label: string = t("ringing");
+    let echo: string | undefined;
+    if (event?.kind === "speech") {
+      label = t("speech");
+      echo = reply?.visitorEcho || c("sent");
+    } else if (event?.kind === "dtmf") {
+      // Keep all digits out of the transcript and the event history.
+      label = t("sentKeys");
+      if (answer?.actions.includes("accepted")) echo = c(event.value === "1" ? "accepted" : "declined");
+    } else if (event?.kind === "action") label = c(event.value);
+    else if (event?.kind === "unavailable") label = c("unavailable");
+    else if (event) label = t(event.kind === "answer" ? "connected" : event.kind);
+    if (result.state === "transferring") label = t("transferring");
+    if (result.state === "ended" && result.reason) {
+      const outcome: PhoneLabel = result.reason === "hangup" ? "ended" : result.reason;
+      if (event?.kind === "hangup" || result.reason === "timeout") label = t(outcome);
+    }
+    return {
+      label, at: result.ringMs + result.talkMs, echo,
+      messages: reply?.messages ?? [], language: reply?.language, citation: reply?.citation,
+    };
+  }
+
+  async function send(event?: PhoneEvent, handsFree = false) {
+    if (!options || request.current || stopped) return;
+    if (event ? !live : !canStart || call) return;
+    if (!handsFree) stopVoice();
+    const submitted = performance.now();
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(event?.kind ?? "start");
+    setError("");
+    try {
+      const result = event && call
+        ? await phone.event(controller.signal, call, event)
+        : await phone.start(controller.signal, {
+          direction, language, agentRevision: options.agentRevision, workflowRevision: options.workflowRevision,
+          voiceConsent: voice && !!options.voiceReady,
+        });
+      if (!event) {
+        const close = () => { void phone.close(result.sessionId).catch(() => {}); };
+        if (controller.signal.aborted) { close(); return; }
+        release.current = close;
+      }
+      if (controller.signal.aborted) return;
+      if (result.state === "ended" || result.state === "transferring") stopVoice();
+      if (result.state === "ended" && !hasClosingLine(result)) {
+        release.current?.();
+        release.current = null;
+      }
+      const item = entry(result, event);
+      setEntries(current => [...current, item]);
+      setMessage("");
+      setSnapshot({ call: result, submitted, received: performance.now() });
+      if (result.state === "connected" && event?.kind === "speech" && !handsFree) {
+        input.current?.focus({ preventScroll: true });
+      }
+    } catch (reason) {
+      if (!controller.signal.aborted) {
+        stopVoice();
+        fail(reason);
+      }
+    } finally {
+      if (request.current === controller) {
+        request.current = null;
+        setPending(undefined);
+      }
+    }
+  }
+
+  function hangup(expired = false) {
+    stopVoice();
+    if (request.current) stop(expired ? "timeout" : "stopped");
+    else void send({ kind: "hangup" });
+  }
+
+  const expire = useEffectEvent(() => hangup(true));
+  useEffect(() => {
+    if (!live || !snapshot) return;
+    const remaining = snapshot.received + snapshot.call.remainingMs - performance.now();
+    const timer = window.setTimeout(() => expire(), Math.max(0, remaining));
+    return () => window.clearTimeout(timer);
+  }, [snapshot, live]);
+
+  const alert = error && <div className="as-alert" role="alert">
+    {error}
+    {!call && <button type="button" onClick={restart}>{s("retry")}</button>}
+  </div>;
+
+  return <div className="studio-chat studio-phone">
+    <header className="as-row sc-head">
+      <div className="as-identity">
+        <button type="button" title={wf("back")} aria-label={wf("back")} onClick={onExit}><PhoneIcon name="back" /></button>
+        <div className="as-truncate"><h2>{agent.draft.name}</h2><small>{t("title")} · {wf("simulation")}</small></div>
+      </div>
+      {options && <span className="as-badge">{wf("workflow")} · v{options.workflowRevision}</span>}
+    </header>
+    {!options ? alert || <p role="status">{s("loading")}</p> : !call ? <section className="sc-card sp-setup">
+      <div className="sp-cover">
+        <span className="sp-handset"><PhoneIcon name="phone" /></span>
+        <h2>{t("title")}</h2>
+        <p>{t(direction === "inbound" ? "inboundHint" : "outboundHint")}</p>
+      </div>
+      <div className="sc-setup">
+        <h3>{t("setup")}</h3>
+        <div className="as-segment" role="group" aria-label={t("direction")}>
+          {(["inbound", "outbound"] as const).map(key =>
+            <button key={key} disabled={busy} aria-pressed={direction === key}
+              onClick={() => { setDirection(key); setVoice(false); }}>
+              <PhoneIcon name={key} />{t(key)}
+            </button>)}
+        </div>
+        <label>{t("language")}
+          <select value={language} disabled={busy}
+            onChange={e => { setLanguage(e.target.value as StudioLanguage); setVoice(false); }}>
+            {agent.draft.supportedLanguages.map(code => <option value={code} key={code}>{s(code)}</option>)}
+          </select>
+        </label>
+        {!canStart ? <p className="as-notice">
+          {c(agent.archived ? "archived" : options.agentRevision !== agent.revision ? "configuration_changed"
+            : options.workflowRevision ? "invalid_workflow" : "no_workflow")}
+        </p> : <VoiceConsent options={options} enabled={voice} disabled={busy} change={setVoice} />}
+        <small>{t("safety")}</small>
+        {alert}
+        <button type="button" className="as-primary" disabled={busy || !canStart} onClick={() => void send()}>
+          <PhoneIcon name="phone" />{busy ? c("wait") : t("start")}
+        </button>
+      </div>
+    </section> : <div className="sp-grid">
+      {live && snapshot && <PhonePanel call={call} received={snapshot.received} busy={busy} send={send}
+        ending={pending === "hangup"} stopVoice={stopVoice} hangup={() => hangup()} />}
+      {final && <aside className="sc-card sp-result">
+        <div className="sp-display" data-state="ended">
+          <span className="sp-direction"><PhoneIcon name={call.direction} />{t(call.direction)}</span>
+          <strong role="status">{t(final)}</strong>
+        </div>
+        <div className="sc-info">
+          <h3>{t("outcome")}</h3>
+          <dl>
+            <dt>{t("ringTime")}</dt><dd>{duration(call.ringMs)}</dd>
+            <dt>{t("talkTime")}</dt><dd>{duration(call.talkMs)}</dd>
+            <dt>{t("turns")}</dt><dd>{call.turns}</dd>
+            <dt>{t("language")}</dt><dd>{s(language)}</dd>
+          </dl>
+          <button type="button" className="as-primary" onClick={restart}>{t("again")}</button>
+        </div>
+      </aside>}
+      <section className="sc-card sp-thread">
+        <div className="sc-banner as-row">
+          <div>
+            {step ? <><small>{c("active")}</small><strong>{step.label || kindTitle(step.kind, locale)}</strong></>
+              : <strong>{t("events")}</strong>}
+          </div>
+          <small>{t("mode")} · {t("line")}</small>
+        </div>
+        <Transcript entries={entries} />
+        {call.state === "ringing" && live && <p className="as-hint sp-empty">{t("empty")}</p>}
+        {(active || closing) && answer && snapshot ? <div className="sc-compose">
+          {alert}
+          {closing && audioFailed && <small>{t("audioFailed")}</small>}
+          {voice && !audioFailed && options.voiceReady &&
+            <StudioVoice ref={voiceControls} api={chat} answer={answer} busy={busy} submitted={snapshot.submitted}
+              hasText={!!message} seconds={closing ? 60 : agent.draft.maxDurationSeconds}
+              onFailure={reason => {
+                if (closing) setAudioFailed(true);
+                else fail(reason);
+              }}
+              onTranscript={(text, automatic) => {
+                if (!active) return;
+                if (automatic) void send({ kind: "speech", value: text }, true);
+                else { setMessage(text); input.current?.focus({ preventScroll: true }); }
+              }} />}
+          {active && <><form autoComplete="off" onSubmit={e => {
+            e.preventDefault();
+            if (message.trim()) void send({ kind: "speech", value: message.trim() });
+          }}>
+            <textarea ref={input} aria-label={t("speak")} placeholder={t("speak")} value={message} readOnly={busy}
+              rows={2} maxLength={2048} spellCheck={false} autoComplete="off"
+              onChange={e => { stopVoice(); setMessage(e.target.value); }}
+              onKeyDown={e => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  if (!e.repeat && message.trim()) void send({ kind: "speech", value: message.trim() });
+                }
+              }} />
+            <button className="as-primary" type="submit" disabled={!message.trim() || busy}>{c("send")}</button>
+          </form>
+          <small>{busy ? c("wait") : t("safety")}</small></>}
+        </div> : alert}
+      </section>
+    </div>}
+  </div>;
+}
