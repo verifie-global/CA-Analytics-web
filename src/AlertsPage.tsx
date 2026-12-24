@@ -52,9 +52,9 @@ function Dialog({title, children, close, busy}: {title: string; children: ReactN
     else element.open = true;
     return () => element.close?.();
   }, []);
-  return <dialog ref={ref} className="ac-dialog" aria-labelledby="ac-dialog-title"
+  return <dialog ref={ref} className="modal-card ac-dialog" aria-labelledby="ac-dialog-title"
     onCancel={e => {e.preventDefault(); if (!busy) close();}}>
-    <header>
+    <header className="modal-heading">
       <h2 id="ac-dialog-title">{title}</h2>
       <button type="button" aria-label={t("close")} disabled={busy} className="secondary-button" onClick={close}>
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M5 15L15 5"/></svg>
@@ -66,7 +66,7 @@ function Dialog({title, children, close, busy}: {title: string; children: ReactN
 
 function Activity({items, inspect}: {items: AlertEvent[]; inspect?: (id: number) => void}) {
   const t = alertMessages(useI18n().locale);
-  if (!items.length) return <p className="ac-empty">{t("noHistory")}</p>;
+  if (!items.length) return <p className="empty-state ac-empty">{t("noHistory")}</p>;
   return <ol className="ac-timeline">
     {items.map(event => <li key={event.id}>
       <div>
@@ -152,7 +152,7 @@ function Dashboard({data, filter}: {data: AlertPage; filter: (values: AlertFilte
     ["overdue", stats.overdue, {status: "overdue"}], ["resolved", stats.resolved, {status: "resolved"}],
     ["falseCount", stats.falsePositive, {status: "falsePositive"}],
   ];
-  return <div className="ac-metrics">
+  return <div className="score-summary-grid ac-metrics">
     {metrics.map(([label, count, filters]) => <button type="button" key={label} data-metric={label}
       onClick={() => filter(filters)}><span>{t(label)}</span><strong>{formatNumber(count)}</strong></button>)}
     <div><span>{t("avgAck")}</span><strong>{stats.averageAckMinutes == null ? "—" :
@@ -166,7 +166,7 @@ function Filters({filters, change, directory}: {
   const t = alertMessages(useI18n().locale);
   const [search, setSearch] = useState(filters.q ?? "");
   const update = (patch: AlertFilters) => change({...filters, ...patch, page: 1});
-  return <form className="ac-filters" role="search" onSubmit={e => {e.preventDefault(); update({q: search.trim()});}}>
+  return <form className="filters ac-filters" role="search" onSubmit={e => {e.preventDefault(); update({q: search.trim()});}}>
     <label>{t("search")}
       <span className="ac-search">
         <input type="search" maxLength={100} value={search} onChange={e => {
@@ -199,7 +199,7 @@ function Filters({filters, change, directory}: {
     <label className="ac-check"><input type="checkbox" checked={!!filters.mine}
       onChange={e => update({mine: e.target.checked})} />{t("mine")}</label>
     {filters.conversationId && <span>{t("call")} · {filters.conversationId}</span>}
-    <button type="button" className="ac-link" onClick={() => {setSearch(""); change({});}}>{t("clear")}</button>
+    <button type="button" className="secondary-button small-button" onClick={() => {setSearch(""); change({});}}>{t("clear")}</button>
   </form>;
 }
 
@@ -210,16 +210,16 @@ function Inbox({data, inspect}: {data: AlertPage; inspect: (item: AlertItem) => 
       <th>{t("alert")}</th><th>{t("severity")}</th><th>{t("status")}</th><th>{t("assignee")}</th><th>{t("detected")}</th>
     </tr></thead>
     <tbody>
-      {data.items.map(item => <tr key={item.id}>
+      {data.items.map(item => <tr key={item.id} data-severity={item.severity}>
         <td><button className="ac-link" onClick={() => inspect(item)}>
           {item.unread && <span className="ac-dot" aria-label={t("unread")} role="img"/>}
           {item.name}
         </button><small>{item.agent ? item.agent + " · " : ""}{item.conversationId}</small></td>
         <td data-label={t("severity")}><SeverityBadge level={item.severity} /></td>
-        <td data-label={t("status")}>{statusLabel(t, item.status)}
+        <td data-label={t("status")}><div>{statusLabel(t, item.status)}
           {item.escalatedAt ? <small className="ac-urgent">{t("escalated")}</small> :
             due(item) ? <small className="ac-urgent">{t("overdue")}</small> :
-            item.status === "open" ? <small>{t("due")} <When value={item.dueAt} /></small> : null}
+            item.status === "open" ? <small>{t("due")} <When value={item.dueAt} /></small> : null}</div>
         </td>
         <td data-label={t("assignee")}>{userName(t, data.users, item.assignedToId)}</td>
         <td data-label={t("detected")}><When value={item.createdAt} /></td>
@@ -233,7 +233,7 @@ function RuleList({directory, routes, users, canEdit, open}: {
   open: (editor: Editor) => void;
 }) {
   const t = alertMessages(useI18n().locale);
-  if (!directory.rules.length) return <div className="ac-empty">
+  if (!directory.rules.length) return <div className="empty-state ac-empty">
     <h3>{t("noRules")}</h3><p>{t(routes ? "routingMissing" : "rulesHint")}</p>
   </div>;
   return <>
@@ -257,21 +257,21 @@ function RuleList({directory, routes, users, canEdit, open}: {
               <span className="ac-badge" data-enabled={rule.enabled}>{t(rule.enabled ? "enabled" : "disabled")}</span>
             </td>
             {routes ? <>
-              <td data-label={t("recipients")}>
+              <td data-label={t("recipients")}><div>
                 {selected.length > 0 && <span>{selected.join(", ")}</span>}
                 {selected.length > 0 && <small>{t("inApp")}{rule.email && " · " + t("email")}</small>}
                 {targets.length > 0 && <small>{targets.join(", ")}</small>}
                 {!targets.length && !selected.length && t("noRouting")}
-              </td>
-              <td data-label={t("escalate")}>{rule.escalateToId ? userName(t, users, rule.escalateToId) : t("none")}
+              </div></td>
+              <td data-label={t("escalate")}><div>{rule.escalateToId ? userName(t, users, rule.escalateToId) : t("none")}
                 <small>{rule.slaMinutes} {t("minutes")}</small>
-              </td>
+              </div></td>
             </> : <>
-              <td data-label={t("conditions")}>
+              <td data-label={t("conditions")}><div>
                 <SeverityBadge level={rule.severity}/>
                 <small>{t(rule.logic === "any" ? "matchAny" : rule.logic === "absent" ? "missing" : "matchAll")}</small>
                 <span className="ac-truncate">{rule.terms.join(", ")}</span>
-              </td>
+              </div></td>
               <td data-label={t("speaker")}>{t(rule.speaker)}</td>
             </>}
             <td><button className="secondary-button small-button" onClick={() => open({mode: routes ? "routes" : "rule", rule})}>
@@ -439,9 +439,16 @@ function Workspace({settings, onUnauthorized, onOpenCall, onChange, initialId, i
     <p role="status">{t("loading")}</p>;
   if (revoked) return <div data-i18n-skip role="alert">{t("forbidden")}</div>;
 
-  return <section className="ac-page" data-i18n-skip>
-    <div className="ac-heading">
-      <h1>{t("title")}</h1>
+  return <section className="layout ac-page" data-i18n-skip>
+    <header className="dashboard-head">
+      <div className="dashboard-head-title">
+        <span className="dashboard-head-icon" aria-hidden="true">
+          <svg className="nav-icon" viewBox="0 0 24 24">
+            <path d="M18 9a6 6 0 0 0-12 0C6 16 3.5 16 3.5 17.5h17C20.5 16 18 16 18 9ZM10 21h4M12 2v1" />
+          </svg>
+        </span>
+        <h1>{t("title")}</h1>
+      </div>
       <div className="ac-row">
         <button className="secondary-button small-button" disabled={loading}
           onClick={() => { setSaved(false); setRevision(v => v + 1); }}>{t("refresh")}</button>
@@ -452,7 +459,7 @@ function Workspace({settings, onUnauthorized, onOpenCall, onChange, initialId, i
           <button className="small-button" disabled={!directory || loading}
             onClick={() => setEditor({mode: "rule", rule: blankRule()})}>{t("create")}</button>}
       </div>
-    </div>
+    </header>
     <nav aria-label={t("title")} className="ac-tabs">
       {tabs.map(key => <button type="button" key={key} aria-current={tab === key ? "page" : undefined}
         onClick={() => navigate(key)}>{t(key)}</button>)}
@@ -466,11 +473,11 @@ function Workspace({settings, onUnauthorized, onOpenCall, onChange, initialId, i
       <section className="ac-panel">
         {tab === "overview" && <div className="ac-heading">
           <h2>{t("latest")}</h2>
-          <button className="ac-link" onClick={() => {setFilters({}); navigate("inbox");}}>{t("viewAll")}</button>
+          <button className="secondary-button small-button" onClick={() => {setFilters({}); navigate("inbox");}}>{t("viewAll")}</button>
         </div>}
         {(tab === "overview" || tab === "inbox") && <>
           {data.items.length ? <Inbox data={data} inspect={setSelection}/> :
-            <div className="ac-empty">
+            <div className="empty-state ac-empty">
               {tab === "inbox" && Object.values(filters).some(Boolean) ? <p>{t("noResults")}</p> :
                 <><h3>{t("noAlerts")}</h3><p>{t("asMatched")}</p></>}
               {canEdit && <button className="secondary-button small-button" onClick={() => navigate("rules")}>{t("rules")}</button>}
