@@ -8,7 +8,9 @@ import type { AnnotationClip, AnnotationOptions, AnnotationRecording, Annotation
 import { annotationOptionsFixture } from "./datasetStudio.testFixtures";
 import type { AppSettings } from "./types";
 
-const settings: AppSettings = { baseUrl: "https://api.example.test", companyId: "42", apiToken: "", accessToken: "jwt" };
+const settings: AppSettings = { baseUrl: "https://api.example.test", companyId: "42", apiToken: "", accessToken: "jwt",
+  permissions: { calls: "read", audio: "read", annotations: "write", "annotations.clips": "write",
+    "annotations.retry": "write", "annotations.export": "read", exports: "read" } };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const makeClip = (index: number, status: AnnotationClip["status"] = "pending"): AnnotationClip => ({
   id: `clip-${index}`, recordingId: "recording-1", index, startSeconds: (index - 1) * 12, endSeconds: index * 12,
@@ -108,6 +110,34 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+describe("Dataset Studio stage access", () => {
+  it("loads session progress and allows retry without requesting clips, audio or a ZIP", async () => {
+    const { requests } = mockApi({ recordings: [{ ...recording, status: "failed" }] });
+    const workspace = createDatasetWorkspace();
+    workspace.sessionId = "session-1";
+    render(<DatasetStudioPage settings={{ ...settings, permissions: { calls: "read", audio: "read",
+      annotations: "read", "annotations.retry": "write", "annotations.export": "read" } }}
+      workspace={workspace} onUnauthorized={vi.fn()} />);
+    await screen.findByRole("button", { name: "Retry failed recordings" });
+    expect(screen.queryByRole("button", { name: "Export dataset ZIP" })).toBeNull();
+    expect(screen.queryByText("Review queue")).toBeNull();
+    expect(requests.some(({ url }) => url.pathname.includes("/clips"))).toBe(false);
+  });
+
+  it("allows audio preview without editing, retrying or export", async () => {
+    mockApi();
+    const workspace = createDatasetWorkspace();
+    workspace.sessionId = "session-1";
+    render(<DatasetStudioPage settings={{ ...settings, permissions: { calls: "read", audio: "read",
+      annotations: "write", "annotations.clips": "read", exports: "read" } }}
+      workspace={workspace} onUnauthorized={vi.fn()} />);
+    await waitForEditor();
+    expect(screen.getByLabelText("Corrected transcript").matches(":disabled")).toBe(true);
+    expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Export dataset ZIP" })).toBeNull();
+  });
+});
+
 describe("Dataset Studio session creation", () => {
   it("preserves recording selections through pagination and search, then queues transcription", async () => {
     const api = mockApi();
@@ -188,7 +218,7 @@ describe("Dataset Studio session creation", () => {
     await user.click(screen.getByRole("button", { name: "Create & transcribe" }));
     await waitFor(() => expect(api.requests.some(({ init }) => init?.method === "POST")).toBe(true));
     const request = api.requests.find(({ init }) => init?.method === "POST")!;
-    expect(request.url.pathname).toBe("/api/companies/1/annotation-sessions");
+    expect(request.url.pathname).toBe("/api/companies/42/annotation-sessions");
     expect(JSON.parse(String(request.init?.body))).toMatchObject({ provider: "vertex", model: "google/gemini-3.8-flash", conversationIds: [1] });
   });
 

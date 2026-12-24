@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentStudioPage } from "./AgentStudioPage";
 import { newAgentDraft, type StudioAgent } from "./agentStudioApi";
 import { I18nProvider, LOCALE_STORAGE_KEY } from "./i18n";
+import type { AppSettings } from "./types";
 
 const settings = {
   baseUrl: "https://studio.test", companyId: "7", userId: 23, userRole: "Admin",
@@ -24,7 +25,8 @@ const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => fireEvent.click(button(name));
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
-function mount(agents: (url: string, init: RequestInit) => Response | Promise<Response>, companies = [home]) {
+function mount(agents: (url: string, init: RequestInit) => Response | Promise<Response>, companies = [home],
+  session: AppSettings = settings) {
   const onUnauthorized = vi.fn();
   const onDirtyChange = vi.fn();
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -33,9 +35,10 @@ function mount(agents: (url: string, init: RequestInit) => Response | Promise<Re
     return agents(path, init);
   });
   vi.stubGlobal("fetch", fetchMock);
-  render(<I18nProvider><AgentStudioPage settings={settings} onUnauthorized={onUnauthorized}
-    onDirtyChange={onDirtyChange} /></I18nProvider>);
-  return { fetchMock, onUnauthorized, onDirtyChange };
+  const page = (current: AppSettings) => <I18nProvider><AgentStudioPage settings={current} onUnauthorized={onUnauthorized}
+    onDirtyChange={onDirtyChange} /></I18nProvider>;
+  const { rerender } = render(page(session));
+  return { fetchMock, onUnauthorized, onDirtyChange, switchSession: (next: AppSettings) => rerender(page(next)) };
 }
 
 afterEach(() => {
@@ -114,28 +117,65 @@ describe("Agent Studio", () => {
     expect(new Headers(writes[1].headers).get("Idempotency-Key")).toBe(headers.get("Idempotency-Key"));
   });
 
-  it("guards dirty edits across authorized companies and ignores late results for a previous tenant", async () => {
+  it("keeps even an admin in the authenticated company and guards dirty edits when changing agents", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
-    let delayed!: (response: Response) => void;
-    const { fetchMock, onDirtyChange } = mount(url => url.includes("/9/")
-      ? new Promise<Response>(resolve => { delayed = resolve; })
-      : json([initial]), [home, other]);
+    const next = { ...initial, id: "another-agent", draft: { ...initial.draft, name: "Sales" } };
+    const { fetchMock, onDirtyChange } = mount(() => json([initial, next]), [home, other]);
     await screen.findByDisplayValue("Help desk");
+    expect(screen.queryByLabelText("Company")).toBeNull();
+    expect(screen.queryByText(other.name)).toBeNull();
     change("Agent name", "Unpublished changes");
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
-    change("Company", "9");
+    click("Sales");
     expect(screen.getByDisplayValue("Unpublished changes")).toBeTruthy();
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/9/"))).toBe(false);
-    change("Company", "9");
+    click("Sales");
     expect(screen.queryByDisplayValue("Unpublished changes")).toBeNull();
+    expect(screen.getByDisplayValue("Sales")).toBeTruthy();
     expect(confirm).toHaveBeenCalledTimes(2);
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/9/"))).toBe(false);
+  });
+
+  it("ignores the previous tenant's pending response after a different user signs in", async () => {
+    let delayed!: (response: Response) => void;
+    const { switchSession } = mount(url => {
+      if (url.endsWith("/companies")) return json([other]);
+      if (url.includes("/9/")) return new Promise<Response>(resolve => { delayed = resolve; });
+      return json([initial]);
+    }, [home], { ...settings, companyId: "9", userId: 29, accessToken: "previous-session" });
     await waitFor(() => expect(delayed).toBeDefined());
-    change("Company", "7");
+    switchSession(settings);
     await screen.findByDisplayValue("Help desk");
     await act(async () => delayed(json([{ ...initial, companyId: 9, draft: { ...initial.draft, name: "Other tenant" } }])));
     expect(screen.queryByText("Other tenant")).toBeNull();
     expect(screen.getByDisplayValue("Help desk")).toBeTruthy();
-    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("allows a non-admin to edit messages while keeping the profile read-only and other sections hidden", async () => {
+    const { name, description, personality, businessObjective, systemInstructions, supportedLanguages,
+      defaultLanguage, autoDetectLanguage, greeting, goodbye } = initial.draft;
+    const draft = { name, description, personality, businessObjective, systemInstructions, supportedLanguages,
+      defaultLanguage, autoDetectLanguage, greeting, goodbye };
+    const writes: unknown[] = [];
+    mount((_url, init) => {
+      if (init.method !== "PUT") return json([{ ...initial, draft }]);
+      const updated = JSON.parse(String(init.body));
+      writes.push(updated);
+      return json({ ...initial, revision: 4, draft: updated });
+    }, [home], { ...settings, userRole: "User", permissions: {
+      agentStudio: "read", "agentStudio.profile": "read", "agentStudio.messages": "write", studioPhone: "write",
+    } });
+    const profileName = await screen.findByDisplayValue("Help desk");
+    expect(profileName.matches(":disabled")).toBe(true);
+    for (const name of ["Save draft", "New agent", "Archive agent", "Phone simulator", "Settings", "Common phrases", "History"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    change("Agent name", "Forbidden change");
+    click("Languages & messages");
+    change("Greeting", "Welcome");
+    click("Save draft");
+    await screen.findByText("Draft saved.");
+    expect(writes).toEqual([{ ...draft, greeting: { ...draft.greeting, en: "Welcome" } }]);
   });
 
   it("keeps a conflicted edit visible and reloads only after confirmation", async () => {

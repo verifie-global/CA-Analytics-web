@@ -129,6 +129,7 @@ type Props = {
 };
 
 export function DatasetClipEditor({ settings, session, initialDraft, remoteRevision, onDraft, onSaved, onBusyChange, onUnauthorized, onForbidden, signal }: Props) {
+  const canEdit = permits(settings, "annotations.clips", "write");
   const [draft, setDraft] = useState(initialDraft);
   const [preview, setPreview] = useState<{ start: number; end: number; version: number } | null>(() =>
     annotationBoundaryError(initialDraft.start, initialDraft.end, initialDraft.clip.recordingDuration) ? null : {
@@ -160,6 +161,7 @@ export function DatasetClipEditor({ settings, session, initialDraft, remoteRevis
   const invalid = Boolean(boundaryError) || draft.text.length > 20000 || draft.note.length > 2000;
 
   const update = (change: Partial<AnnotationDraft>) => {
+    if (!canEdit) return;
     const next = { ...draft, ...change };
     setDraft(next);
     onDraft(next);
@@ -173,7 +175,7 @@ export function DatasetClipEditor({ settings, session, initialDraft, remoteRevis
   };
 
   const save = async (status: AnnotationStatus) => {
-    if (signal.aborted || saving || reloading || invalid || hasConflict || (status === "verified" && (!listened || !preview || !confirmed || (clip.boundaryReviewRequired && !confirmedBoundaries) || !draft.text.trim()))) return;
+    if (!canEdit || signal.aborted || saving || reloading || invalid || hasConflict || (status === "verified" && (!listened || !preview || !confirmed || (clip.boundaryReviewRequired && !confirmedBoundaries) || !draft.text.trim()))) return;
     setSaving(true);
     setError("");
     try {
@@ -206,7 +208,7 @@ export function DatasetClipEditor({ settings, session, initialDraft, remoteRevis
   };
 
   const reload = async () => {
-    if (signal.aborted) return;
+    if (signal.aborted || !permits(settings, "annotations.clips")) return;
     if (dirty && !window.confirm("Replace your local transcript, note, and boundaries with the latest saved version?")) return;
     setReloading(true);
     setError("");
@@ -242,6 +244,7 @@ export function DatasetClipEditor({ settings, session, initialDraft, remoteRevis
     } finally { if (mounted.current) setReloading(false); }
   };
 
+  if (!permits(settings, "annotations.clips")) return null;
   return <section className="dataset-editor dataset-card" aria-label="Focused clip editor" aria-busy={saving || reloading}>
     <div className="dataset-heading-row">
       <div><p className="eyebrow">Clip {clip.index}</p><h2 data-i18n-skip>{clip.recordingName}</h2></div>
@@ -258,7 +261,7 @@ export function DatasetClipEditor({ settings, session, initialDraft, remoteRevis
     </div>}
     {error && <div className="form-message error-message" role="alert">{error}</div>}
     {message && <p role="status" className="dataset-notice">{message}</p>}
-    <fieldset disabled={!permits(settings, "annotations", "write") || saving || reloading} className="dataset-fields">
+    <fieldset disabled={!canEdit || saving || reloading} className="dataset-fields">
       <legend>Audio boundaries</legend>
       <div className="dataset-form-grid">
         <label>Start (seconds)<input type="number" min="0" step="0.01" value={draft.start} aria-invalid={Boolean(boundaryError)} onChange={(event) => update({ start: event.target.value })} /></label>
@@ -276,26 +279,26 @@ export function DatasetClipEditor({ settings, session, initialDraft, remoteRevis
         setListened(value);
         if (!value) { setConfirmed(false); setConfirmedBoundaries(false); }
       }} onUnauthorized={onUnauthorized} />}
-    <p className={listened ? "dataset-listened" : "dataset-muted"} role="status">{listened ? "Complete preview listened to." : "Listen to the entire current preview to enable verification. Skipping audio does not count."}</p>
-    <fieldset disabled={!permits(settings, "annotations", "write") || saving || reloading} className="dataset-fields">
+    {canEdit && <p className={listened ? "dataset-listened" : "dataset-muted"} role="status">{listened ? "Complete preview listened to." : "Listen to the entire current preview to enable verification. Skipping audio does not count."}</p>}
+    <fieldset disabled={!canEdit || saving || reloading} className="dataset-fields">
       <legend>Review transcript</legend>
       <label>Corrected transcript<textarea data-i18n-skip dir="auto" lang={session.language === "auto" ? undefined : session.language} rows={7} maxLength={20000} value={draft.text} onChange={(event) => update({ text: event.target.value })} /></label>
       <small className="dataset-muted">{draft.text.length.toLocaleString()} / 20,000 characters</small>
       <details className="dataset-original" open><summary>Original transcription (read only)</summary><p data-i18n-skip dir="auto">{clip.originalText || "No original transcription."}</p></details>
       <label>Review note (optional)<textarea data-i18n-skip dir="auto" rows={2} maxLength={2000} value={draft.note} onChange={(event) => update({ note: event.target.value })} /></label>
       <small className="dataset-muted">{draft.note.length.toLocaleString()} / 2,000 characters</small>
-      <label className="dataset-checkbox"><input type="checkbox" checked={confirmed} disabled={!listened || !preview} onChange={(event) => setConfirmed(event.target.checked)} />
+      {canEdit && <label className="dataset-checkbox"><input type="checkbox" checked={confirmed} disabled={!listened || !preview} onChange={(event) => setConfirmed(event.target.checked)} />
         <span>I listened to the entire current preview and confirm the corrected transcript matches the audio.</span>
-      </label>
-      {clip.boundaryReviewRequired && <label className="dataset-checkbox"><input type="checkbox" checked={confirmedBoundaries} disabled={!listened || !preview} onChange={(event) => setConfirmedBoundaries(event.target.checked)} />
+      </label>}
+      {canEdit && clip.boundaryReviewRequired && <label className="dataset-checkbox"><input type="checkbox" checked={confirmedBoundaries} disabled={!listened || !preview} onChange={(event) => setConfirmedBoundaries(event.target.checked)} />
         <span>I checked both ends: no word is cut.</span>
       </label>}
     </fieldset>
-    <div className="dataset-actions">
-      <button type="button" className="secondary-button" disabled={!permits(settings, "annotations", "write") || saving || reloading || invalid || hasConflict} onClick={() => void save("pending")}>Save draft</button>
-      <button type="button" className="dataset-reject" disabled={!permits(settings, "annotations", "write") || saving || reloading || invalid || hasConflict} onClick={() => void save("rejected")}>Reject clip</button>
-      <button type="button" disabled={!permits(settings, "annotations", "write") || saving || reloading || invalid || hasConflict || !listened || !preview || !confirmed || (clip.boundaryReviewRequired && !confirmedBoundaries) || !draft.text.trim()} onClick={() => void save("verified")}>{saving ? "Saving…" : "Verify & next"}</button>
-    </div>
-    {(dirty || hasConflict) && <button type="button" className="secondary-button small-button" disabled={saving || reloading} onClick={() => void reload()}>Discard edits and reload saved clip</button>}
+    {canEdit && <div className="dataset-actions">
+      <button type="button" className="secondary-button" disabled={saving || reloading || invalid || hasConflict} onClick={() => void save("pending")}>Save draft</button>
+      <button type="button" className="dataset-reject" disabled={saving || reloading || invalid || hasConflict} onClick={() => void save("rejected")}>Reject clip</button>
+      <button type="button" disabled={saving || reloading || invalid || hasConflict || !listened || !preview || !confirmed || (clip.boundaryReviewRequired && !confirmedBoundaries) || !draft.text.trim()} onClick={() => void save("verified")}>{saving ? "Saving…" : "Verify & next"}</button>
+    </div>}
+    {canEdit && (dirty || hasConflict) && <button type="button" className="secondary-button small-button" disabled={saving || reloading} onClick={() => void reload()}>Discard edits and reload saved clip</button>}
   </section>;
 }

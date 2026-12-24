@@ -80,6 +80,19 @@ const renderPage = (
 };
 
 describe("QaProfilePage scoring settings", () => {
+  it("shows scoring alone without loading a hidden profile", () => {
+    renderPage(undefined, { profile: null, showEditor: false, canEdit: false, canEditScoring: true });
+    expect(screen.queryByText("QA profile not available")).toBeNull();
+    expect(screen.queryByText("Save QA profile")).toBeNull();
+    expect(screen.getByText("Save QA scoring settings").matches(":disabled")).toBe(false);
+  });
+
+  it("allows profile access without showing scoring controls", () => {
+    renderPage(undefined, { showScoring: false, canEdit: false });
+    expect(screen.queryByText("Save QA scoring settings")).toBeNull();
+    expect(screen.getByText("Save QA profile").matches(":disabled")).toBe(true);
+  });
+
   const wizardSettings = {
     baseUrl: "https://api.example.test", companyId: "1", companyName: "Home", userId: 5, userRole: "admin",
     apiToken: "", accessToken: "current-session",

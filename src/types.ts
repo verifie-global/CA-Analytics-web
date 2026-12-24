@@ -207,10 +207,11 @@ export type ProcessingStageSettingsUpdate = {
   password?: string;
 };
 
-export type CompanyProcessingSettings = Record<ProcessingStageName, ProcessingStageSettings> & {
+// Processing settings omit stages the user cannot read, including the STT provider.
+export type CompanyProcessingSettings = Partial<Record<ProcessingStageName, ProcessingStageSettings>> & {
   companyId: number;
   version: number;
-  sttProvider: SttProvider;
+  sttProvider?: SttProvider;
 };
 
 export type CompanyProcessingSettingsUpdate = Partial<Record<ProcessingStageName, ProcessingStageSettingsUpdate | null>> & {

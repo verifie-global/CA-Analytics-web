@@ -81,7 +81,12 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
   const inputs = useRef<string[]>([]);
   const selectedNode = doc.nodes.find(n => n.id === selected);
   const dirty = useMemo(() => !!record && JSON.stringify(doc) !== JSON.stringify(record.document ?? emptyWorkflow()), [doc, record]);
-  const canWrite = permits(settings, "studioWorkflows", "write") && !busy && !agent.archived && !stale;
+  const available = !busy && !agent.archived && !stale;
+  const canWrite = available && permits(settings, "studioWorkflows", "write");
+  const canPublish = available && permits(settings, "studioWorkflows.publish", "write");
+  const canSimulate = available && permits(settings, "studioWorkflows.simulate", "write");
+  const canSeePhraseStatus = permits(settings, "studioVoice") &&
+    ["profile", "messages", "phrases", "settings"].every(section => permits(settings, "agentStudio." + section));
   const locked = !canWrite;
   const steps = useMemo(() => panel === "trace" ? result?.steps.slice(0, cursor + 1) ?? [] : [], [panel, result, cursor]);
   const protect = dirty || (!!record && busy);
@@ -208,10 +213,10 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
   }, []);
 
   function persist(action: "save" | "publish" | "rollback", source?: number) {
-    if (!record || locked || (dirty && action !== "save")) return;
+    if (!record || (action === "save" ? !canWrite : !canPublish || dirty || !record.revision)) return;
     if (action === "rollback" && !window.confirm(t("restore"))) return;
     void run(async signal => {
-      if (action === "publish") {
+      if (action === "publish" && canWrite) {
         const checked = await api.validate(signal, doc);
         if (checked.issues.length) return () => { setIssues(checked.issues); setPanel("checks"); };
       }
@@ -222,11 +227,14 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
     });
   }
   function check(test: boolean, replies: string[] = []) {
+    if (test ? !canSimulate : !canWrite) return;
     void run(async signal => {
-      const checked = await api.validate(signal, doc);
-      if (!test || checked.issues.length) return () => {
-        setIssues(checked.issues); setPanel("checks");
-      };
+      if (canWrite) {
+        const checked = await api.validate(signal, doc);
+        if (!test || checked.issues.length) return () => {
+          setIssues(checked.issues); setPanel("checks");
+        };
+      }
       const trace = await api.simulate(signal, doc, replies);
       return () => {
         setIssues([]); setPanel("trace"); setResult(trace); setCursor(trace.steps.length - 1);
@@ -271,7 +279,7 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
       </div>
       {record && <div className="as-actions">
         <button type="button" disabled={locked} onClick={() => check(false)}><span aria-hidden="true">✓</span>{t("validate")}</button>
-        <button type="button" className="wf-run" disabled={locked} onClick={() => check(true)}><span aria-hidden="true">▷</span>{t("run")}</button>
+        <button type="button" className="wf-run" disabled={!canSimulate} onClick={() => check(true)}><span aria-hidden="true">▷</span>{t("run")}</button>
         <button type="button" className="as-primary" disabled={locked || (!dirty && !!record.revision)} onClick={() => persist("save")}>
           {s("save")}
         </button>
@@ -333,13 +341,13 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
                   </button>;
                 })}
             </div>}
-            {panel === "trace" && <FlowTest doc={doc} locale={locale} result={result} cursor={cursor} disabled={locked}
+            {panel === "trace" && <FlowTest doc={doc} locale={locale} result={result} cursor={cursor} disabled={!canSimulate}
               onCursor={setCursor} onReset={() => check(true)} onReply={value => check(true, [...inputs.current, value])} />}
             {panel === "versions" && <div className="wf-stack">
               <p className="as-hint">{t("internal")}</p>
-              <button type="button" className="as-primary" disabled={locked || dirty || !record.revision || record.versions[0]?.action === "published"}
+              <button type="button" className="as-primary" disabled={!canPublish || dirty || !record.revision || record.versions[0]?.action === "published"}
                 onClick={() => persist("publish")}>{t("publish")}</button>
-              {permits(settings, "studioVoice") && !!agent.draft.commonPhrases?.length && !agent.archived && <>
+              {canSeePhraseStatus && !!agent.draft.commonPhrases?.length && !agent.archived && <>
                 {agent.draft.processingMode === "approvedExternal" && <p className="as-hint">{s("phraseAuto")}</p>}
                 <PhraseStatus key={record.revision} settings={settings} agent={agent} onUnauthorized={onUnauthorized} compact />
               </>}
@@ -348,7 +356,7 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
                 <strong>v{v.revision} · {t(v.action)}</strong>
                 <small>{formatDate(v.occurredAt, { dateStyle: "medium", timeStyle: "short" })} · {s("user")} #{v.actorUserId}</small>
                 {v.revision === record.revision ? <small>{t("current")}</small> :
-                  <button type="button" disabled={locked || dirty} onClick={() => persist("rollback", v.revision)}>{t("rollback")}</button>}
+                  <button type="button" disabled={!canPublish || dirty} onClick={() => persist("rollback", v.revision)}>{t("rollback")}</button>}
               </div>)}
             </div>}
           </div>

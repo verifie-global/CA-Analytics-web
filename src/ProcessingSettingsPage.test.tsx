@@ -10,13 +10,14 @@ vi.mock("./api", () => ({
   updateCompanyProcessingSettings: vi.fn(),
 }));
 
-const settings: AppSettings = {
+const apiSettings: AppSettings = {
   baseUrl: "https://analytics.example.com",
   companyId: "42",
   accessToken: "staff-token",
   apiToken: "",
 };
 
+const settings: AppSettings = { ...apiSettings, userId: 1, userRole: "Admin" };
 const emptyStage: ProcessingStageSettings = {
   url: null,
   model: null,
@@ -29,7 +30,7 @@ const emptyStage: ProcessingStageSettings = {
   defaultEngine: null,
 };
 
-const snapshot: CompanyProcessingSettings = {
+const snapshot = {
   companyId: 42,
   version: 7,
   sttProvider: "custom",
@@ -44,7 +45,7 @@ const snapshot: CompanyProcessingSettings = {
     hasApiKey: true,
     apiKeyConfigured: true,
   },
-};
+} satisfies CompanyProcessingSettings;
 
 const getSettings = vi.mocked(fetchCompanyProcessingSettings);
 const putSettings = vi.mocked(updateCompanyProcessingSettings);
@@ -68,6 +69,42 @@ describe("ProcessingSettingsPage", () => {
   });
 
   afterEach(cleanup);
+
+  it("edits only writable stages without STT or unrelated fields in the response", async () => {
+    const session: AppSettings = { ...apiSettings, userId: 11, userRole: "User", permissions: {
+      "processingSettings.qaEvaluation": "read", "processingSettings.analysis": "write",
+    } };
+    const limited = { companyId: 42, version: 7, qaEvaluation: emptyStage, analysis: emptyStage };
+    getSettings.mockResolvedValue(limited);
+    putSettings.mockResolvedValue({ ...limited, version: 8, analysis: { ...emptyStage, model: "custom-analysis" } });
+    render(<ProcessingSettingsPage settings={session} sttSettings={sttSettings} />);
+    await screen.findByRole("form", { name: "QA evaluation" });
+    expect(screen.queryByLabelText("Transcription provider")).toBeNull();
+    expect(screen.queryByRole("form", { name: "STT endpoint" })).toBeNull();
+    expect(screen.getAllByRole("form")).toHaveLength(2);
+    const qa = form("QA evaluation");
+    expect((qa.getByLabelText("Model ID") as HTMLInputElement).disabled).toBe(true);
+    expect(qa.queryByRole("button")).toBeNull();
+    const analysis = form("Satisfaction and call analysis");
+    fireEvent.change(analysis.getByLabelText("Model ID"), { target: { value: "custom-analysis" } });
+    save("Satisfaction and call analysis");
+    await analysis.findByText("Settings saved.");
+    expect(putSettings.mock.calls[0][1]).toEqual({ version: 7, analysis: { model: "custom-analysis" } });
+  });
+
+  it("keeps both STT forms read only and ignores ungranted stages even in a full response", async () => {
+    const session: AppSettings = { ...apiSettings, userId: 11, userRole: "User",
+      permissions: { "processingSettings.stt": "read" } };
+    render(<ProcessingSettingsPage settings={session} sttSettings={sttSettings} />);
+    await screen.findByRole("form", { name: "STT endpoint" });
+    expect((screen.getByLabelText("Transcription provider") as HTMLSelectElement).disabled).toBe(true);
+    expect((form("STT endpoint").getByLabelText("Endpoint URL") as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByRole("form", { name: "Text redaction" })).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    fireEvent.submit(screen.getByRole("form", { name: "STT endpoint" }));
+    expect(putSettings).not.toHaveBeenCalled();
+    expect(sttSettings.save).not.toHaveBeenCalled();
+  });
 
   it("shows the STT configuration alongside the processing stages", async () => {
     render(<ProcessingSettingsPage settings={settings} sttSettings={sttSettings} />);
@@ -111,7 +148,7 @@ describe("ProcessingSettingsPage", () => {
     change("Password", " test:password ");
     save(title);
     await fields.findByText("Company login configured");
-    expect(putSettings).toHaveBeenCalledWith(expect.objectContaining(settings), {
+    expect(putSettings).toHaveBeenCalledWith(expect.objectContaining(apiSettings), {
       version: 7,
       ...(stage === "stt" ? { sttProvider: "custom" } : {}),
       [stage]: { ...(engine ? { engine } : {}), url, apiKeyMode: "basic", username: "speech", password: " test:password " },
@@ -167,7 +204,7 @@ describe("ProcessingSettingsPage", () => {
     save("QA evaluation");
 
     await waitFor(() => expect(putSettings).toHaveBeenCalledWith(
-      expect.objectContaining(settings),
+      expect.objectContaining(apiSettings),
       { version: 7, qaEvaluation: { model: "qa-custom" } },
       expect.any(AbortSignal),
     ));
@@ -199,7 +236,7 @@ describe("ProcessingSettingsPage", () => {
     save("Satisfaction and call analysis");
 
     await waitFor(() => expect(putSettings).toHaveBeenCalledWith(
-      expect.objectContaining(settings),
+      expect.objectContaining(apiSettings),
       { version: 7, analysis: { url: replacementUrl, apiKey: "replacement-test-key" } },
       expect.any(AbortSignal),
     ));
@@ -227,7 +264,7 @@ describe("ProcessingSettingsPage", () => {
     fireEvent.change(redaction.getByLabelText("Authentication"), { target: { value: "none" } });
     save("Text redaction");
     await waitFor(() => expect(putSettings).toHaveBeenCalledWith(
-      expect.objectContaining(settings),
+      expect.objectContaining(apiSettings),
       { version: 7, redaction: { engine: "external", url: endpoint, apiKeyMode: "none" } },
       expect.any(AbortSignal),
     ));
@@ -332,7 +369,7 @@ describe("ProcessingSettingsPage", () => {
     fireEvent.change(form("STT endpoint").getByLabelText("Endpoint URL"), { target: { value: endpoint } });
     save("STT endpoint");
     await waitFor(() => expect(putSettings).toHaveBeenLastCalledWith(
-      expect.objectContaining(settings),
+      expect.objectContaining(apiSettings),
       { version: 8, sttProvider: "custom", stt: { url: endpoint } },
       expect.any(AbortSignal),
     ));

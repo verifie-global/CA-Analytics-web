@@ -29,7 +29,8 @@ type Props = {
 };
 
 const languages: StudioLanguage[] = ["hy", "ru", "en"];
-const sections = ["profile", "messages", "phrases", "settings", "history"] as const;
+const editableSections = ["profile", "messages", "phrases", "settings"] as const;
+const sections = [...editableSections, "history"] as const;
 type Section = typeof sections[number];
 type Editor = { original: StudioAgent | null; initial: AgentDraft; draft: AgentDraft };
 type FieldsProps = { draft: AgentDraft; change: (patch: Partial<AgentDraft>) => void };
@@ -265,13 +266,21 @@ function ThemeButton({ dark, onClick, t }: { dark: boolean; onClick: () => void;
 }
 
 export function AgentStudioPage(props: Props) {
-  const { baseUrl, companyId, userId } = props.settings;
-  return <StudioSession key={JSON.stringify([baseUrl, companyId, userId])} {...props} />;
+  const { baseUrl, companyId, userId, userRole, permissions } = props.settings;
+  // Discard open drafts, previews and unsaved fields on a permission change.
+  const grants = Object.entries(permissions ?? {}).sort(([a], [b]) => a.localeCompare(b));
+  return <StudioSession key={JSON.stringify([baseUrl, companyId, userId, userRole, grants])} {...props} />;
 }
 
 function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   const { locale, formatDate } = useI18n();
   const t = studioMessages(locale);
+  const readable = sections.filter(key => permits(settings, "agentStudio." + key));
+  const writable = (key: Section) => key !== "history" && permits(settings, "agentStudio." + key, "write");
+  const canEdit = editableSections.some(writable);
+  const canManage = permits(settings, "agentStudio", "write") && editableSections.every(writable);
+  const canPreview = editableSections.every(key => readable.includes(key));
+  const canGenerate = canManage && permits(settings, "studioGenerator", "write") && permits(settings, "studioWorkflows", "write");
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
   const [companies, setCompanies] = useState<StudioCompany[]>([]);
   const [companyId, setCompanyId] = useState<number | null>(null);
@@ -279,7 +288,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   const [reload, setReload] = useState(0);
   const [loadError, setLoadError] = useState<StudioMessage | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [section, setSection] = useState<Section>("profile");
+  const [section, setSection] = useState<Section | null>(readable[0] ?? null);
   const [archived, setArchived] = useState(false);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
@@ -299,18 +308,25 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   const mounted = useRef(true);
   const auth = useEffectEvent(() => ({ settings, onUnauthorized }));
 
-  const agent = editor?.original;
+  // Only the display copy has placeholders for fields omitted by the server.
+  // Preserve the API projection for edits so no placeholder can be submitted.
+  function displayDraft(draft: AgentDraft, id?: string): AgentDraft {
+    const fallback = newAgentDraft(locale);
+    fallback.name = id ? "#" + id.slice(0, 8) : "";
+    fallback.supportedLanguages = languages;
+    return { ...fallback, ...draft };
+  }
+  const source = editor?.original;
+  const agent = source && { ...source, draft: displayDraft(source.draft, source.id) };
   const dirty = Boolean(editor && JSON.stringify(editor.draft) !== JSON.stringify(editor.initial));
-  const canEdit = permits(settings, "agentStudio", "write");
-  const canGenerate = canEdit && permits(settings, "studioGenerator", "write") && permits(settings, "studioWorkflows", "write");
-  const locked = !canEdit || busy || Boolean(agent?.archived);
+  const locked = !section || !writable(section) || busy || Boolean(agent?.archived);
   const loading = !agents && !loadError;
   const currentCompany = companies.find(item => item.id === companyId);
 
   function open(next?: StudioAgent, initial?: AgentDraft) {
     const draft = next?.draft ?? initial;
     setEditor(draft ? { original: next ?? null, initial: draft, draft } : null);
-    setSection("profile");
+    setSection(readable[0] ?? null);
     setError(null);
     setNotice(null);
     request.current = null;
@@ -371,7 +387,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   const archiveCount = pool.filter(item => item.archived).length;
   const normalizedQuery = query.trim().toLowerCase();
   const filtered = pool.filter(item => item.archived === archived &&
-    (item.draft.name + " " + item.draft.description).toLowerCase().includes(normalizedQuery));
+    (displayDraft(item.draft, item.id).name + " " + (item.draft.description ?? "")).toLowerCase().includes(normalizedQuery));
 
   function canLeave() {
     return !pending.current && (!dirty || window.confirm(t("confirmDiscard")));
@@ -402,7 +418,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   }
 
   function create() {
-    if (!canLeave()) return;
+    if (!canManage || !canLeave()) return;
     setQuery("");
     setArchived(false);
     open(undefined, newAgentDraft(locale));
@@ -416,13 +432,17 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   }
 
   async function commit(action: "save" | "archive" | "restore") {
-    if (!canEdit) return;
+    if (!canEdit || (action !== "save" && !canManage)) return;
     if (pending.current || !editor || !companyId || !agents || error === "stale") return;
     const { draft, original } = editor;
     if (action === "save") {
-      if (locked || !dirty) return;
-      const invalid = validate(draft);
-      if (invalid) { setSection(invalid[0]); setError(invalid[1]); return; }
+      if (!dirty || busy || original?.archived || (!original && !canManage)) return;
+      const invalid = validate(displayDraft(draft, original?.id));
+      if (invalid) {
+        if (readable.includes(invalid[0])) setSection(invalid[0]);
+        setError(invalid[1]);
+        return;
+      }
     } else if (!original || dirty || (action === "archive" && !window.confirm(t("confirmArchive")))) return;
 
     pending.current = true;
@@ -453,8 +473,8 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
     }
   }
 
-  const fields = editor && { draft: editor.draft, change };
-  if (generator && companyId) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
+  const fields = editor && { draft: displayDraft(editor.draft, agent?.id), change };
+  if (generator && canGenerate && companyId) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
     <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <StudioGenerator settings={settings} companyId={companyId} agent={generator === "edit" ? agent ?? undefined : undefined}
         onDirtyChange={setApiDirty} onExit={() => { setApiDirty(false); setGenerator(null); }} onUnauthorized={onUnauthorized}
@@ -481,13 +501,13 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
         onExit={() => setApiBuilder(false)} onUnauthorized={onUnauthorized} />
     </Suspense>
   </section>;
-  if (phone && agent) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
+  if (phone && canPreview && agent) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
     <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <StudioPhone key={agent.id} settings={settings} agent={agent} onDirtyChange={setApiDirty}
         onExit={() => { setApiDirty(false); setPhone(false); }} onUnauthorized={onUnauthorized} />
     </Suspense>
   </section>;
-  if (chat && agent) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
+  if (chat && canPreview && agent) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
     <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <StudioChat key={agent.id} settings={settings} agent={agent} onExit={() => setChat(false)}
         onUnauthorized={onUnauthorized} />
@@ -516,9 +536,9 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
           if (canLeave()) setGenerator("create");
         }}>{generatorText(locale)("create")}</button>
         )}
-        <button className="as-primary" type="button" disabled={!canEdit || busy || !agents} onClick={create}>
+        {canManage && <button className="as-primary" type="button" disabled={busy || !agents} onClick={create}>
           <Icon name="add" />{t("newAgent")}
-        </button>
+        </button>}
       </div>
     </header>
     {loadError ? <div role="alert" className="as-alert">
@@ -538,18 +558,19 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
               onChange={event => setQuery(event.target.value)} />
           </div>
           <div className="as-list">
-            {filtered.map(item => (
-              <button key={item.id} type="button" disabled={busy} aria-current={item.id === agent?.id}
-                aria-label={item.draft.name} onClick={() => {
+            {filtered.map(item => {
+              const label = displayDraft(item.draft, item.id).name;
+              return <button key={item.id} type="button" disabled={busy} aria-current={item.id === agent?.id}
+                aria-label={label} onClick={() => {
                   if (item.id !== agent?.id && canLeave()) open(item);
                 }}>
-                <Avatar name={item.draft.name} />
+                <Avatar name={label} />
                 <span className="as-truncate">
-                  <strong>{item.draft.name}</strong>
-                  <small>{item.draft.supportedLanguages.join(" · ").toUpperCase()} · {t("revision")} {item.revision}</small>
+                  <strong>{label}</strong>
+                  <small>{item.draft.supportedLanguages?.length ? item.draft.supportedLanguages.join(" · ").toUpperCase() + " · " : ""}{t("revision")} {item.revision}</small>
                 </span>
-              </button>
-            ))}
+              </button>;
+            })}
             {!filtered.length && <div className="as-hint">
               {t(normalizedQuery ? "noResults" : archived ? "emptyArchive" : "empty")}
               {normalizedQuery && <button type="button" onClick={() => setQuery("")}>{t("clearSearch")}</button>}
@@ -561,9 +582,9 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
           onSubmit={event => { event.preventDefault(); void commit("save"); }}>
           <header className="as-row as-editor-head">
             <div className="as-identity">
-              <Avatar name={editor.draft.name} />
+              <Avatar name={fields.draft.name} />
               <div className="as-truncate">
-                <h2>{editor.draft.name.trim() || t("newAgent")}</h2>
+                <h2>{fields.draft.name.trim() || t("newAgent")}</h2>
                 {agent && <small>{t("revision")} {agent.revision} · <time dateTime={agent.updatedAt}>
                   {formatDate(agent.updatedAt, { dateStyle: "medium", timeStyle: "short" })}
                 </time></small>}
@@ -573,7 +594,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
           </header>
 
           <div className="as-tabs" role="group" aria-label={t("sections")}>
-            {sections.map(key => (key !== "history" || agent) && <button key={key} type="button" disabled={busy}
+            {readable.map(key => (key !== "history" || agent) && <button key={key} type="button" disabled={busy}
               aria-pressed={section === key} onClick={() => setSection(key)}>{t(key)}</button>)}
             {permits(settings, "studioWorkflows") && agent && <button type="button" disabled={busy || dirty} title={dirty ? wf("saveAgent") : undefined}
               onClick={() => setWorkflow(true)}>{wf("workflow")}</button>}
@@ -583,30 +604,32 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
               onClick={() => setApiBuilder(true)}>API Builder</button>}
             {permits(settings, "studioKnowledge") && agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? t("save") : undefined}
               onClick={() => setKnowledge(true)}>{chatText(locale)("knowledge")}</button>}
-            {permits(settings, "studioChat") && agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? t("save") : undefined}
+            {canPreview && permits(settings, "studioChat") && agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? t("save") : undefined}
               onClick={() => setChat(true)}>{chatText(locale)("chat")}</button>}
-            {permits(settings, "studioPhone") && agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? t("save") : undefined}
+            {canPreview && permits(settings, "studioPhone") && agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? t("save") : undefined}
               onClick={() => setPhone(true)}>{phoneText(locale)("title")}</button>}
           </div>
           <div className="as-body" key={agent?.id ?? "new"}>
-            {archived && <p className="as-notice">{t("archivedHint")}</p>}
+            {archived && canManage && <p className="as-notice">{t("archivedHint")}</p>}
             {section === "profile" && <fieldset className="as-fields" disabled={locked}><ProfileFields {...fields} /></fieldset>}
             {section === "messages" && <MessageFields {...fields} disabled={locked} />}
             {section === "phrases" && <>
               <StudioPhrases {...fields} disabled={locked} />
-              {agent && !dirty && !locked && permits(settings, "studioVoice") && <PhraseStatus settings={settings} agent={agent} onUnauthorized={onUnauthorized} />}
+              {agent && !dirty && canPreview && permits(settings, "studioVoice") &&
+                <PhraseStatus settings={settings} agent={agent} onUnauthorized={onUnauthorized}
+                  compact={locked || !permits(settings, "studioVoice", "write")} />}
             </>}
             {section === "settings" && <fieldset className="as-fields" disabled={locked}><SettingsFields {...fields} /></fieldset>}
             {section === "history" && agent && <AgentHistory key={agent.revision}
               settings={settings} agent={agent} onUnauthorized={onUnauthorized} />}
           </div>
-          {canEdit && <footer className="as-footer">
+          {(canManage || (canEdit && !archived && (!locked || dirty || notice || error))) && <footer className="as-footer">
             {error && <div role="alert" className="as-alert">{t(error)}
               {error === "stale" && <button type="button" onClick={refresh}>{t("reload")}</button>}
             </div>}
             <div className="as-row">
               <div className="as-actions">
-                {agent && !archived && !dirty && <button type="button" className="as-secondary" disabled={busy || error === "stale"}
+                {canManage && agent && !archived && !dirty && <button type="button" className="as-secondary" disabled={busy || error === "stale"}
                   onClick={() => void commit("archive")}><Icon name="archive" />{t("archive")}</button>}
                 <span className="as-hint" role="status">
                   {busy ? t("saving") : notice ? t(notice) : dirty ? t("editing") : null}
@@ -617,7 +640,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
                   onClick={() => void commit("restore")}><Icon name="restore" />{t("restore")}</button> :
                   <>
                     {(!agent || dirty) && <button type="button" disabled={busy} onClick={() => {
-                      if (canLeave()) open(agent ?? pool.find(item => !item.archived));
+                      if (canLeave()) open(source ?? pool.find(item => !item.archived));
                     }}>{t(agent ? "discard" : "cancel")}</button>}
                     <button type="submit" className="as-primary" disabled={busy || !dirty || error === "stale"}>
                       <Icon name="check" />{t("save")}
@@ -630,9 +653,9 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
           <span className="as-avatar"><Icon name={archived ? "archive" : "agent"} /></span>
           <h2>{t(archived ? "archiveGroup" : "drafts")}</h2>
           <p className="as-hint">{t(archived ? "emptyArchive" : "empty")}</p>
-          <button type="button" disabled={!archived && !canEdit} onClick={archived ? () => selectGroup(false) : create}>
+          {(archived || canManage) && <button type="button" onClick={archived ? () => selectGroup(false) : create}>
             {archived ? t("drafts") : t("createFirst")}
-          </button>
+          </button>}
         </div>}
       </div>}
   </section>;

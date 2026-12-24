@@ -251,6 +251,10 @@ export function WorkflowAutomationsPage({
   onUnauthorized,
 }: WorkflowAutomationsPageProps) {
   const { enumLabel } = useI18n();
+  const canReadCalls = permits(settings, "calls");
+  const canEdit = canReadCalls && permits(settings, "workflows", "write");
+  const canTest = canReadCalls && permits(settings, "workflows.test", "write");
+  const canSeeHistory = canReadCalls && permits(settings, "workflows.history");
   const [destinations, setDestinations] = useState<WorkflowDestination[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -470,7 +474,7 @@ export function WorkflowAutomationsPage({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (validationError) {
+    if (!canEdit || validationError) {
       return;
     }
 
@@ -519,6 +523,7 @@ export function WorkflowAutomationsPage({
   };
 
   const handleToggleEnabled = async (destination: WorkflowDestination, isEnabled: boolean) => {
+    if (!canEdit) return;
     setDestinations((current) =>
       current.map((item) => (item.id === destination.id ? { ...item, isEnabled } : item)),
     );
@@ -545,6 +550,7 @@ export function WorkflowAutomationsPage({
   };
 
   const handleDelete = async (destination: WorkflowDestination) => {
+    if (!canEdit) return;
     const confirmed = window.confirm(`Delete "${destination.name}"? This destination will stop receiving analyses.`);
     if (!confirmed) {
       return;
@@ -568,7 +574,7 @@ export function WorkflowAutomationsPage({
   };
 
   const handleSendTest = async () => {
-    if (!testingDestination) {
+    if (!canTest || !testingDestination) {
       return;
     }
 
@@ -600,6 +606,7 @@ export function WorkflowAutomationsPage({
   };
 
   const openDeliveries = async (destination: WorkflowDestination) => {
+    if (!canSeeHistory) return;
     setHistoryDestination(destination);
     setDeliveries([]);
     setDeliveriesError("");
@@ -710,7 +717,7 @@ export function WorkflowAutomationsPage({
           <h2>Workflow Automations</h2>
           <p>Send completed call analyses to a webhook, Jira, Bitrix24, or amoCRM.</p>
         </div>
-        <button type="button" disabled={!(permits(settings, "workflows", "write") && permits(settings, "calls"))} onClick={openCreateForm}>
+        <button type="button" disabled={!canEdit} onClick={openCreateForm}>
           Create workflow
         </button>
       </div>
@@ -727,7 +734,7 @@ export function WorkflowAutomationsPage({
         <div className="empty-state">
           <h3>No workflow automations</h3>
           <p>Create a workflow to deliver completed analyses to a connected destination.</p>
-          <button type="button" disabled={!(permits(settings, "workflows", "write") && permits(settings, "calls"))} onClick={openCreateForm}>
+          <button type="button" disabled={!canEdit} onClick={openCreateForm}>
             Create workflow
           </button>
         </div>
@@ -751,6 +758,7 @@ export function WorkflowAutomationsPage({
                 <input
                   type="checkbox"
                   checked={destination.isEnabled}
+                  disabled={!canEdit}
                   onChange={(event) => void handleToggleEnabled(destination, event.target.checked)}
                 />
                 <span className={`tag ${destination.isEnabled ? "status-completed" : ""}`}>
@@ -765,11 +773,10 @@ export function WorkflowAutomationsPage({
                 <small>Created {formatDate(destination.createdAt)}</small>
               </span>
               <div className="workflow-actions">
-                {(permits(settings, "workflows", "write") && permits(settings, "calls")) && <>
-                <button type="button" className="secondary-button small-button" onClick={() => openEditForm(destination)}>
+                {canEdit && <button type="button" className="secondary-button small-button" onClick={() => openEditForm(destination)}>
                   Edit
-                </button>
-                <button
+                </button>}
+                {canTest && <button
                   type="button"
                   className="secondary-button small-button"
                   onClick={() => {
@@ -779,12 +786,11 @@ export function WorkflowAutomationsPage({
                   }}
                 >
                   Test Integration
-                </button>
-                </>}
-                <button type="button" disabled={!permits(settings, "calls")} className="secondary-button small-button" onClick={() => void openDeliveries(destination)}>
+                </button>}
+                {canSeeHistory && <button type="button" className="secondary-button small-button" onClick={() => void openDeliveries(destination)}>
                   History
-                </button>
-                {(permits(settings, "workflows", "write") && permits(settings, "calls")) && (
+                </button>}
+                {canEdit && (
                 <button type="button" className="secondary-button small-button" onClick={() => void handleDelete(destination)}>
                   Delete
                 </button>
@@ -795,7 +801,7 @@ export function WorkflowAutomationsPage({
         </div>
       )}
 
-      {isFormOpen ? (
+      {canEdit && isFormOpen ? (
         <div className="modal-backdrop" onClick={closeForm}>
           <form className="modal-card workflow-modal-card" onSubmit={handleSubmit} onClick={(event) => event.stopPropagation()}>
             <div className="section-heading">
@@ -1141,7 +1147,7 @@ export function WorkflowAutomationsPage({
         </div>
       ) : null}
 
-      {testingDestination ? (
+      {canTest && testingDestination ? (
         <div className="modal-backdrop" onClick={() => setTestingDestination(null)}>
           <section className="modal-card" onClick={(event) => event.stopPropagation()}>
             <div className="section-heading">
@@ -1184,7 +1190,7 @@ export function WorkflowAutomationsPage({
         </div>
       ) : null}
 
-      {historyDestination ? (
+      {canSeeHistory && historyDestination ? (
         <div className="modal-backdrop" onClick={() => setHistoryDestination(null)}>
           <section className="modal-card workflow-history-modal" onClick={(event) => event.stopPropagation()}>
             <div className="section-heading">

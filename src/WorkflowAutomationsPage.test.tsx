@@ -32,7 +32,7 @@ const savedAmoCrmDestination = {
 function renderWorkflows() {
   render(
     <WorkflowAutomationsPage
-      settings={{ baseUrl: "https://api.example.test", companyId: "1", apiToken: "", accessToken: "token", permissions: { workflows: "write", calls: "read" } }}
+      settings={{ baseUrl: "https://api.example.test", companyId: "1", apiToken: "", accessToken: "token", permissions: { workflows: "write", calls: "read", "workflows.test": "write", "workflows.history": "read" } }}
       onUnauthorized={vi.fn()}
     />,
   );
@@ -54,6 +54,28 @@ function mockWorkflowApi(existing: (typeof savedAmoCrmDestination)[] = []) {
 }
 
 describe("WorkflowAutomationsPage platform forms", () => {
+  it("separates testing and history from editing and requires calls for both", async () => {
+    mockWorkflowApi([savedAmoCrmDestination]);
+    const base = { baseUrl: "https://api.example.test", companyId: "1", apiToken: "", accessToken: "token" };
+    const { rerender } = render(<WorkflowAutomationsPage settings={{ ...base, permissions: {
+      workflows: "read", calls: "read", "workflows.test": "write",
+    } }} onUnauthorized={vi.fn()} />);
+    await screen.findByRole("button", { name: "Test Integration" });
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "History" })).toBeNull();
+    rerender(<WorkflowAutomationsPage settings={{ ...base, permissions: {
+      workflows: "write", calls: "read", "workflows.history": "read",
+    } }} onUnauthorized={vi.fn()} />);
+    await screen.findByRole("button", { name: "History" });
+    expect(screen.queryByRole("button", { name: "Test Integration" })).toBeNull();
+    rerender(<WorkflowAutomationsPage settings={{ ...base, permissions: {
+      workflows: "read", "workflows.history": "read", "workflows.test": "write",
+    } }} onUnauthorized={vi.fn()} />);
+    await screen.findByText("Support calls");
+    expect(screen.queryByRole("button", { name: "History" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Test Integration" })).toBeNull();
+  });
+
   it("shows only the fields for the selected platform and protects credential inputs", async () => {
     mockWorkflowApi();
     const user = renderWorkflows();

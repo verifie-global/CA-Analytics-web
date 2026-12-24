@@ -151,12 +151,13 @@ describe("STT settings in Processing Settings", () => {
     expect(provider.disabled).toBe(false);
   });
 
-  it("does not load or expose company STT settings for non-administrators", async () => {
+  it("denies STT settings without the stage grant and avoids unrelated user directory requests", async () => {
     saveSession("User");
     const fetchMock = mockApi(200, false);
     window.history.replaceState({}, "", "/admin/stt-settings");
     render(<I18nProvider><App /></I18nProvider>);
-    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith("/users"))).toBe(true));
+    expect(await screen.findByText("Permission denied")).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith("/users"))).toBe(false);
     expect(screen.queryByLabelText("Transcription provider")).toBeNull();
     expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith("/stt-settings"))).toBe(false);
   });

@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { permits } from "./permissions";
 import { useI18n } from "./i18n";
 import type { AppSettings } from "./types";
 import { StudioError, type StudioAgent } from "./agentStudioApi";
@@ -32,7 +33,7 @@ function SourceStatus({ doc }: { doc: Source }) {
 }
 
 function SourceList({ base, busy, add, open }: {
-  base: Base; busy: boolean; add: () => void; open: (id: string) => void;
+  base: Base; busy: boolean; add?: () => void; open: (id: string) => void;
 }) {
   const { locale } = useI18n();
   const t = knowledgeText(locale);
@@ -44,7 +45,7 @@ function SourceList({ base, busy, add, open }: {
     {!base.assigned && <p className="as-notice">{t("detachedHint")}</p>}
     <div className="as-row">
       <h3>{t("sources")} · {base.documents.length}</h3>
-      <button className="as-primary" disabled={busy} onClick={add}><span aria-hidden="true">+</span>{t("add")}</button>
+      {add && <button className="as-primary" disabled={busy} onClick={add}><span aria-hidden="true">+</span>{t("add")}</button>}
     </div>
     {base.documents.length === 0 ? <p className="as-hint">{t("empty")}</p> : <>
       <input type="search" aria-label={t("find")} placeholder={t("find")} value={filter}
@@ -64,8 +65,8 @@ function SourceList({ base, busy, add, open }: {
 }
 
 function Review({ page, busy, select, edit, review }: {
-  page: Preview; busy: boolean; select: (revision: number) => void; edit: () => void;
-  review: (action: "approve" | "withdraw") => void;
+  page: Preview; busy: boolean; select: (revision: number) => void; edit?: () => void;
+  review?: (action: "approve" | "withdraw") => void;
 }) {
   const { locale, formatDate } = useI18n();
   const t = knowledgeText(locale);
@@ -92,15 +93,15 @@ function Review({ page, busy, select, edit, review }: {
       </div>
       {current.question && <strong lang={current.language}>{current.question}</strong>}
       <div className="sk-text" tabIndex={0} role="region" aria-label={t("text")} lang={current.language}>{current.text}</div>
-      {current === latest && latest.status === "draft" && <p className="as-hint">{t("reviewHint")}</p>}
+      {review && current === latest && latest.status === "draft" && <p className="as-hint">{t("reviewHint")}</p>}
     </div>
-    {current === latest && <footer className="as-footer">
+    {(edit || review) && current === latest && <footer className="as-footer">
       <div className="as-actions">
-        {latest.status === "draft" && <button disabled={busy} className="as-primary" onClick={() => review("approve")}>
+        {review && latest.status === "draft" && <button disabled={busy} className="as-primary" onClick={() => review("approve")}>
           {t("approve")}
         </button>}
-        <button disabled={busy} onClick={edit}>{t("newRevision")}</button>
-        {latest.status !== "withdrawn" && <button disabled={busy} className="sk-withdraw" onClick={() => review("withdraw")}>
+        {edit && <button disabled={busy} onClick={edit}>{t("newRevision")}</button>}
+        {review && latest.status !== "withdrawn" && <button disabled={busy} className="sk-withdraw" onClick={() => review("withdraw")}>
           {t("withdraw")}
         </button>}
       </div>
@@ -120,6 +121,8 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
   const t = knowledgeText(locale);
   const s = studioMessages(locale);
   const api = studioKnowledgeApi(settings, agent);
+  const canWrite = !agent.archived && permits(settings, "studioKnowledge", "write");
+  const canApprove = !agent.archived && permits(settings, "studioKnowledge.approval", "write");
   const [bases, setBases] = useState<Base[]>();
   const [baseId, setBaseId] = useState("");
   const [page, setPage] = useState<Page>({ mode: "sources" });
@@ -211,7 +214,7 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
   }, [dirty, busy, onDirtyChange]);
 
   function saveBase(input: BaseInput) {
-    if (blocked) return;
+    if (!canWrite || blocked) return;
     const existing = page.mode === "create" ? undefined : base;
     void run(async signal => {
       const saved = await api.saveBase(existing, input, signal);
@@ -220,7 +223,7 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
   }
 
   function saveSource(input: SourceInput) {
-    if (!base || page.mode !== "edit" || blocked) return;
+    if (!canWrite || !base || page.mode !== "edit" || blocked) return;
     const original = page.from?.versions[0];
     void run(async signal => {
       const saved = await api.saveSource(base, original, input, signal);
@@ -229,7 +232,7 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
   }
 
   function review(action: "approve" | "withdraw") {
-    if (!base || page.mode !== "preview" || blocked ||
+    if (!canApprove || !base || page.mode !== "preview" || blocked ||
         !window.confirm(t(action === "approve" ? "confirmApproval" : "confirmWithdrawal"))) return;
     const latest = page.versions[0];
     void run(async signal => {
@@ -269,7 +272,7 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
           <small>{agent.draft.name} · {t("scope")}</small>
         </div>
       </div>
-      {bases && bases.length > 0 && <button className="as-primary" disabled={busy || creating}
+      {canWrite && bases && bases.length > 0 && <button className="as-primary" disabled={busy || creating}
         onClick={() => navigate({ mode: "create" })}><span aria-hidden="true">+</span>{t("newBase")}</button>}
     </header>
     {!bases ? alert || <p role="status">{s("loading")}</p> :
@@ -288,13 +291,13 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
         </aside>}
         <div className="as-editor" key={baseId} aria-busy={busy}>
           <header className="as-row as-editor-head">
-            <h2>{creating ? t("newBase") : base?.name}</h2>
+            <h2>{creating ? t(canWrite ? "newBase" : "catalog") : base?.name}</h2>
             {base && !creating && <span className={base.assigned ? "as-badge" : "sk-pill"}>
               {t(base.assigned ? "assigned" : "detached")}
             </span>}
           </header>
           {base && !creating && <div className="as-tabs" role="group" aria-label={base.name}>
-            {(["sources", "search", "settings"] as const).map(mode => <button key={mode}
+            {(["sources", "search", "settings"] as const).filter(mode => canWrite || mode !== "settings").map(mode => <button key={mode}
               disabled={busy} aria-pressed={page.mode === mode}
               onClick={() => { if (page.mode !== mode) navigate({ mode }); }}>
               {mode === "settings" ? s("settings") : t(mode)}
@@ -304,12 +307,12 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
             {!editing && alert}
             {(notice || busy) && <span role="status" className="as-hint">{busy ? s("loading") : notice && t(notice)}</span>}
           </div>}
-          {(creating || page.mode === "settings") && <BaseForm key={page.mode} {...editor}
+          {canWrite && (creating || page.mode === "settings") && <BaseForm key={page.mode} {...editor}
             base={creating ? undefined : base} save={saveBase} />}
-          {base && page.mode === "sources" && <SourceList base={base} busy={busy} add={() => navigate({ mode: "edit" })} open={open} />}
-          {base && page.mode === "edit" && <SourceForm {...editor} language={language} save={saveSource} source={page.from?.versions[0]} />}
+          {base && page.mode === "sources" && <SourceList base={base} busy={busy} add={canWrite ? () => navigate({ mode: "edit" }) : undefined} open={open} />}
+          {canWrite && base && page.mode === "edit" && <SourceForm {...editor} language={language} save={saveSource} source={page.from?.versions[0]} />}
           {base && page.mode === "preview" && <Review page={page} busy={busy || blocked}
-            edit={() => navigate({ mode: "edit", from: page })} review={review}
+            edit={canWrite ? () => navigate({ mode: "edit", from: page }) : undefined} review={canApprove ? review : undefined}
             select={selected => { setPage({ ...page, selected }); setNotice(undefined); }} />}
           {base && page.mode === "search" && <SourceSearch base={base} busy={busy} language={language}
             matches={matches} reset={() => { setMatches(undefined); setError(undefined); }} open={open}

@@ -49,7 +49,9 @@ function Workspace({ agent, settings, onExit, onDirtyChange, onUnauthorized }: P
   const t = apiText(locale);
   const s = studioMessages(locale);
   const api = studioToolsApi(settings, agent);
-  const canWrite = permits(settings, "studioTools", "write");
+  const canWrite = !agent.archived && permits(settings, "studioTools", "write");
+  const canImport = !agent.archived && permits(settings, "studioTools.import", "write");
+  const canTest = !agent.archived && permits(settings, "studioTools.test", "write");
   const [tools, setTools] = useState<StudioTool[]>();
   const [imports, setImports] = useState<ImportedOperation[]>([]);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -124,7 +126,7 @@ function Workspace({ agent, settings, onExit, onDirtyChange, onUnauthorized }: P
   }
 
   async function save() {
-    if (!editor || busy || stale || !dirty || pending.current) return;
+    if (!canWrite || !editor || busy || stale || !dirty || pending.current) return;
     const payload = cleanDraft(editor.draft);
     if (!payload.alias.trim()) { setTab("request"); setError("invalid_alias"); return; }
     if (!payload.baseUrl.trim()) { setTab("request"); setError("invalid_url"); return; }
@@ -170,7 +172,7 @@ function Workspace({ agent, settings, onExit, onDirtyChange, onUnauthorized }: P
         <div className="as-truncate"><h1>API Builder</h1><small>{agent.draft.name}</small></div>
       </div>
       <div className="as-actions">
-        <button disabled={!canWrite || !tools || busy} aria-pressed={!editor} onClick={() => { if (leave()) open(null); }}>
+        <button disabled={!canImport || !tools || busy} aria-pressed={!editor} onClick={() => { if (leave()) open(null); }}>
           {t("importer")}{imports.length > 0 && <span aria-hidden="true">· {imports.length}</span>}
         </button>
         <button className="as-primary" disabled={!canWrite || !tools || busy} onClick={() => { if (leave()) open(editorFor(null)); }}>
@@ -191,7 +193,8 @@ function Workspace({ agent, settings, onExit, onDirtyChange, onUnauthorized }: P
           </div>
         </aside>}
         {!editor || !draft ? <div className="as-editor">
-          {canWrite && <StudioApiImport api={api} operations={imports} loaded={setImports} onUnauthorized={onUnauthorized}
+          {!canImport && <p className="as-hint">{t("empty")}</p>}
+          {canImport && <StudioApiImport api={api} operations={imports} loaded={setImports} onUnauthorized={onUnauthorized}
             choose={item => open(editorFor(null, item))} />}
         </div> : <div className="as-editor">
           <header className="as-row as-editor-head">
@@ -202,12 +205,12 @@ function Workspace({ agent, settings, onExit, onDirtyChange, onUnauthorized }: P
             <small>{original ? s("revision") + " " + original.revision : s("draft")}</small>
           </header>
           <div className="as-tabs" role="group" aria-label={t("settings")}>
-            {sections.map(key => <button key={key} aria-pressed={tab === key} disabled={busy || (!canWrite && key === "test")}
+            {sections.map(key => <button key={key} aria-pressed={tab === key} disabled={busy || (!canTest && key === "test")}
               onClick={() => { setTab(key); setSaved(false); }}>{t(key)}</button>)}
           </div>
           <div className="as-body">
             {tab === "test" ? (!original || dirty ? <p className="as-notice">{t("saveFirst")}</p> :
-              canWrite && !stale && <StudioApiTest key={original.id + original.revision} api={api} tool={original} running={setBusy}
+              canTest && !stale && <StudioApiTest key={original.id + original.revision} api={api} tool={original} running={setBusy}
                 example={editor.example} onUnauthorized={onUnauthorized} onStale={() => setError("stale_revision")} />) :
               <fieldset className="as-fields" disabled={!canWrite || busy || stale}>
                 {editor.warnings.length > 0 && <p className="as-notice">{editor.warnings.map(w => t(w)).join(" ")}</p>}

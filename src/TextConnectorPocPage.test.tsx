@@ -10,7 +10,8 @@ const settings: AppSettings = {
   companyId: "42",
   apiToken: "",
   accessToken: "admin-jwt",
-  userRole: "Admin",
+  userRole: "User",
+  permissions: { textConnectors: "write", "textConnectors.rotateKey": "write" },
 };
 
 const catalog: TextConnectorPocCatalogItem[] = [
@@ -126,6 +127,19 @@ afterEach(() => {
 });
 
 describe("text connector accounts", () => {
+  it("allows rotation without editing and prevents implicit rotation from account management", async () => {
+    mockApi({ accounts: [firstAccount] });
+    const { rerender } = render(<TextConnectorPocPage settings={{ ...settings, permissions: {
+      textConnectors: "read", "textConnectors.rotateKey": "write",
+    } }} onUnauthorized={vi.fn()} />);
+    await screen.findByRole("button", { name: "Rotate webhook key" });
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    rerender(<TextConnectorPocPage settings={{ ...settings, permissions: { textConnectors: "write" } }}
+      onUnauthorized={vi.fn()} />);
+    await screen.findByRole("button", { name: "Edit" });
+    expect(screen.queryByRole("button", { name: "Rotate webhook key" })).toBeNull();
+  });
+
   it("lists multiple accounts per provider and shows webhook activity", async () => {
     mockApi();
     renderPage();

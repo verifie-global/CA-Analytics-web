@@ -12,6 +12,7 @@ type SttSettingsPageProps = {
   loading: boolean;
   saving: boolean;
   locked?: boolean;
+  readOnly?: boolean;
   errorMessage: string;
   successMessage: string;
   modelChanged?: boolean;
@@ -53,6 +54,7 @@ export function SttSettingsPage({
   loading,
   saving,
   locked = false,
+  readOnly = false,
   errorMessage,
   successMessage,
   modelChanged,
@@ -80,7 +82,7 @@ export function SttSettingsPage({
   const hasUnlistedLanguage = !languageOptions.some((option) => option.value === defaultLanguage);
   const invalidModel = provider === "custom" && model !== null &&
     !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/.test(model);
-  const disabled = loading || saving || locked || !currentValue;
+  const disabled = loading || saving || locked || readOnly || !currentValue;
   const update = (change: Partial<CompanySttSettingsUpdate>) =>
     setDraftState((previous) => ({ ...previous, draft: { ...previous.draft, ...change } }));
 
@@ -253,7 +255,7 @@ export function SttSettingsPage({
             </div>
           ) : null}
 
-          <div className="processing-stage-actions">
+          {!readOnly && <div className="processing-stage-actions">
             <button
               type="button"
               className="secondary-button"
@@ -265,7 +267,7 @@ export function SttSettingsPage({
             <button type="submit" disabled={!isDirty || disabled || invalidModel}>
               {t(saving ? "Saving…" : "Save STT settings")}
             </button>
-          </div>
+          </div>}
           <small className="stt-settings-company-id">{t("Company {{companyId}}", { companyId })}</small>
         </form>
       )}

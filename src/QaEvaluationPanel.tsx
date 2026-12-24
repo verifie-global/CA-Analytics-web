@@ -21,6 +21,7 @@ type QaEvaluationPanelProps = {
   generatedAtLabel?: string;
   initiallyExpanded?: boolean;
   canManageQaScore: boolean;
+  canRunRecalculation?: boolean;
   qaScoreMaximum?: number;
   qaScoringMode?: QaScoringMode;
   onSaveManualCorrection: (
@@ -39,6 +40,7 @@ export function QaEvaluationPanel({
   generatedAtLabel,
   initiallyExpanded = false,
   canManageQaScore,
+  canRunRecalculation = canManageQaScore,
   qaScoreMaximum = DEFAULT_QA_SCORE_MAXIMUM,
   qaScoringMode = DEFAULT_QA_SCORING_MODE,
   onSaveManualCorrection,
@@ -53,7 +55,7 @@ export function QaEvaluationPanel({
   const [isCollapsed, setIsCollapsed] = useState(!initiallyExpanded);
   const qaNotApplicable = isQaNotApplicable(qa);
   const isUnscored = !qa || qa.score == null;
-  const canRecalculate = canManageQaScore && (isCompleted || isUnscored);
+  const canRecalculate = canRunRecalculation && (isCompleted || isUnscored);
   const notApplicableReason = formatQaNotApplicableReason(qa?.notApplicableReason);
   const [isEditing, setIsEditing] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, { score: 0 | 1; isApplicable: boolean; reason: string }>>({});
@@ -225,11 +227,11 @@ export function QaEvaluationPanel({
             <h4>QA evaluation</h4>
           </div>
           <div className="qa-panel-actions">
-            <QaApplicabilityControl
+            {canManageQaScore && <QaApplicabilityControl
               qa={qa}
               isCompleted={isCompleted}
               onChange={onApplicabilityChange}
-            />
+            />}
             {canRecalculate ? (
               <button type="button" className="secondary-button small-button" onClick={onRecalculate} disabled={isRecalculating}>
                 {isRecalculating ? "Recalculating..." : "Recalculate QA Score"}
@@ -264,11 +266,11 @@ export function QaEvaluationPanel({
           <h4>QA evaluation</h4>
         </div>
         <div className="qa-panel-actions">
-          <QaApplicabilityControl
+          {canManageQaScore && <QaApplicabilityControl
             qa={qa}
             isCompleted={isCompleted}
             onChange={onApplicabilityChange}
-          />
+          />}
           {canRecalculate ? (
             <button type="button" className="secondary-button small-button" onClick={onRecalculate} disabled={isRecalculating || isEditing}>
               {isRecalculating ? "Recalculating..." : "Recalculate QA Score"}

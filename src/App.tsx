@@ -1,4 +1,4 @@
-import { AccessGroupsPage } from "./AccessGroupsPage";
+import { AccessGroupsPage, UserManagementTabs } from "./AccessGroupsPage";
 import { groupMessages } from "./groupMessages";
 import { permits, isCompanyAdmin } from "./permissions";
 import {
@@ -131,7 +131,6 @@ type AppNavKey =
   | "processing"
   | "workflow"
   | "users"
-  | "groups"
   | "voice"
   | "text"
   | "dataset"
@@ -547,8 +546,8 @@ export const getRouteFromPath = (pathName: string, hash = ""): AppRoute => {
     return "reports";
   }
 
-  if (pathName === "/admin/access-groups") return "access-groups";
-  if (pathName === "/admin/users") {
+  if (pathName === "/admin/access-groups" || pathName === "/admin/access-groups/") return "access-groups";
+  if (pathName === "/admin/users" || pathName === "/admin/users/") {
     return "user-management";
   }
 
@@ -1518,7 +1517,6 @@ const NavIcon = ({ name }: { name: AppNavKey }) => {
           {...common}
         />
       )}
-      {name === "groups" && <path {...common} d="M12 2 3 6v6c0 5 5 8 9 10 4-2 9-5 9-10V6L12 2ZM8 12l3 3 5-6" />}
       {name === "users" && (
         <path d="M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM18 8v6m3-3h-6" {...common} />
       )}
@@ -1867,13 +1865,21 @@ function App() {
   const canSeeCalls = read("calls");
   const canReviewKnowledge = canSeeCalls && read("knowledgeChecks");
   const canOpenKnowledge = canReviewKnowledge || read("knowledgeBase");
-  const canConfigureQa = read("qaProfile");
-  const canManageQaScore = write("qaReviews");
-  const canManageProcessing = read("processingSettings");
+  const canSeeDetails = canSeeCalls && read("calls.details");
+  const canUpload = write("calls.upload");
+  const canExportQa = read("exports.qa") && read("qaReviews");
+  const showQaEditor = read("qaProfile.editor");
+  const showQaScoring = read("qaProfile.scoring");
+  const canConfigureQa = showQaEditor || showQaScoring;
+  const canOpenQaWizard = showQaEditor && showQaScoring && read("qaProfile.wizard");
+  const canManageQaScore = write("qaReviews.corrections");
+  const canRunRecalculation = write("qaReviews.recalculation");
+  const canManageProcessing = ["stt", "diarization", "redaction", "asrCorrection", "qaEvaluation", "analysis"]
+    .some((stage) => read("processingSettings." + stage));
   const canManageStudio = read("agentStudio");
   const routeAllowed: Record<AppRoute, boolean> = {
     dashboard: canSeeCalls, reports: read("reports"), "qa-profile": canConfigureQa || canOpenKnowledge,
-    "workflow-automations": read("workflows"), "user-management": read("users"), "access-groups": admin,
+    "workflow-automations": read("workflows"), "user-management": read("users"), "access-groups": admin || read("users.groups"),
     "voice-connectors": read("voiceConnectors"), "text-connector-poc": read("textConnectors"),
     "dataset-studio": canSeeCalls && read("audio") && read("annotations"), "agent-studio": canManageStudio,
     "processing-settings": canManageProcessing, "demo-call": write("demoCalls"), account: true,
@@ -2108,7 +2114,7 @@ function App() {
   }, [settings.companyId]);
 
   useEffect(() => {
-    if (!isAuthorized || !canSeeCalls || keywordRules.length === 0 || calls.length === 0) {
+    if (!isAuthorized || !canSeeDetails || keywordRules.length === 0 || calls.length === 0) {
       return;
     }
 
@@ -2300,7 +2306,7 @@ function App() {
   }, [isAuthorized, settings]);
 
   useEffect(() => {
-    if (!isAuthorized || !canConfigureQa) {
+    if (!isAuthorized || !showQaScoring) {
       setQaScoringSettings(null);
       setQaScoringSettingsLoading(false);
       setQaScoringSettingsSaving(false);
@@ -2349,7 +2355,7 @@ function App() {
   }, [isAuthorized, settings, qaReload]);
 
   useEffect(() => {
-    if (!isAuthorized || !canConfigureQa || currentRoute !== "qa-profile") {
+    if (!isAuthorized || !showQaEditor || currentRoute !== "qa-profile") {
       return;
     }
 
@@ -2400,7 +2406,7 @@ function App() {
   );
 
   useEffect(() => {
-    if (!isAuthorized || !canSeeCalls) {
+    if (!isAuthorized || !canSeeDetails) {
       return;
     }
 
@@ -2724,6 +2730,7 @@ function App() {
   };
 
   const handleLoadDetail = async (conversationId: string, options?: { silent?: boolean }) => {
+    if (!canSeeDetails) return;
     setSelectedId(conversationId);
     if (!options?.silent) {
       setDetailLoading(true);
@@ -2928,7 +2935,7 @@ function App() {
 
     const searchParams = new URLSearchParams(window.location.search);
     const conversationId = getUrlConversationId();
-    const shouldOpenDetail = searchParams.get("view") !== "grid";
+    const shouldOpenDetail = canSeeDetails && searchParams.get("view") !== "grid";
 
     if (!conversationId) {
       return;
@@ -3062,7 +3069,7 @@ function App() {
     if (!detail?.conversationId || detail.conversationId !== selectedId || qaRecalculationRef.current) {
       return;
     }
-    if (!canManageQaScore) {
+    if (!canRunRecalculation) {
       setQaRecalculateError(t("Administrator access is required to recalculate QA scores."));
       return;
     }
@@ -3695,8 +3702,8 @@ function App() {
 
   const sttSettings = useCompanySttSettings(
     settings,
-    isAuthorized && canManageProcessing,
-    currentRoute === "processing-settings" && canManageProcessing,
+    isAuthorized && read("processingSettings.stt"),
+    currentRoute === "processing-settings" && read("processingSettings.stt"),
     handleUnauthorizedSession,
   );
   const companySttSettings = sttSettings.value;
@@ -3704,7 +3711,7 @@ function App() {
     <>
       <span>{message}</span>
       {isRetiredVertexModelError(message) ? (
-        <><br /><span>{t(canManageProcessing
+        <><br /><span>{t(write("processingSettings.stt")
           ? "In Settings under STT Settings, select Gemini 3.8 Flash and save."
           : "Ask a company administrator to select Gemini 3.8 Flash under STT Settings.")}</span></>
       ) : null}
@@ -4363,22 +4370,16 @@ function App() {
           },
           {
             key: "users" as const,
-            label: "User Management",
-            active: currentRoute === "user-management",
-            onClick: () => navigateTo("user-management" as AppRoute),
+            label: groupMessages(locale).text("management"),
+            active: currentRoute === "user-management" || currentRoute === "access-groups",
+            onClick: () => navigateTo(routeAllowed["user-management"] ? "user-management" : "access-groups"),
           },
-          ...(admin ? [{
-            key: "groups" as const,
-            label: groupMessages(locale).text("title"),
-            active: currentRoute === "access-groups",
-            onClick: () => navigateTo("access-groups"),
-          }] : []),
   ];
   const visible: Record<AppNavKey, boolean> = {
-    dashboard: canSeeCalls, grid: canSeeCalls, keyword: canSeeCalls, upload: write("calls"), record: write("calls"),
+    dashboard: canSeeCalls, grid: canSeeCalls, keyword: canSeeDetails, upload: canUpload, record: canUpload,
     reports: routeAllowed.reports, "agent-studio": canManageStudio, dataset: hasDatasetStudioAccess,
     demo: routeAllowed["demo-call"], qa: routeAllowed["qa-profile"], workflow: routeAllowed["workflow-automations"],
-    processing: canManageProcessing, users: routeAllowed["user-management"], groups: admin,
+    processing: canManageProcessing, users: routeAllowed["user-management"] || routeAllowed["access-groups"],
     voice: routeAllowed["voice-connectors"], text: routeAllowed["text-connector-poc"], logout: true,
   };
 
@@ -4690,8 +4691,13 @@ function App() {
             <h1>{t("Permission denied")}</h1>
             {canSeeCalls && <button type="button" onClick={() => navigateTo("dashboard")}>{t("Return to dashboard")}</button>}
           </section>
-        ) : currentRoute === "access-groups" ? (
-          <AccessGroupsPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
+        ) : currentRoute === "access-groups" || currentRoute === "user-management" ? (
+          <UserManagementTabs active={currentRoute} onSelect={navigateTo}
+            users={routeAllowed["user-management"]} groups={routeAllowed["access-groups"]}>
+            {currentRoute === "access-groups"
+              ? <AccessGroupsPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
+              : <UserManagementPage settings={settings} onUnauthorized={handleUnauthorizedSession} />}
+          </UserManagementTabs>
         ) : currentRoute === "dataset-studio" ? (
           hasDatasetStudioAccess && datasetAccess.workspace ? <DatasetStudioPage
             settings={settings}
@@ -4728,17 +4734,15 @@ function App() {
             <TextConnectorPocPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
         ) : currentRoute === "voice-connectors" ? (
             <VoiceConnectorsPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
-        ) : currentRoute === "user-management" ? (
-            <UserManagementPage
-              settings={settings}
-              onUnauthorized={handleUnauthorizedSession}
-            />
         ) : currentRoute === "qa-profile" ? (
           <QaProfilePage
-            canEdit={write("qaProfile")}
+            canEdit={write("qaProfile.editor")}
+            showEditor={showQaEditor}
+            showScoring={showQaScoring}
+            canEditScoring={write("qaProfile.scoring")}
             knowledgeOnly={!canConfigureQa}
             knowledgeSettings={canOpenKnowledge ? settings : undefined}
-            wizardSettings={write("qaProfile") ? settings : undefined}
+            wizardSettings={canOpenQaWizard ? settings : undefined}
             onReload={() => setQaReload((value) => value + 1)}
             profile={qaProfile}
             qaScoringSettings={qaScoringSettings}
@@ -4784,7 +4788,7 @@ function App() {
                   {t("Knowledge issues only")}
                 </label>
               )}
-              {read("exports") && <>
+              {read("exports.calls") &&
               <button
                 type="button"
                 className="export-button button-with-icon"
@@ -4793,8 +4797,8 @@ function App() {
               >
                 <span>{csvExportSubmitting ? "Exporting CSV..." : "Export calls CSV"}</span>
                 <ExternalArrowIcon />
-              </button>
-              <button
+              </button>}
+              {canExportQa && <button
                 type="button"
                 className="export-button button-with-icon"
                 onClick={openQaExportModal}
@@ -4802,8 +4806,7 @@ function App() {
               >
                 <span>Export QA monitoring questionnaire</span>
                 <ExternalArrowIcon />
-              </button>
-              </>}
+              </button>}
             </div>
 
             <form
@@ -4969,10 +4972,11 @@ function App() {
                         <Fragment key={call.conversationId}>
                           <div
                             className={`call-row ${call.sentiment ? `row-${call.sentiment.toLowerCase()}` : ""} ${selectedId === call.conversationId ? "selected" : ""}`}
-                            onClick={(event) => handleRowClick(call.conversationId, event)}
-                            onKeyDown={(event) => handleRowKeyDown(event, call.conversationId)}
+                            onClick={canSeeDetails ? (event) => handleRowClick(call.conversationId, event) : undefined}
+                            onKeyDown={canSeeDetails ? (event) => handleRowKeyDown(event, call.conversationId) : undefined}
                             role="row"
-                            tabIndex={0}
+                            style={canSeeDetails ? undefined : { cursor: "default" }}
+                            tabIndex={canSeeDetails ? 0 : undefined}
                           >
                             <span className="call-row-primary">
                               <span className="call-row-id" data-i18n-skip>{displayName}</span>
@@ -5078,7 +5082,7 @@ function App() {
                 </button>
               </div>
 
-              {detailPortalTarget
+              {canSeeDetails && detailPortalTarget
                 ? createPortal(
                     <div className="detail-column inline-detail">
               {!selectedId ? (
@@ -5109,7 +5113,7 @@ function App() {
                         <span className={`tag ${isInProgressStatus(detail.status) ? "tag-progress" : ""}`}>
                           {enumLabel("status", detail.status)}
                         </span>
-                        {write("textConnectors") && detailIsText && detail.status.trim().toLowerCase() === "collecting" && detail.textConnectorAccountId ? (
+                        {write("textConnectors.finalize") && detailIsText && detail.status.trim().toLowerCase() === "collecting" && detail.textConnectorAccountId ? (
                           <button type="button" onClick={() => void handleFinalizeTextConversation()} disabled={textFinalizing}>
                             {textFinalizing ? "Finalizing…" : "Finalize and analyze"}
                           </button>
@@ -5640,6 +5644,7 @@ function App() {
                         generatedAtLabel={formatDate(detail.qa?.evaluation?.generatedAtUtc)}
                         initiallyExpanded
                         canManageQaScore={canManageQaScore}
+                        canRunRecalculation={canRunRecalculation}
                         qaScoreMaximum={activeQaScoreMaximum}
                         qaScoringMode={activeQaScoringMode}
                         onSaveManualCorrection={handleSaveManualQa}
@@ -5665,7 +5670,7 @@ function App() {
         ) : null}
       </main>
 
-      {isUploadModalOpen ? (
+      {canUpload && isUploadModalOpen ? (
         <div className="modal-backdrop" onClick={() => setIsUploadModalOpen(false)}>
           <section className="modal-card" onClick={(event) => event.stopPropagation()}>
             <div className="section-heading">
@@ -5931,7 +5936,7 @@ function App() {
         </div>
       ) : null}
 
-      {isRecordingModalOpen ? (
+      {canUpload && isRecordingModalOpen ? (
         <div className="modal-backdrop" onClick={closeRecordingModal}>
           <section className="modal-card recording-modal" onClick={(event) => event.stopPropagation()}>
             <div className="section-heading">
@@ -5991,7 +5996,7 @@ function App() {
         </div>
       ) : null}
 
-      {isKeywordManagerOpen ? (
+      {canSeeDetails && isKeywordManagerOpen ? (
         <div className="modal-backdrop" onClick={() => setIsKeywordManagerOpen(false)}>
           <section className="modal-card" onClick={(event) => event.stopPropagation()}>
             <div className="section-heading">
@@ -6106,7 +6111,7 @@ function App() {
         </div>
       ) : null}
 
-      {isQaExportModalOpen ? (
+      {canExportQa && isQaExportModalOpen ? (
         <div className="modal-backdrop" onClick={() => setIsQaExportModalOpen(false)}>
           <section className="modal-card" onClick={(event) => event.stopPropagation()}>
             <div className="section-heading">

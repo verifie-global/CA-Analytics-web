@@ -19,7 +19,7 @@ function setup(options: { companyId?: number | string | null; role?: "Admin" | "
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.endsWith("/api/auth/login")) return json({ accessToken: `jwt-user-${user.id}`, companyId: user.companyId, userId: user.id, role: user.role });
-    if (url.endsWith("/api/auth/me")) { await options.deferMe; return json({ ...user, permissions: user.id === 8 ? { calls: "read" } : { calls: "read", annotations: "write", audio: "read", reports: "read" }, preferredLocale: "en" }); }
+    if (url.endsWith("/api/auth/me")) { await options.deferMe; return json({ ...user, permissions: user.id === 8 ? { calls: "read" } : { calls: "read", annotations: "write", "annotations.clips": "write", "annotations.retry": "write", "annotations.export": "read", exports: "read", audio: "read", reports: "read" }, preferredLocale: "en" }); }
     if (url.includes("/annotation-sessions") && annotationStatus !== 200) return json({ detail: "Annotation access denied." }, annotationStatus);
     if (url.endsWith("/annotation-sessions/options")) return json(annotationOptionsFixture);
     if (url.endsWith("/annotation-sessions")) return json([{ id: "session", name: "Training calls", provider: "gcp", model: "chirp_3", language: "hy", createdAt: "2026-10-26T10:00:00Z", recordings: 1, readyRecordings: 1, failedRecordings: 0, clips: 1, verified: 0, rejected: 0 }]);

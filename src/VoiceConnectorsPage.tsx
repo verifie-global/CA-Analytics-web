@@ -273,6 +273,10 @@ function AuditHistory({
 
 export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
   const { enumLabel } = useI18n();
+  const canEdit = permits(settings, "voiceConnectors", "write");
+  const canTest = permits(settings, "voiceConnectors.test", "write");
+  const canSeeTests = permits(settings, "voiceConnectors.test");
+  const canSeeAudit = permits(settings, "voiceConnectors.audit");
   const onUnauthorizedRef = useRef(onUnauthorized);
   const accountsRef = useRef<VoiceConnectorAccount[]>([]);
   const [catalog, setCatalog] = useState<VoiceConnectorCatalogItem[]>([]);
@@ -355,6 +359,7 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
   useEffect(() => { void loadPage(); }, [loadPage]);
 
   const loadAudit = useCallback(async (providerName: string) => {
+    if (!canSeeAudit) return;
     setAuditLoading(true);
     setAuditError("");
     try {
@@ -366,7 +371,7 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
     } finally {
       setAuditLoading(false);
     }
-  }, [handleAuthorizationError, settings]);
+  }, [canSeeAudit, handleAuthorizationError, settings]);
 
   const loadLatestConfiguration = useCallback(async (providerName: string) => {
     const definition = catalog.find((item) => item.provider === providerName);
@@ -431,7 +436,7 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!provider || !draft || saving || !validateDraft()) return;
+    if (!canEdit || !provider || !draft || saving || !validateDraft()) return;
     setSaving(true);
     setSaveError("");
     setSuccess("");
@@ -500,7 +505,7 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
   };
 
   const runConnectionTest = async () => {
-    if (!provider || !account || testing) return;
+    if (!canTest || !provider || !account || testing) return;
     setTesting(true);
     setSaveError("");
     setTestResult({ status: "testing", message: "Testing the saved connector…" });
@@ -577,8 +582,10 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
                       </span>
                       <span className="provider-card-status">
                         <span>{listedAccount?.enabled ? "Enabled" : "Disabled"}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className={lastTest ? testStatusClass(lastTest.status) : ""}>{lastTest ? enumLabel("status", lastTest.status) : "Not tested"}</span>
+                        {canSeeTests && <>
+                          <span aria-hidden="true">·</span>
+                          <span className={lastTest ? testStatusClass(lastTest.status) : ""}>{lastTest ? enumLabel("status", lastTest.status) : "Not tested"}</span>
+                        </>}
                       </span>
                     </span>
                     <span className="provider-card-arrow" aria-hidden="true">›</span>
@@ -611,7 +618,7 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
                 {saveError ? <div className="form-message error-message connector-save-error" role="alert"><span>{saveError}</span>{conflict ? <button type="button" className="secondary-button small-button" onClick={() => void loadLatestConfiguration(provider.provider)}>Reload latest configuration</button> : null}</div> : null}
                 {success ? <div className="connector-toast" role="status">{success}</div> : null}
 
-                <form onSubmit={submit} noValidate><fieldset className="connector-form" disabled={!permits(settings, "voiceConnectors", "write")} style={{minWidth:0, margin:0, border:0, padding:0}}>
+                <form onSubmit={submit} noValidate><fieldset className="connector-form" disabled={!canEdit} style={{minWidth:0, margin:0, border:0, padding:0}}>
                   <section className="connector-section" aria-labelledby="connector-settings-title">
                     <div className="connector-section-heading"><div><h2 id="connector-settings-title">Connector settings</h2><p>Name and activation state for this account.</p></div></div>
                     <div className="connector-settings-grid">
@@ -667,20 +674,24 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
                     </section>
                   ) : null}
 
+                  </fieldset>
                   <div className="connector-actions">
                     <span className="configuration-version">{account ? `Configuration version ${account.configuration_version}` : "Not saved yet"}</span>
-                    <div><button type="button" className="secondary-button" disabled={!account || saving || testing} onClick={() => void runConnectionTest()}>{testing ? "Testing…" : "Test connection"}</button><button type="submit" disabled={saving || testing}>{saving ? "Saving…" : "Save connector"}</button></div>
+                    <div>
+                      {canTest && <button type="button" className="secondary-button" disabled={!account || saving || testing} onClick={() => void runConnectionTest()}>{testing ? "Testing…" : "Test connection"}</button>}
+                      {canEdit && <button type="submit" disabled={saving || testing}>{saving ? "Saving…" : "Save connector"}</button>}
+                    </div>
                   </div>
-                </fieldset></form>
+                </form>
 
-                {testResult ? (
+                {canSeeTests && testResult ? (
                   <section className={`connection-test-result ${testStatusClass(testResult.status)}`} aria-live="polite">
                     <div><span className="test-status-dot" aria-hidden="true" /><strong>{enumLabel("status", testResult.status)}</strong>{testResult.tested_at ? <span>{formatDateTime(testResult.tested_at)}</span> : null}</div>
                     <p>{testResult.status === "adapter_required" ? provider.limitation || testResult.message : testResult.message || "The test completed."}</p>
                   </section>
                 ) : null}
 
-                <AuditHistory events={auditEvents} loading={auditLoading} error={auditError} />
+                {canSeeAudit && <AuditHistory events={auditEvents} loading={auditLoading} error={auditError} />}
               </>
             )}
           </div>

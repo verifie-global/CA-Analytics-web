@@ -17,7 +17,8 @@ const settings: AppSettings = {
   companyId: "42",
   apiToken: "",
   accessToken: "access-token",
-  userRole: "admin",
+  userRole: "User",
+  permissions: { voiceConnectors: "write", "voiceConnectors.test": "write", "voiceConnectors.audit": "read" },
 };
 
 const whatsapp: VoiceConnectorCatalogItem = {
@@ -127,6 +128,20 @@ afterEach(() => {
 });
 
 describe("VoiceConnectorsPage dynamic catalog", () => {
+  it("allows a connector test with read-only configuration and no audit request", async () => {
+    const { requests } = mockApi();
+    const user = userEvent.setup();
+    render(<VoiceConnectorsPage settings={{ ...settings, permissions: {
+      voiceConnectors: "read", "voiceConnectors.test": "write",
+    } }} onUnauthorized={vi.fn()} />);
+    await waitForPage();
+    expect(screen.queryByRole("button", { name: "Save connector" })).toBeNull();
+    expect(screen.queryByText("Audit history")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+    await screen.findByText("Safe connected message.");
+    expect(requests.some(({ url }) => url.includes("/audit"))).toBe(false);
+  });
+
   it("renders every supported dynamic field type from the provider catalog", async () => {
     mockApi();
     renderPage();

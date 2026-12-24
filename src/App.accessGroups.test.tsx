@@ -10,7 +10,7 @@ const root = "/api/companies/8/access-groups";
 const user = { id: 11, fullName: "A. Example", email: "a@example.test", isActive: true };
 const group = { name: "Support", id: "group-id", userIds: [11], permissions: { calls: "read" }, version: 3 };
 
-function mount(route: string, role: "User" | "Admin", permissions = {}, conflict = false) {
+function mount(route: string, role: "User" | "Admin", permissions: Record<string, string> = {}, conflict = false) {
   window.history.replaceState({}, "", route);
   localStorage.setItem("ca-analytics-settings", JSON.stringify({
     companyId: "1", userId: 3, userRole: "Admin", permissions: { calls: "write" },
@@ -27,7 +27,15 @@ function mount(route: string, role: "User" | "Admin", permissions = {}, conflict
     if (path.startsWith(root)) {
       if (method === "DELETE") return new Response(null, { status: 204 });
       if (method === "POST" || method === "PUT") return Response.json(group, { status: conflict ? 409 : 200 });
-      return Response.json({ users: [user], components: ["calls", "qaProfile", "reports"], groups: [group] });
+      const members = role === "Admin" || "users" in permissions;
+      return Response.json({
+        users: members ? [user] : [],
+        components: ["calls", "qaProfile", "reports", "calls.details", "calls.upload", "audio", "users",
+          "users.groups", "agentStudio", "agentStudio.history"],
+        parents: { "calls.details": "calls", "calls.upload": "calls", "agentStudio.history": "agentStudio" },
+        readOnlyComponents: ["users.groups", "agentStudio.history"],
+        groups: [{ ...group, memberCount: 1, userIds: members ? [11] : [] }],
+      });
     }
     if (path.endsWith("/users")) return Response.json([{ ...user, role: "User" }]);
     return Response.json({ items: [], total: 0 });
@@ -106,4 +114,81 @@ it("only accepts explicit grants and treats write as including read", () => {
   expect(permits(session, "calls", "write")).toBe(false);
   expect(permits(session, "reports")).toBe(true);
   expect(permits(session, "other")).toBe(false);
+});
+
+it("keeps both management routes under one menu item and supports keyboard navigation", async () => {
+  mount("/admin/users", "Admin");
+  await screen.findByText(user.email);
+  const nav = within(screen.getByRole("navigation"));
+  expect(nav.getAllByRole("button", { name: "User Management" })).toHaveLength(1);
+  expect(nav.queryByRole("button", { name: "Access groups" })).toBeNull();
+  fireEvent.keyDown(screen.getByRole("tab", { name: "Users", selected: true }), { key: "ArrowRight" });
+  expect(await screen.findByRole("button", { name: "Create group" })).toBeTruthy();
+  expect(window.location.pathname).toBe("/admin/access-groups");
+  expect(screen.getByRole("tab", { name: "Access groups", selected: true })).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: "Users" }));
+  expect(window.location.pathname).toBe("/admin/users");
+});
+
+it("lets a groups-only delegate inspect a group without retrieving users or changing grants", async () => {
+  const requests = mount("/", "User", { "users.groups": "read" });
+  fireEvent.click(await screen.findByRole("button", { name: "User Management" }));
+  fireEvent.click(await screen.findByRole("button", { name: "View group" }));
+  expect(window.location.pathname).toBe("/admin/access-groups");
+  expect(screen.queryByRole("tab", { name: "Users" })).toBeNull();
+  expect(screen.getByText("Members (1)")).toBeTruthy();
+  expect(screen.queryByText(user.email)).toBeNull();
+  expect(screen.queryByRole("radio")).toBeNull();
+  for (const name of ["Edit group", "Create group", "Save group", "Delete group"]) {
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  }
+  expect(requests.every(request => request.method === "GET" && !request.path.endsWith("/users"))).toBe(true);
+});
+
+it("inherits parent grants, saves explicit exceptions and keeps standalone permissions independent", async () => {
+  const requests = mount("/admin/access-groups", "Admin");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit group" }));
+  fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+  const choose = (name: string) => fireEvent.click(screen.getByRole("radio", { name }));
+  const level = (name: string) => screen.getByLabelText(name + " · Effective access").textContent;
+  choose("Calls · Read & write");
+  expect(level("Call details")).toBe("Read & write");
+  expect(level("Call audio")).toBe("None");
+  expect(screen.queryByRole("radio", { name: "Call audio · Inherit" })).toBeNull();
+  choose("Call details · None");
+  choose("Upload and record calls · Read");
+  expect(level("Call details")).toBe("None");
+  expect(level("Upload and record calls")).toBe("Read");
+  choose("Users · Read & write");
+  expect(level("Access groups")).toBe("None");
+  expect(screen.queryByRole("radio", { name: "Access groups · Read & write" })).toBeNull();
+  choose("Access groups · Read");
+  choose("Agent Studio · Read & write");
+  expect(level("Agent history")).toBe("Read");
+  expect(screen.queryByRole("radio", { name: "Agent history · Read & write" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Save group" }));
+  await screen.findByText("Group saved.");
+  expect(requests.find(row => row.method === "PUT")?.body).toEqual({
+    name: "Support", version: 3, userIds: [11],
+    permissions: { calls: "write", "calls.details": "none", "calls.upload": "read",
+      users: "write", "users.groups": "read", agentStudio: "write" },
+  });
+});
+
+it("shows required parent access without granting it to siblings and removes overrides on Inherit", async () => {
+  const requests = mount("/admin/access-groups", "Admin");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit group" }));
+  fireEvent.click(screen.getByRole("button", { name: "Calls" }));
+  const choose = (name: string) => fireEvent.click(screen.getByRole("radio", { name }));
+  choose("Calls · None");
+  choose("Call details · Read");
+  expect(screen.getByLabelText("Calls · Effective access").textContent).toBe("Read");
+  expect(screen.getByLabelText("Upload and record calls · Effective access").textContent).toBe("None");
+  choose("Call details · Inherit");
+  expect(screen.getByLabelText("Calls · Effective access").textContent).toBe("None");
+  fireEvent.click(screen.getByRole("button", { name: "Save group" }));
+  await screen.findByText("Group saved.");
+  expect(requests.find(row => row.method === "PUT")?.body).toEqual({
+    name: "Support", version: 3, userIds: [11], permissions: {},
+  });
 });

@@ -8,7 +8,7 @@ import { fileSupported, sourceLink, type Base, type Version } from "./studioKnow
 const ui = vi.hoisted(() => ({ locale: "en" as StudioLanguage }));
 vi.mock("./i18n", () => ({ useI18n: () => ({ locale: ui.locale, formatDate: (value: string) => value }) }));
 const settings = {
-  baseUrl: "https://studio.invalid", companyId: "1", userId: 8, userRole: "Admin",
+  baseUrl: "https://studio.invalid", companyId: "7", userId: 8, userRole: "Admin",
   accessToken: "test-only", apiToken: "",
 };
 const agent: StudioAgent = {
@@ -31,7 +31,8 @@ const fill = (name: string | RegExp, value: string) => fireEvent.change(screen.g
 const findButton = (name: string | RegExp) => screen.findByRole("button", { name }, { timeout: 10000 });
 type Call = { path: string; body?: Record<string, unknown>; method: string; signal: AbortSignal };
 
-function mount(initial: Base[] = [base], handle?: (call: Call) => Response | Promise<Response> | void) {
+function mount(initial: Base[] = [base], handle?: (call: Call) => Response | Promise<Response> | void,
+  permissions?: Record<string, "read" | "write">) {
   const calls: Call[] = [];
   const onDirtyChange = vi.fn();
   const onUnauthorized = vi.fn();
@@ -44,7 +45,7 @@ function mount(initial: Base[] = [base], handle?: (call: Call) => Response | Pro
     calls.push(call);
     return handle?.(call) ?? respond({ bases: initial });
   }));
-  const view = (a: StudioAgent) => <StudioKnowledge settings={settings} agent={a}
+  const view = (a: StudioAgent) => <StudioKnowledge settings={permissions ? { ...settings, userRole: "User", permissions } : settings} agent={a}
     onExit={onExit} onUnauthorized={onUnauthorized} onDirtyChange={onDirtyChange} />;
   const rendered = render(view(agent));
   return { calls, onExit, onDirtyChange, onUnauthorized, switchAgent: () => rendered.rerender(view({ ...agent, id: "a2" })) };
@@ -53,6 +54,31 @@ function mount(initial: Base[] = [base], handle?: (call: Call) => Response | Pro
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); ui.locale = "en"; });
 
 describe("Agent Studio knowledge", () => {
+  it("supports review by an approver who cannot edit source material", async () => {
+    const { calls } = mount([{ ...base, documents: [faq] }], call =>
+      call.path.endsWith("/d1") ? respond({ versions: [faq] }) : undefined,
+      { studioKnowledge: "read", "studioKnowledge.approval": "write" });
+    fireEvent.click(await findButton(/Opening hours/));
+    await findButton("Approve revision");
+    for (const name of ["Add source", "New revision", "Settings"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    click("Approve revision");
+    await waitFor(() => expect(calls.some(c => c.path.endsWith("/approve"))).toBe(true));
+    expect(calls.filter(c => c.method !== "GET")).toHaveLength(1);
+  });
+
+  it("does not let source editors approve or withdraw without approval rights", async () => {
+    const { calls } = mount([{ ...base, documents: [faq] }], call =>
+      call.path.endsWith("/d1") ? respond({ versions: [faq] }) : undefined, { studioKnowledge: "write" });
+    fireEvent.click(await findButton(/Opening hours/));
+    await findButton("New revision");
+    expect(screen.queryByRole("button", { name: "Approve revision" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Withdraw source" })).toBeNull();
+    expect(calls.every(c => c.method === "GET")).toBe(true);
+  });
+
   it("creates a company base, opts in to assignment and saves settings against the loaded revision", async () => {
     let saved: Base[] = [];
     const { calls, onDirtyChange, onExit } = mount([], call => {

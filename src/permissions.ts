@@ -8,6 +8,8 @@ export const isCompanyAdmin = (session: AppSettings) =>
 // Service tokens have no personal profile. Their UI is limited to integration features.
 const partner: Permissions = {
   calls: "write", audio: "read", exports: "read", reports: "read", ask: "write",
+  "calls.details": "write", "calls.upload": "write", "exports.calls": "read", "exports.qa": "read",
+  "qaReviews.corrections": "read", "qaReviews.recalculation": "read",
   qaReviews: "read", transcription: "write", demoCalls: "write",
 };
 

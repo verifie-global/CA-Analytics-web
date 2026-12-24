@@ -3,7 +3,8 @@ import type { AppSettings } from "./types";
 import type { RequestError } from "./api";
 import { useI18n } from "./i18n";
 import { getWizardCompanies, getWizardProfile, saveWizardProfile, type WizardCompany } from "./qaWizardApi";
-import { validate, validateGuidance, type WizardDraft, type WizardSnapshot } from "./qaWizardProfile";
+import { permits } from "./permissions";
+import { toDraft, validate, validateGuidance, type WizardDraft, type WizardSnapshot } from "./qaWizardProfile";
 import { QaWizardSource } from "./QaWizardSource";
 import { QaWizardGuidance, QaWizardReview } from "./QaWizardReview";
 import { QaWizardScorecard } from "./QaWizardScorecard";
@@ -177,6 +178,15 @@ function CompanySetup({ settings, company, onHomeSaved, saving, setSaving, setDi
       <button type="button" onClick={restart}>{t("Retry")}</button>
     </div>
   ) : <p role="status">{t("Loading QA profile")}</p>;
+
+  const editable = ["qaProfile.wizard", "qaProfile.editor", "qaProfile.scoring"]
+    .every((key) => permits(settings, key, "write"));
+  if (!editable) return (
+    <fieldset disabled style={{ border: 0, padding: 0, minWidth: 0 }}>
+      <QaWizardReview draft={toDraft(snapshot, snapshot)} snapshot={snapshot} company={companyLabel(company)}
+        enabled={snapshot.isEnabled} onEnabled={() => {}} approved={false} onApproved={() => {}} saving={false} />
+    </fieldset>
+  );
 
   if (saved) return (
     <div className="qa-settings-form">

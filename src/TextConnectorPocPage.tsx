@@ -212,6 +212,8 @@ function WebhookSetupDialog({
 }
 
 export function TextConnectorPocPage({ settings, onUnauthorized }: Props) {
+  const canEdit = permits(settings, "textConnectors", "write");
+  const canRotate = permits(settings, "textConnectors.rotateKey", "write");
   const onUnauthorizedRef = useRef(onUnauthorized);
   const [catalog, setCatalog] = useState<TextConnectorPocCatalogItem[]>([]);
   const [accounts, setAccounts] = useState<TextConnectorAccount[]>([]);
@@ -226,7 +228,11 @@ export function TextConnectorPocPage({ settings, onUnauthorized }: Props) {
   const [formError, setFormError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [actionAccountId, setActionAccountId] = useState("");
-  const [webhookSetup, setWebhookSetup] = useState<TextConnectorWebhookSetup | null>(null);
+  const [webhookSetup, setWebhookSetup] = useState<{
+    value: TextConnectorWebhookSetup;
+    required: "textConnectors" | "textConnectors.rotateKey";
+    session: AppSettings;
+  } | null>(null);
   const [copiedSetupValue, setCopiedSetupValue] = useState<"url" | "key" | "">("");
 
   useEffect(() => { onUnauthorizedRef.current = onUnauthorized; }, [onUnauthorized]);
@@ -331,7 +337,7 @@ export function TextConnectorPocPage({ settings, onUnauthorized }: Props) {
 
   const submitAccount = async (event: FormEvent) => {
     event.preventDefault();
-    if (saving || !validateDraft()) return;
+    if (!canEdit || saving || !validateDraft()) return;
     setSaving(true);
     setFormError("");
     setNotification("");
@@ -347,7 +353,7 @@ export function TextConnectorPocPage({ settings, onUnauthorized }: Props) {
       } else {
         const input: CreateTextConnectorAccountInput = { provider: draft.provider, displayName: draft.displayName.trim(), idleTimeoutMinutes: timeout, enabled: draft.enabled };
         const setup = await createTextConnectorAccount(settings, input);
-        setWebhookSetup(setup);
+        setWebhookSetup({ value: setup, required: "textConnectors", session: settings });
         setCopiedSetupValue("");
         setNotification("Text connector account created.");
         await reloadAfterMutation("The account was created");
@@ -367,7 +373,7 @@ export function TextConnectorPocPage({ settings, onUnauthorized }: Props) {
   };
 
   const toggleAccount = async (account: TextConnectorAccount) => {
-    if (actionAccountId) return;
+    if (!canEdit || actionAccountId) return;
     setActionAccountId(account.accountId);
     setNotification("");
     setPageError("");
@@ -385,13 +391,13 @@ export function TextConnectorPocPage({ settings, onUnauthorized }: Props) {
   };
 
   const rotateKey = async (account: TextConnectorAccount) => {
-    if (actionAccountId || !window.confirm("Rotate this webhook key? The previous key will stop working.")) return;
+    if (!canRotate || actionAccountId || !window.confirm("Rotate this webhook key? The previous key will stop working.")) return;
     setActionAccountId(account.accountId);
     setNotification("");
     setPageError("");
     try {
       const setup = await rotateTextConnectorWebhookKey(settings, account.accountId);
-      setWebhookSetup(setup);
+      setWebhookSetup({ value: setup, required: "textConnectors.rotateKey", session: settings });
       setCopiedSetupValue("");
       setNotification("Webhook key rotated.");
       await reloadAfterMutation("The webhook key was rotated");
@@ -423,20 +429,20 @@ export function TextConnectorPocPage({ settings, onUnauthorized }: Props) {
     <section className="panel text-connector-page text-accounts-page">
       <header className="text-connector-heading">
         <div><span className="text-kicker">Admin · Connector settings</span><h1>Text Connectors</h1><p>Manage Chat2Desk, Trengo, and Chatwoot webhook accounts for this company.</p></div>
-        <button type="button" onClick={openCreate} disabled={!permits(settings, "textConnectors", "write") || loading || catalog.length === 0}>Create account</button>
+        {canEdit && <button type="button" onClick={openCreate} disabled={loading || catalog.length === 0}>Create account</button>}
       </header>
 
       {notification ? <div className="connector-toast text-connector-toast" role="status">{notification}</div> : null}
       {pageError ? <div className="connector-page-error" role="alert"><p>{pageError}</p><button type="button" className="secondary-button" onClick={() => void loadPage()}>Reload</button></div> : null}
 
-      {formOpen ? <AccountForm draft={draft} editing={Boolean(editingAccountId)} providers={catalog} saving={saving} error={formError} fieldErrors={fieldErrors} onChange={(nextDraft) => { setDraft(nextDraft); setFieldErrors({}); setFormError(""); }} onCancel={closeForm} onSubmit={submitAccount} /> : null}
+      {formOpen && canEdit ? <AccountForm draft={draft} editing={Boolean(editingAccountId)} providers={catalog} saving={saving} error={formError} fieldErrors={fieldErrors} onChange={(nextDraft) => { setDraft(nextDraft); setFieldErrors({}); setFormError(""); }} onCancel={closeForm} onSubmit={submitAccount} /> : null}
 
       <section className="text-account-list-section" aria-labelledby="text-account-list-title">
         <div className="text-section-heading"><div><span className="text-kicker">{accounts.length} configured</span><h2 id="text-account-list-title">Connector accounts</h2></div></div>
         {loading ? (
           <div className="text-catalog-skeleton" aria-label="Loading text connector accounts"><span /><span /><span /></div>
         ) : accounts.length === 0 ? (
-          <div className="connector-empty"><h2>No text connector accounts</h2><p>Create an account to receive provider webhooks.</p><button type="button" onClick={openCreate} disabled={!permits(settings, "textConnectors", "write") || catalog.length === 0}>Create account</button></div>
+          <div className="connector-empty"><h2>No text connector accounts</h2><p>Create an account to receive provider webhooks.</p>{canEdit && <button type="button" onClick={openCreate} disabled={catalog.length === 0}>Create account</button>}</div>
         ) : (
           <div className="text-account-grid">
             {accounts.map((account) => {
@@ -450,7 +456,13 @@ export function TextConnectorPocPage({ settings, onUnauthorized }: Props) {
                     <div><dt>Version</dt><dd>{account.version}</dd></div>
                     <div className="text-account-health"><dt>Last webhook activity</dt><dd><span className={account.lastReceivedAt ? "health-dot is-active" : "health-dot"} aria-hidden="true" />{formatDateTime(account.lastReceivedAt)}</dd></div>
                   </dl>
-                  {permits(settings, "textConnectors", "write") && <div className="text-account-actions"><button type="button" className="secondary-button small-button" onClick={() => openEdit(account)} disabled={busy}>Edit</button><button type="button" className="secondary-button small-button" onClick={() => void toggleAccount(account)} disabled={busy}>{busy ? "Saving…" : account.enabled ? "Disable" : "Enable"}</button><button type="button" className="secondary-button small-button" onClick={() => void rotateKey(account)} disabled={busy}>Rotate webhook key</button></div>}
+                  {(canEdit || canRotate) && <div className="text-account-actions">
+                    {canEdit && <>
+                      <button type="button" className="secondary-button small-button" onClick={() => openEdit(account)} disabled={busy}>Edit</button>
+                      <button type="button" className="secondary-button small-button" onClick={() => void toggleAccount(account)} disabled={busy}>{busy ? "Saving…" : account.enabled ? "Disable" : "Enable"}</button>
+                    </>}
+                    {canRotate && <button type="button" className="secondary-button small-button" onClick={() => void rotateKey(account)} disabled={busy}>Rotate webhook key</button>}
+                  </div>}
                 </article>
               );
             })}
@@ -458,7 +470,11 @@ export function TextConnectorPocPage({ settings, onUnauthorized }: Props) {
         )}
       </section>
 
-      {webhookSetup ? <WebhookSetupDialog setup={webhookSetup} copied={copiedSetupValue} onCopy={(kind, value) => void copySetupValue(kind, value)} onClose={closeWebhookSetup} /> : null}
+      {webhookSetup && webhookSetup.session.companyId === settings.companyId &&
+        webhookSetup.session.accessToken === settings.accessToken && permits(settings, webhookSetup.required, "write") && (
+        <WebhookSetupDialog setup={webhookSetup.value} copied={copiedSetupValue}
+          onCopy={(kind, value) => void copySetupValue(kind, value)} onClose={closeWebhookSetup} />
+      )}
     </section>
   );
 }

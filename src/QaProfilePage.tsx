@@ -18,6 +18,9 @@ import type {
 
 type QaProfilePageProps = {
   canEdit?: boolean;
+  canEditScoring?: boolean;
+  showEditor?: boolean;
+  showScoring?: boolean;
   knowledgeOnly?: boolean;
   knowledgeSettings?: AppSettings;
   wizardSettings?: AppSettings;
@@ -83,6 +86,9 @@ const qaDefinitionFields: Array<{ key: QaTextareaFieldKey; label: string }> = [
 
 export function QaProfilePage({
   canEdit = true,
+  canEditScoring = canEdit,
+  showEditor = true,
+  showScoring = true,
   knowledgeOnly = false,
   knowledgeSettings,
   wizardSettings,
@@ -243,7 +249,7 @@ export function QaProfilePage({
     </QaProfileHeader>
   );
 
-  if (loading && !draftProfile) {
+  if (showEditor && loading && !draftProfile) {
     return (
       <section className="panel qa-settings-panel">
         {profileHeader}
@@ -255,7 +261,7 @@ export function QaProfilePage({
     );
   }
 
-  if (!draftProfile) {
+  if (showEditor && !draftProfile) {
     return (
       <section className="panel qa-settings-panel">
         {profileHeader}
@@ -274,7 +280,7 @@ export function QaProfilePage({
         <p className="qa-settings-status">{t("Save or reset changes before opening the wizard.")}</p>
       )}
 
-      <fieldset disabled={!canEdit} style={{border: 0, margin: 0, padding: 0, minWidth: 0}}>
+      {showScoring && <fieldset disabled={!canEditScoring} style={{border: 0, margin: 0, padding: 0, minWidth: 0}}>
       <div className="qa-scoring-settings-block">
         <div className="editor-group-head">
           <div>
@@ -319,7 +325,7 @@ export function QaProfilePage({
               <option value="subtract_failed_weights">
                 Subtract failed-question weights
               </option>
-              {qaScoringModeDraft === "section_weighted_ratio" || draftProfile.definition.sections?.length ? (
+              {qaScoringModeDraft === "section_weighted_ratio" || draftProfile?.definition.sections?.length ? (
                 <option value="section_weighted_ratio">Weighted sections</option>
               ) : null}
             </select>
@@ -431,6 +437,9 @@ export function QaProfilePage({
         </div>
       </div>
 
+      </fieldset>}
+
+      {showEditor && draftProfile && <fieldset disabled={!canEdit} style={{border: 0, margin: 0, padding: 0, minWidth: 0}}>
       <div className="qa-settings-form">
         <div className="qa-settings-grid">
           <label className="keyword-toggle">
@@ -586,7 +595,7 @@ export function QaProfilePage({
           </button>
         </div>
       </div>
-      </fieldset>
+      </fieldset>}
     </section>
   );
 }

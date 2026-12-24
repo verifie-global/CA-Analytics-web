@@ -8,7 +8,7 @@ import { emptyTool, sampleSpec, type StudioTool, type ToolDraft } from "./studio
 const ui = vi.hoisted(() => ({ locale: "en" as StudioLanguage }));
 vi.mock("./i18n", () => ({ useI18n: () => ({ locale: ui.locale }) }));
 const settings = {
-  baseUrl: "https://studio.invalid", companyId: "1", userId: 8, userRole: "Admin",
+  baseUrl: "https://studio.invalid", companyId: "7", userId: 8, userRole: "Admin",
   accessToken: "test-only", apiToken: "",
 };
 const agent: StudioAgent = {
@@ -28,7 +28,8 @@ const click = (name: string) => fireEvent.click(button(name));
 const fill = (name: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
 const findButton = (name: string) => screen.findByRole("button", { name }, { timeout: 10000 });
 type Call = { path: string; body?: { draft: ToolDraft; [key: string]: unknown }; method: string; signal: AbortSignal; revision?: string };
-function mount(tools: StudioTool[] = [], handle?: (call: Call) => Response | Promise<Response> | void) {
+function mount(tools: StudioTool[] = [], handle?: (call: Call) => Response | Promise<Response> | void,
+  permissions?: Record<string, "read" | "write">) {
   const calls: Call[] = [];
   const onDirtyChange = vi.fn();
   const onUnauthorized = vi.fn();
@@ -47,7 +48,7 @@ function mount(tools: StudioTool[] = [], handle?: (call: Call) => Response | Pro
     if (call.body?.draft) return respond({ ...serverTool, draft: call.body.draft, revision: 4 });
     return respond(tools);
   }));
-  const view = (a: StudioAgent) => <StudioApiBuilder settings={settings} agent={a}
+  const view = (a: StudioAgent) => <StudioApiBuilder settings={permissions ? { ...settings, userRole: "User", permissions } : settings} agent={a}
     onExit={onExit} onUnauthorized={onUnauthorized} onDirtyChange={onDirtyChange} />;
   const rendered = render(view(agent));
   return { calls, onExit, onDirtyChange, onUnauthorized, switchAgent: () => rendered.rerender(view({ ...agent, id: "a2" })) };
@@ -56,6 +57,40 @@ function mount(tools: StudioTool[] = [], handle?: (call: Call) => Response | Pro
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); ui.locale = "en"; });
 
 describe("API Builder", () => {
+  it("allows import previews without authorizing tool writes or tests", async () => {
+    const { calls } = mount([], c => c.path.endsWith("/import-url") ? respond({ source: sampleSpec }) : undefined,
+      { studioTools: "read", "studioTools.import": "write" });
+    fireEvent.click(await findButton("URL"));
+    fill(/Specification URL/, "https://example.org/openapi.yaml");
+    click("Show operations");
+    fireEvent.click(await findButton("GET /slots"));
+    expect(button("Save").disabled).toBe(true);
+    expect(button("Testing").disabled).toBe(true);
+    expect(calls.map(c => c.method)).toEqual(["GET", "POST"]);
+    expect(calls[1].path.endsWith("/import-url")).toBe(true);
+  });
+
+  it("does not infer import or test rights from tool write access", async () => {
+    const { calls } = mount([serverTool], undefined, { studioTools: "write" });
+    await findButton("Testing");
+    expect(button("New operation").disabled).toBe(false);
+    expect(button("Import Swagger").disabled).toBe(true);
+    expect(button("Testing").disabled).toBe(true);
+    expect(calls.map(c => c.method)).toEqual(["GET"]);
+  });
+
+  it("allows tests of a saved operation with no editing rights", async () => {
+    const { calls } = mount([serverTool], undefined, { studioTools: "read", "studioTools.test": "write" });
+    fireEvent.click(await findButton("Testing"));
+    expect(button("New operation").disabled).toBe(true);
+    expect(button("Import Swagger").disabled).toBe(true);
+    fill("id", "123");
+    fill("time", "18:00");
+    click("Run test");
+    await screen.findByText("sample-ok");
+    expect(calls[1].path.endsWith("/test")).toBe(true);
+  });
+
   it("previews the bundled OpenAPI locally, saves only one operation and tests with the imported variables", async () => {
     ui.locale = "ru";
     const { calls } = mount();

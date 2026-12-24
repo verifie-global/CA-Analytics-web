@@ -135,7 +135,7 @@ describe("Dataset Studio bulk recording selection", () => {
     expect(pageCheckbox().disabled).toBe(false);
     const body = JSON.parse(String(api.bulk()[0].init?.body));
     expect(body).toEqual({ q: "", sourceCompanyId: null, createdFrom: null, createdTo: null, limit: 200, excludeConversationIds: [] });
-    expect(api.requests.every(({ url }) => url.pathname.startsWith("/api/companies/1/annotation-sessions"))).toBe(true);
+    expect(api.requests.every(({ url }) => url.pathname.startsWith("/api/companies/42/annotation-sessions"))).toBe(true);
     await user.click(screen.getByRole("button", { name: "Create & transcribe" }));
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith("session"));
     expect(JSON.parse(String(api.creations()[0].init?.body)).conversationIds).toEqual(records.slice(0, 200).map((item) => item.id));

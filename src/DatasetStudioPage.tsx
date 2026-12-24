@@ -39,6 +39,10 @@ function SessionAudioDurations({ session }: { session: Pick<AnnotationSessionSum
 }
 
 export function DatasetStudioPage({ settings, onUnauthorized, onForbidden, workspace: suppliedWorkspace }: Props) {
+  const canReadClips = permits(settings, "annotations.clips");
+  const canEditClips = permits(settings, "annotations.clips", "write");
+  const canRetry = permits(settings, "annotations.retry", "write");
+  const canExport = permits(settings, "annotations.export") && permits(settings, "exports");
   const ownWorkspace = useRef<DatasetWorkspace>(createDatasetWorkspace());
   const workspace = suppliedWorkspace ?? ownWorkspace.current;
   const [sessionId, setSessionId] = useState(workspace.sessionId);
@@ -154,14 +158,14 @@ export function DatasetStudioPage({ settings, onUnauthorized, onForbidden, works
         // A single sequential loop prevents overlapping polls and stale save responses.
         const detail = await fetchAnnotationSession(settings, sessionId, signal);
         if (signal.aborted) return;
-        const result = await fetchAnnotationClips(settings, sessionId, filter, page, signal);
+        const result = canReadClips ? await fetchAnnotationClips(settings, sessionId, filter, page, signal) : null;
         if (cancelled || signal.aborted || version !== savingVersion.current) return;
         setSession(detail);
         setClips(result);
-        setSelectedClip((previous) => previous ?? result.items[0] ?? null);
+        setSelectedClip((previous) => result ? previous ?? result.items[0] ?? null : null);
         setError("");
         shouldPoll = annotationSessionCounts(detail).active > 0;
-        const lastPage = Math.max(1, Math.ceil(result.total / (result.pageSize || 50)));
+        const lastPage = result ? Math.max(1, Math.ceil(result.total / (result.pageSize || 50))) : 1;
         if (page > lastPage) setPage(lastPage);
       } catch (reason) {
         if (cancelled || signal.aborted) return;
@@ -189,7 +193,7 @@ export function DatasetStudioPage({ settings, onUnauthorized, onForbidden, works
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", visibilityChanged);
     };
-  }, [settings.baseUrl, settings.accessToken, sessionId, creating, filter, page, refresh, reportError, revoked, workspace]);
+  }, [settings.baseUrl, settings.accessToken, canReadClips, sessionId, creating, filter, page, refresh, reportError, revoked, workspace]);
 
   // Standalone use gets the same reload protection as the App-owned workspace.
   useEffect(() => {
@@ -244,7 +248,7 @@ export function DatasetStudioPage({ settings, onUnauthorized, onForbidden, works
   };
 
   const retry = async (input?: AnnotationTranscriptionSettings) => {
-    if (retrying || workspace.revoked) return;
+    if (!canRetry || retrying || workspace.revoked) return;
     setRetrying(true);
     setActionError("");
     try {
@@ -262,7 +266,7 @@ export function DatasetStudioPage({ settings, onUnauthorized, onForbidden, works
   const exportBlocker = session ? annotationExportBlocker(session, drafts.length > 0) : "Load the session before exporting.";
 
   const download = async () => {
-    if (!session || workspace.revoked || exportBlocker || loading || exporting || editorBusy) return;
+    if (!canExport || !session || workspace.revoked || exportBlocker || loading || exporting || editorBusy) return;
     setExporting(true);
     setActionError("");
     try {
@@ -314,21 +318,21 @@ export function DatasetStudioPage({ settings, onUnauthorized, onForbidden, works
       </> : !session ? (loading && <div className="empty-state" role="status">Loading session and review queue…</div>) : <>
         <section className="dataset-card" aria-label="Session progress">
           <div className="dataset-heading-row"><div><h2 data-i18n-skip>{session.name}</h2><p className="dataset-muted">{session.provider.toUpperCase()} · <SessionModel session={session} /> · {session.language.toUpperCase()} · Target {session.minClipSeconds}–{session.maxClipSeconds}s</p></div>
-            <button type="button" disabled={Boolean(exportBlocker) || exporting || loading || retrying || editorBusy} aria-describedby="dataset-export-help" onClick={() => void download()}>{exporting ? "Preparing ZIP…" : "Export dataset ZIP"}</button></div>
-          <p id="dataset-export-help" className="dataset-muted">{exportBlocker || "Ready to export verified WAV/TXT pairs, manifest.jsonl, and README.txt. Rejected clips are excluded."}</p>
+            {canExport && <button type="button" disabled={Boolean(exportBlocker) || exporting || loading || retrying || editorBusy} aria-describedby="dataset-export-help" onClick={() => void download()}>{exporting ? "Preparing ZIP…" : "Export dataset ZIP"}</button>}</div>
+          {canExport && <p id="dataset-export-help" className="dataset-muted">{exportBlocker || "Ready to export verified WAV/TXT pairs, manifest.jsonl, and README.txt. Rejected clips are excluded."}</p>}
           <div className="dataset-stats"><span><strong>{counts!.ready} / {session.recordings.length}</strong> recordings ready</span><span><strong>{counts!.clips}</strong> clips</span><span><strong>{counts!.verified}</strong> verified</span><span><strong>{counts!.rejected}</strong> rejected</span><span><strong>{Math.max(0, counts!.clips - counts!.verified - counts!.rejected)}</strong> need review</span><SessionAudioDurations session={session} /></div>
           <progress aria-label="Transcription progress" value={counts!.ready} max={Math.max(1, session.recordings.length)} />
           {counts!.active > 0 && <p role="status" className="dataset-muted">Transcribing {counts!.active} recording(s). Progress refreshes every five seconds while this page is visible. Ready clips can already be reviewed.</p>}
-          {permits(settings, "annotations", "write") && counts!.failed > 0 && <DatasetRetrySettings key={session.id} settings={settings} signal={workspace.controller.signal}
+          {canRetry && counts!.failed > 0 && <DatasetRetrySettings key={session.id} settings={settings} signal={workspace.controller.signal}
             initialProvider={session.provider} savedModel={session.model} failed={counts!.failed} retrying={retrying} onRetry={retry}
             onUnauthorized={onUnauthorized} onForbidden={denyAccess} />}
           <details className="dataset-recordings" open={counts!.failed > 0}><summary>Recordings and transcription status ({session.recordings.length})</summary><ul>{session.recordings.map((recording) => <li key={recording.id}><strong data-i18n-skip>{recording.name}</strong> <span className={`dataset-status dataset-status-${recording.status}`}>{recording.status}</span><DatasetSourceCompany companyId={recording.companyId} companyName={recording.companyName} /><small>{recording.clips} clips · {recording.verified} verified · {recording.rejected} rejected</small>{recording.error && <p className="dataset-error">{recording.error}</p>}</li>)}</ul></details>
         </section>
-        <div className="dataset-review-layout">
+        {canReadClips && <div className="dataset-review-layout">
           <aside className="dataset-card dataset-queue" aria-label="Clip review queue">
             <div className="dataset-heading-row"><h2>Review queue</h2><button type="button" className="secondary-button small-button" disabled={loading} onClick={() => setRefresh((value) => value + 1)}>Refresh clips</button></div>
             <label>Clip filter<select value={filter} onChange={(event) => { setFilter(event.target.value as AnnotationFilter); setPage(1); setClips(null); setSelectedClip(null); }}>{filters.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-            {drafts.length > 0 && <details className="dataset-unsaved" open><summary>Unsaved edits ({drafts.length})</summary>{drafts.map((draft) => <button className="secondary-button small-button" key={draft.clip.id} type="button" onClick={() => setSelectedClip(draft.clip)}><span data-i18n-skip>{draft.clip.recordingName}</span> · Clip {draft.clip.index}<DatasetSourceCompany companyId={draft.clip.sourceCompanyId} companyName={draft.clip.sourceCompanyName} /></button>)}</details>}
+            {canEditClips && drafts.length > 0 && <details className="dataset-unsaved" open><summary>Unsaved edits ({drafts.length})</summary>{drafts.map((draft) => <button className="secondary-button small-button" key={draft.clip.id} type="button" onClick={() => setSelectedClip(draft.clip)}><span data-i18n-skip>{draft.clip.recordingName}</span> · Clip {draft.clip.index}<DatasetSourceCompany companyId={draft.clip.sourceCompanyId} companyName={draft.clip.sourceCompanyName} /></button>)}</details>}
             <div className="dataset-queue-items" aria-busy={loading}>
               {!clips ? <p role="status">Loading clips…</p> : !clips.items.length ? <div className="empty-state"><h3>{counts!.active ? "Clips are being prepared" : "Queue is clear"}</h3><p>{counts!.active ? "Clips appear here as recordings finish transcription." : "No clips match this filter. Choose another filter to inspect reviewed clips."}</p></div> : clips.items.map((clip) => {
                 const duration = clip.endSeconds - clip.startSeconds;
@@ -336,17 +340,17 @@ export function DatasetStudioPage({ settings, onUnauthorized, onForbidden, works
                   <span className="dataset-heading-row"><strong>Clip {clip.index}</strong><span className={`dataset-status dataset-status-${clip.status}`}>{clip.status === "pending" ? "Needs review" : clip.status}</span></span>
                   <span className="dataset-clip-name" data-i18n-skip>{clip.recordingName}</span><DatasetSourceCompany companyId={clip.sourceCompanyId} companyName={clip.sourceCompanyName} /><small>{formatClipTime(clip.startSeconds)} – {formatClipTime(clip.endSeconds)} · {duration.toFixed(2)}s</small>
                   {(duration < session.minClipSeconds || duration > session.maxClipSeconds) && <small className="dataset-warning">Outside duration target</small>}
-                  {workspace.drafts.has(clip.id) && <small className="dataset-listened">Unsaved edits</small>}
+                  {canEditClips && workspace.drafts.has(clip.id) && <small className="dataset-listened">Unsaved edits</small>}
                 </button>;
               })}
             </div>
             <div className="dataset-pagination" aria-label="Clip pages"><button type="button" className="secondary-button small-button" disabled={loading || page <= 1} onClick={() => { setPage((value) => value - 1); setClips(null); setSelectedClip(null); }}>Previous clips</button><span>{page} / {Math.max(1, Math.ceil((clips?.total ?? 0) / (clips?.pageSize || 50)))}</span><button type="button" className="secondary-button small-button" disabled={loading || !clips || page * clips.pageSize >= clips.total} onClick={() => { setPage((value) => value + 1); setClips(null); setSelectedClip(null); }}>Next clips</button></div>
           </aside>
-          {selectedClip ? <DatasetClipEditor key={selectedClip.id} settings={settings} session={session}
-            initialDraft={workspace.drafts.get(selectedClip.id) ?? createAnnotationDraft(session.id, selectedClip)}
+          {selectedClip ? <DatasetClipEditor key={selectedClip.id + (canEditClips ? "-edit" : "-read")} settings={settings} session={session}
+            initialDraft={(canEditClips ? workspace.drafts.get(selectedClip.id) : undefined) ?? createAnnotationDraft(session.id, selectedClip)}
             remoteRevision={clips?.items.find((clip) => clip.id === selectedClip.id)?.revision}
             signal={workspace.controller.signal} onForbidden={denyAccess} onDraft={updateDraft} onSaved={clipSaved} onBusyChange={setEditorBusy} onUnauthorized={onUnauthorized} /> : <div className="dataset-card empty-state"><h2>Select a clip to review</h2><p>Listen to the full preview, correct the transcript, then verify or reject the clip.</p></div>}
-        </div>
+        </div>}
       </>}
     </>}
   </section>;

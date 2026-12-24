@@ -41,6 +41,7 @@ const stages = [
 }>;
 
 const [sttStage, ...otherStages] = stages;
+const stageKey = (name: ProcessingStageName) => `processingSettings.${name}`;
 
 type CredentialAction = "keep" | "replace" | "inherit" | "none" | "basic";
 type Draft = {
@@ -52,7 +53,7 @@ type Draft = {
   username: string;
   password: string;
 };
-type Drafts = Record<ProcessingStageName, Draft>;
+type Drafts = Partial<Record<ProcessingStageName, Draft>>;
 type RequestScope = { settings: AppSettings; reload: number };
 type LoadedState = {
   scope: RequestScope;
@@ -91,14 +92,12 @@ const createDraft = (value: ProcessingStageSettings): Draft => ({
 });
 
 function createDrafts(value: CompanyProcessingSettings): Drafts {
-  return {
-    stt: createDraft(value.stt),
-    diarization: createDraft(value.diarization),
-    redaction: createDraft(value.redaction),
-    asrCorrection: createDraft(value.asrCorrection),
-    qaEvaluation: createDraft(value.qaEvaluation),
-    analysis: createDraft(value.analysis),
-  };
+  const drafts: Drafts = {};
+  for (const { name } of stages) {
+    const stage = value[name];
+    if (stage) drafts[name] = createDraft(stage);
+  }
+  return drafts;
 }
 
 const redactionEngine = (draft: Draft, value: ProcessingStageSettings) =>
@@ -180,15 +179,17 @@ function ProcessingStageForm({
   draft,
   state,
   locked,
+  readOnly,
   onChange,
   onSave,
 }: {
   stage: StageDefinition;
   value: ProcessingStageSettings;
-  provider: SttProvider;
+  provider?: SttProvider;
   draft: Draft;
   state: SaveState | null;
   locked: boolean;
+  readOnly: boolean;
   onChange: (draft: Draft) => void;
   onSave: (update: ProcessingStageSettingsUpdate) => void;
 }) {
@@ -238,7 +239,7 @@ function ProcessingStageForm({
     <form className="processing-stage" aria-labelledby={`${id}-heading`} onSubmit={submit}>
       <header className="processing-stage-heading">
         <h2 id={`${id}-heading`}>{t(stage.title)}</h2>
-        {stage.name === "stt" ? (
+        {stage.name === "stt" && provider ? (
           <span className="processing-stage-provider">{t(sttProviderLabels[provider])}</span>
         ) : null}
       </header>
@@ -437,7 +438,7 @@ function ProcessingStageForm({
             <div className="form-message success-message" role="status">{t("Settings saved.")}</div>
           ) : null}
 
-          <div className="processing-stage-actions">
+          {!readOnly && <div className="processing-stage-actions">
             <button
               className="secondary-button"
               type="button"
@@ -449,7 +450,7 @@ function ProcessingStageForm({
             <button type="submit" disabled={!canSave}>
               {t(state?.pending ? "Saving." : "Save settings")}
             </button>
-          </div>
+          </div>}
         </>
       )}
     </form>
@@ -459,10 +460,13 @@ function ProcessingStageForm({
 export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }: Props) {
   const { t } = useI18n();
   const { baseUrl, companyId, accessToken } = settings;
+  const stageGrants = stages.map(({ name }) => permits(settings, stageKey(name), "write")
+    ? "w" : permits(settings, stageKey(name)) ? "r" : "").join(",");
+  const canRead = stages.some(({ name }) => permits(settings, stageKey(name)));
   const [reload, setReload] = useState(0);
   const apiSettings = useMemo<AppSettings>(
     () => ({ baseUrl, companyId, accessToken, apiToken: "" }),
-    [baseUrl, companyId, accessToken],
+    [baseUrl, companyId, accessToken, stageGrants],
   );
   const scope = useMemo<RequestScope>(() => ({ settings: apiSettings, reload }), [apiSettings, reload]);
   const currentScope = useRef(scope);
@@ -477,6 +481,7 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
   const { value: processingSettings, drafts } = loaded ?? {};
 
   useEffect(() => {
+    if (!canRead) return;
     const controller = new AbortController();
     const isCurrent = () => currentScope.current === scope && !controller.signal.aborted;
 
@@ -494,8 +499,10 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
             for (const { name } of stages) {
               if (name === "stt" && previous.value.sttProvider !== value.sttProvider) continue;
               const previousStage = previous.value[name];
+              const currentStage = value[name];
+              if (!currentStage || !previousStage) continue;
               const stageUnchanged = (Object.keys(previousStage) as (keyof ProcessingStageSettings)[])
-                .every((key) => previousStage[key] === value[name][key]);
+                .every((key) => previousStage[key] === currentStage[key]);
               if (stageUnchanged) drafts[name] = previous.drafts[name];
             }
           }
@@ -511,7 +518,7 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
           value: null,
           forbidden: status === 403,
           error: status === 403
-            ? "Administrator access is required to manage processing settings."
+            ? "Permission denied"
             : errorMessage(error, "Unable to load processing settings."),
         });
       },
@@ -522,10 +529,11 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
       saveInFlight.current?.abort();
       saveInFlight.current = null;
     };
-  }, [scope]);
+  }, [scope, canRead]);
 
   async function save(stage: ProcessingStageName, update: ProcessingStageSettingsUpdate) {
-    if (!loaded?.value || !loaded.drafts || saveState?.conflict || saveInFlight.current || sttSettings.saving) return;
+    if (!permits(settings, stageKey(stage), "write") || !loaded?.value?.[stage] ||
+      !loaded.drafts || saveState?.conflict || saveInFlight.current || sttSettings.saving) return;
     const controller = new AbortController();
     saveInFlight.current = controller;
     const isCurrent = () => currentScope.current === scope && !controller.signal.aborted;
@@ -539,7 +547,8 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
       }, controller.signal);
       if (!isCurrent()) return;
 
-      if (String(value.companyId) !== scope.settings.companyId) {
+      const saved = value[stage];
+      if (String(value.companyId) !== scope.settings.companyId || !saved) {
         setSaveState({ scope, stage, error: "Unable to save processing settings." });
         return;
       }
@@ -549,8 +558,8 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
         value,
         drafts: {
           ...loaded.drafts,
-          ...(providerChanged ? { stt: createDraft(value.stt) } : {}),
-          [stage]: createDraft(value[stage]),
+          ...(providerChanged && value.stt ? { stt: createDraft(value.stt) } : {}),
+          [stage]: createDraft(saved),
         },
       });
       setSaveState({ scope, stage, success: true });
@@ -559,7 +568,7 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
       const status = requestStatus(error);
       if (status === 401) unauthorized.current?.();
       if (status === 403) {
-        setData({ scope, value: null, forbidden: true, error: "Administrator access is required to manage processing settings." });
+        setData({ scope, value: null, forbidden: true, error: "Permission denied" });
       }
       setSaveState({
         scope,
@@ -579,32 +588,41 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
   };
 
   const saveSttSettings = async (update: CompanySttSettingsUpdate) => {
-    if (saveInFlight.current) return;
+    if (!permits(settings, stageKey("stt"), "write") || saveInFlight.current) return;
     await sttSettings.save(update);
     if (currentScope.current !== scope) return;
     setSaveState(null);
     setReload((previous) => previous + 1);
   };
 
-  const renderStage = (stage: StageDefinition, provider?: SttProvider) => processingSettings && drafts ? (
-    <ProcessingStageForm
-      key={stage.name}
-      stage={stage}
-      value={processingSettings[stage.name]}
-      provider={provider ?? processingSettings.sttProvider}
-      draft={drafts[stage.name]}
-      state={saveState?.stage === stage.name ? saveState : null}
-      locked={Boolean(sttSettings.saving || saveState?.pending || saveState?.conflict)}
-      onChange={(draft) => {
-        setData((previous) => previous?.scope === scope && previous.drafts ? {
-          ...previous,
-          drafts: { ...previous.drafts, [stage.name]: draft },
-        } : previous);
-        if (saveState?.stage === stage.name) setSaveState(null);
-      }}
-      onSave={(update) => void save(stage.name, update)}
-    />
-  ) : null;
+  const renderStage = (stage: StageDefinition, provider?: SttProvider) => {
+    const value = processingSettings?.[stage.name];
+    const draft = drafts?.[stage.name];
+    if (!value || !draft || !permits(settings, stageKey(stage.name))) return null;
+    const readOnly = !permits(settings, stageKey(stage.name), "write");
+    return (
+      <ProcessingStageForm
+        key={stage.name}
+        stage={stage}
+        value={value}
+        provider={provider ?? processingSettings?.sttProvider}
+        draft={draft}
+        state={saveState?.stage === stage.name ? saveState : null}
+        readOnly={readOnly}
+        locked={Boolean(readOnly || sttSettings.saving || saveState?.pending || saveState?.conflict)}
+        onChange={(draft) => {
+          setData((previous) => previous?.scope === scope && previous.drafts ? {
+            ...previous,
+            drafts: { ...previous.drafts, [stage.name]: draft },
+          } : previous);
+          if (saveState?.stage === stage.name) setSaveState(null);
+        }}
+        onSave={(update) => void save(stage.name, update)}
+      />
+    );
+  };
+
+  if (!canRead) return <p role="alert">{t("Permission denied")}</p>;
 
   return (
     <section className="panel processing-settings-page">
@@ -636,12 +654,12 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
         </p>
       ) : null}
 
-      <fieldset disabled={!permits(settings, "processingSettings", "write")} style={{minWidth:0, padding:0, margin:0, border:0}}>
       <div className="processing-settings-grid">
-        <SttSettingsPage
-          key={`${baseUrl}/${companyId}/${accessToken}`}
+        {permits(settings, stageKey("stt")) && !loaded?.forbidden && !sttSettings.forbidden && <SttSettingsPage
+          key={`${baseUrl}/${companyId}/${accessToken}/${stageGrants}`}
           companyId={companyId}
-          isAdministrator={!sttSettings.forbidden}
+          isAdministrator
+          readOnly={!permits(settings, stageKey("stt"), "write")}
           value={sttSettings.value}
           loading={sttSettings.loading}
           saving={sttSettings.saving}
@@ -652,10 +670,9 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
           onSave={saveSttSettings}
           renderEndpoint={(provider) => renderStage(sttStage,
             provider === "vertex" || sttSettings.value?.provider === "vertex" ? "vertex" : undefined)}
-        />
+        />}
         {otherStages.map((stage) => renderStage(stage))}
       </div>
-      </fieldset>
     </section>
   );
 }

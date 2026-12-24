@@ -1,17 +1,20 @@
 import { request } from "./api";
-import type { Permissions } from "./permissions";
 import type { AppSettings } from "./types";
+
+export type GroupAccess = "none" | "read" | "write";
 
 export type GroupDraft = {
   name: string;
   userIds: number[];
-  permissions: Permissions;
+  permissions: Record<string, GroupAccess>;
 };
 
-export type AccessGroup = GroupDraft & { id: string; version: number };
+export type AccessGroup = GroupDraft & { id: string; version: number; memberCount?: number };
 export type GroupDirectory = {
   users: { id: number; email: string; fullName: string | null; isActive: boolean }[];
   components: string[];
+  parents?: Record<string, string>;
+  readOnlyComponents?: string[];
   groups: AccessGroup[];
 };
 
