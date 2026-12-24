@@ -18,6 +18,7 @@ function setup(source = "prepared", speechLeadMs?: number) {
   const state = { sessionId: "lab", state: "connected", reply: { sessionId: "lab", turn: 0 } };
   const event = vi.fn().mockResolvedValueOnce(state).mockResolvedValueOnce({
     ...state, speechLeadMs, earlyModelStatus: "discarded", earlyModelReason: "partialChanged", earlyModelChange: "punctuation",
+    earlyModelTrigger: "pause", earlyModelPauseMs: 260, modelLeadMs: 310,
     reply: { source: "llm", messages: ["Welcome"], visitorEcho: "Hello", llmMs: 34, turn: 1 }
   });
   const start = vi.fn().mockResolvedValue({ sessionId: "lab", state: "ringing" });
@@ -60,7 +61,7 @@ describe("phone service check", () => {
     const before = { sessionId: "lab", state: "connected", direction: "inbound", sequence: 1, turns: 0,
       talkMs: 1, ringMs: 100, remainingMs: 10000, reply: { sessionId: "lab", turn: 0 } };
     const after = { ...before, sequence: 2, turns: 1, speechLeadMs: 25,
-      earlyModelStatus: "reused", earlyModelReason: "exact", modelLeadMs: 240,
+      earlyModelStatus: "reused", earlyModelReason: "exact", modelLeadMs: 240, earlyModelTrigger: "final", earlyModelPauseMs: 480,
       reply: { sessionId: "lab", turn: 1, source: "llm", messages: ["Welcome"], llmMs: 20 } };
     const fetch = vi.fn().mockImplementation(async () => {
       vi.advanceTimersByTime(40);
@@ -81,7 +82,8 @@ describe("phone service check", () => {
     await vi.runAllTimersAsync();
     const report = await pending;
     expect(report).toMatchObject({ combined: true, turn: 40, tts: 65, cached: source === "prepared" });
-    expect(report).toMatchObject({ earlyModelStatus: "reused", earlyModelReason: "exact", modelLeadMs: 240 });
+    expect(report).toMatchObject({ earlyModelStatus: "reused", earlyModelReason: "exact",
+      earlyModelTrigger: "final", earlyModelPauseMs: 480, modelLeadMs: 240 });
     expect(report.speechLeadMs).toBe(source === "overlap" ? 25 : undefined);
     expect(report.first).toBe(report.pause + report.stt + report.turn + report.tts);
     expect(fetch).toHaveBeenCalledOnce();
@@ -144,6 +146,9 @@ describe("phone service check", () => {
     expect(report.earlyModelStatus).toBeUndefined();
     expect(report.earlyModelReason).toBeUndefined();
     expect(report.earlyModelChange).toBeUndefined();
+    expect(report.earlyModelTrigger).toBeUndefined();
+    expect(report.earlyModelPauseMs).toBeUndefined();
+    expect(report.modelLeadMs).toBeUndefined();
   });
   it.each([
     ["overlap", 25, 25], ["overlap", 0, 0], ["live", 25, undefined], ["prepared", 25, undefined]

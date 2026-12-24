@@ -58,9 +58,15 @@ const strings = {
   skipped: ["The model did not start early.", "Модель не запускалась заранее.", "Մոդելը նախապես չի գործարկվել։"],
   unavailable: ["Early generation was unavailable.", "Предварительная генерация была недоступна.",
     "Պատասխանի նախնական պատրաստումն անհասանելի էր։"],
-  modelLead: ["The model started {ms} ms before the final text request.",
-    "Модель запустилась за {ms} мс до запроса с итоговым текстом.",
-    "Մոդելը գործարկվել է վերջնական տեքստով հարցումից {ms} մվ առաջ։"],
+  finalUsed: ["The agent used the reply Gemini started after recognition finished.",
+    "Агент использовал ответ, который Gemini начал готовить после завершения распознавания.",
+    "Օգնականն օգտագործեց այն պատասխանը, որը Gemini-ն սկսեց պատրաստել խոսքի ճանաչման ավարտից հետո։"],
+  modelPause: ["The server detected {ms} ms of silence at launch.",
+    "К моменту запуска сервер зафиксировал {ms} мс тишины.",
+    "Գործարկման պահին սերվերը գրանցել էր {ms} մվ լռություն։"],
+  modelLead: ["The browser’s final text request reached the server {ms} ms after the model started.",
+    "Запрос браузера с итоговым текстом пришёл на сервер через {ms} мс после запуска модели.",
+    "Վերջնական տեքստով հարցումը դիտարկիչից սերվերին հասավ մոդելի գործարկումից {ms} մվ անց։"],
   modelOverlap: ["Model time can overlap speech recognition.",
     "Часть времени работы модели может совпадать с распознаванием речи.",
     "Մոդելի աշխատանքի ժամանակը կարող է մասամբ համընկնել խոսքի ճանաչման հետ։"],
@@ -89,6 +95,15 @@ const reasons = {
   notStarted: ["No early request was sent.", "Предварительный запрос не отправлялся.", "Նախնական հարցում չի ուղարկվել։"],
 } as const satisfies Record<NonNullable<EarlyModelTiming["earlyModelReason"]>, Localized>;
 
+const triggers = {
+  pause: ["Gemini started during a pause in speech.", "Gemini запустился во время паузы в речи.",
+    "Gemini-ն գործարկվեց խոսքի դադարի ընթացքում։"],
+  endpoint: ["Gemini started when audio input ended.", "Gemini запустился в момент окончания передачи звука.",
+    "Gemini-ն գործարկվեց ձայնի փոխանցման ավարտին։"],
+  final: ["Gemini started after recognition finished.", "Gemini запустился после завершения распознавания.",
+    "Gemini-ն գործարկվեց խոսքի ճանաչման ավարտից հետո։"],
+} as const satisfies Record<NonNullable<EarlyModelTiming["earlyModelTrigger"]>, Localized>;
+
 const changes = {
   addedWords: ["Words were added.", "Добавились слова.", "Բառեր ավելացան։"],
   removedWords: ["Words were removed.", "Исчезли слова.", "Բառեր հանվեցին։"],
@@ -101,7 +116,8 @@ const changes = {
 export function EarlyModelNote({ timing }: { timing: EarlyModelTiming }) {
   const { locale } = useI18n();
   const t = (key: keyof typeof strings) => strings[key][locales[locale]];
-  const { earlyModelStatus: status, earlyModelReason: reason, earlyModelChange: change, modelLeadMs: lead } = timing;
+  const { earlyModelStatus: status, earlyModelReason: reason, earlyModelChange: change,
+    earlyModelTrigger: trigger, earlyModelPauseMs: pause, modelLeadMs: lead } = timing;
   if (!status || !["reused", "discarded", "skipped", "unavailable"].includes(status)) return null;
   // Never render a raw diagnostic string from the server.
   const match = reason === "exact" || reason === "formatting";
@@ -109,14 +125,22 @@ export function EarlyModelNote({ timing }: { timing: EarlyModelTiming }) {
     match === (status === "reused") ? reasons[reason][locales[locale]] : undefined;
   const difference = (reason === "partialChanged" || reason === "finalChanged") &&
     typeof change === "string" && Object.hasOwn(changes, change) ? changes[change][locales[locale]] : undefined;
+  const launch = status !== "skipped" && typeof trigger === "string" && Object.hasOwn(triggers, trigger)
+    ? triggers[trigger][locales[locale]] : undefined;
+  const finalUsed = trigger === "final" && status === "reused";
   const summary = detail && (match || reason === "notStarted") ? detail : t(status);
-  const started = status !== "skipped" && lead != null && Number.isSafeInteger(lead) && lead >= 0;
+  const hasLead = status !== "skipped" && lead != null && Number.isSafeInteger(lead) && lead >= 0;
   return <small>
-    {summary}
-    {detail && detail !== summary && <> {detail}</>}
-    {detail && difference && <> {difference}</>}
-    {started && <> {t("modelLead").replace("{ms}", String(lead))}</>}
-    {(started || status === "reused") && <> {t("modelOverlap")}</>}
+    {finalUsed ? t("finalUsed") : <>
+      {summary}
+      {detail && detail !== summary && <> {detail}</>}
+      {detail && difference && <> {difference}</>}
+      {launch && <> {launch}</>}
+    </>}
+    {launch && pause != null && Number.isSafeInteger(pause) && pause >= 0 &&
+      <> {t("modelPause").replace("{ms}", String(pause))}</>}
+    {hasLead && <> {t("modelLead").replace("{ms}", String(lead))}</>}
+    {trigger == null && (hasLead || status === "reused") && <> {t("modelOverlap")}</>}
   </small>;
 }
 

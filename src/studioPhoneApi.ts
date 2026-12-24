@@ -26,13 +26,16 @@ export type EarlyModelTiming = {
   earlyModelReason?: "exact" | "formatting" | "partialChanged" | "finalChanged" | "eventChanged" |
     "contextChanged" | "expired" | "noPartial" | "ineligible" | "unstable" | "provider" | "notStarted" | null;
   earlyModelChange?: "addedWords" | "removedWords" | "differentWords" | "punctuation" | "question" | "protected" | null;
+  earlyModelTrigger?: "pause" | "endpoint" | "final" | null;
+  earlyModelPauseMs?: number | null;
   modelLeadMs?: number | null;
 };
 
-// Always replace all four fields, including when the next reply has no diagnostics.
+// Always replace all timing fields, including when the next reply has no diagnostics.
 export function earlyModelTiming(result: EarlyModelTiming, enabled: boolean): EarlyModelTiming {
-  const { earlyModelStatus, earlyModelReason, earlyModelChange, modelLeadMs } = enabled ? result : {};
-  return { earlyModelStatus, earlyModelReason, earlyModelChange, modelLeadMs };
+  const { earlyModelStatus, earlyModelReason, earlyModelChange, earlyModelTrigger, earlyModelPauseMs, modelLeadMs } =
+    enabled ? result : {};
+  return { earlyModelStatus, earlyModelReason, earlyModelChange, earlyModelTrigger, earlyModelPauseMs, modelLeadMs };
 }
 
 export type PhoneCall = EarlyModelTiming & {
