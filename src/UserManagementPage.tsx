@@ -11,6 +11,7 @@ import {
 } from "./api";
 import type { AppSettings, CompanyAgent, CompanyUser, LocaleCode } from "./types";
 import { getIntlLocale, useI18n } from "./i18n";
+import "./userManagement.css";
 
 type Props = {
   settings: AppSettings;
@@ -36,9 +37,12 @@ const emptyEditor = (preferredLocale: LocaleCode): Editor => ({
 const formatDate = (value?: string | null) => {
   if (!value) return "Never";
   const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : new Intl.DateTimeFormat(getIntlLocale(), { dateStyle: "medium", timeStyle: "short" }).format(date);
+  if (Number.isNaN(date.getTime())) return value;
+  const locale = getIntlLocale();
+  return <time dateTime={date.toISOString()}>
+    {date.toLocaleDateString(locale, { day: "2-digit", month: "2-digit", year: "numeric" })}
+    <small>{date.toLocaleTimeString(locale, { timeStyle: "short" })}</small>
+  </time>;
 };
 
 export function UserManagementPage({ settings, onUnauthorized }: Props) {
@@ -195,22 +199,68 @@ export function UserManagementPage({ settings, onUnauthorized }: Props) {
       {loading ? <div className="empty-state"><p>Loading users…</p></div> :
         users.length === 0 ? <div className="empty-state"><h3>No users found</h3><p>Create the first user for this company.</p></div> :
         <div className="user-table-wrap">
-          <table className="user-table">
-            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Language</th><th>Assigned agents</th><th>Created</th><th>Last login</th><th>Actions</th></tr></thead>
+          <table className="user-directory">
+            <thead>
+              <tr>
+                <th scope="col" className="user-identity">User</th>
+                <th scope="col">Role</th>
+                <th scope="col">Status</th>
+                <th scope="col">Language</th>
+                <th scope="col" className="user-agents">Assigned agents</th>
+                <th scope="col">Created</th>
+                <th scope="col">Last login</th>
+                {canWrite && <th scope="col" className="user-controls">Actions</th>}
+              </tr>
+            </thead>
             <tbody>{users.map((user) => {
               const isSelf = String(user.id) === currentUserId;
+              const canEdit = admin || (!isSelf && user.role !== "Admin");
+              const statusAction = t(user.isActive ? "Deactivate" : "Activate");
+              const name = user.name.trim();
               return <tr key={user.id}>
-                <td data-label="Name"><span data-i18n-skip>{user.name || "—"}</span>{isSelf ? <small className="self-label">You</small> : null}</td>
-                <td data-label="Email" data-i18n-skip>{user.email}</td><td data-label="Role">{enumLabel("role", user.role)}</td>
-                <td data-label="Status"><span className={`status-badge ${user.isActive ? "status-active" : "status-inactive"}`}>{enumLabel("status", user.isActive ? "active" : "inactive")}</span></td>
-                <td data-label="Language">{options.supportedLocales.find((option) => option.code === user.preferredLocale)?.nativeName ?? "English"}</td>
-                <td data-label="Assigned agents">{user.role === "Admin" ? "All agents" : user.assignedAgents.length ? user.assignedAgents.map((agent) => agent.name).join(", ") : "None"}</td>
-                <td data-label="Created">{formatDate(user.createdUtc)}</td><td data-label="Last login">{formatDate(user.lastLoginUtc)}</td>
-                <td data-label="Actions">{canWrite && (admin || (!isSelf && user.role !== "Admin")) && <div className="user-actions">
-                  <button type="button" className="secondary-button small-button" onClick={() => openEdit(user)}>Edit</button>
-                  {admin && <button type="button" className="secondary-button small-button" onClick={() => { setPasswordUser(user); setNewPassword(""); }}>Reset password</button>}
-                  <button type="button" className="secondary-button small-button" disabled={isSelf && user.isActive} title={isSelf && user.isActive ? "You cannot deactivate yourself" : undefined} onClick={() => void toggleStatus(user)}>{user.isActive ? "Deactivate" : "Activate"}</button>
-                </div>}</td>
+                <td className="user-identity">
+                  <div className="user-name">
+                    <span data-i18n-skip>{name || user.email || "—"}</span>{" "}
+                    {isSelf && <small className="self-label">You</small>}
+                  </div>
+                  {name && user.email && <small className="user-email" data-i18n-skip>{user.email}</small>}
+                </td>
+                <td data-label={t("Role")}>{enumLabel("role", user.role)}</td>
+                <td data-label={t("Status")}>
+                  <span className={`status-badge ${user.isActive ? "status-active" : "status-inactive"}`}>
+                    {enumLabel("status", user.isActive ? "active" : "inactive")}
+                  </span>
+                </td>
+                <td data-label={t("Language")}>{options.supportedLocales.find((option) => option.code === user.preferredLocale)?.nativeName ?? "English"}</td>
+                <td data-label={t("Assigned agents")} className="user-agents">
+                  {user.role === "Admin" ? "All agents" : user.assignedAgents.length
+                    ? <span data-i18n-skip>{user.assignedAgents.map((agent) => agent.name).join(", ")}</span> : "None"}
+                </td>
+                <td data-label={t("Created")}>{formatDate(user.createdUtc)}</td>
+                <td data-label={t("Last login")}>{formatDate(user.lastLoginUtc)}</td>
+                {canWrite && <td className="user-controls">
+                  {canEdit && <div className="user-actions">
+                    <button type="button" className="secondary-button" aria-label={t("Edit")} title={t("Edit")} onClick={() => openEdit(user)}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="m4 16 12-12a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4" />
+                      </svg>
+                    </button>
+                    {admin && <button type="button" className="secondary-button" aria-label={t("Reset password")}
+                      title={t("Reset password")} onClick={() => { setPasswordUser(user); setNewPassword(""); }}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <circle cx="7.5" cy="14" r="5" /><path d="m11 10.5 8-8M16 5.5l3 3m0-6 2.5 2.5" />
+                      </svg>
+                    </button>}
+                    <button type="button" className={`secondary-button ${user.isActive ? "user-deactivate" : "user-activate"}`}
+                      disabled={isSelf && user.isActive} aria-label={statusAction}
+                      title={isSelf && user.isActive ? t("You cannot deactivate yourself") : statusAction}
+                      onClick={() => void toggleStatus(user)}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M12 3v9m-5.5-6a8.5 8.5 0 1 0 11 0" />
+                      </svg>
+                    </button>
+                  </div>}
+                </td>}
               </tr>;
             })}</tbody>
           </table>
