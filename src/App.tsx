@@ -1,3 +1,6 @@
+import { AccessGroupsPage } from "./AccessGroupsPage";
+import { groupMessages } from "./groupMessages";
+import { permits, isCompanyAdmin } from "./permissions";
 import {
   Fragment,
   FormEvent,
@@ -22,7 +25,6 @@ import {
   fetchCallDetail,
   fetchCallFilterOptions,
   fetchCalls,
-  fetchCompanyUsers,
   fetchCurrentUser,
   fetchLocalizationOptions,
   finalizeTextConnectorConversation,
@@ -109,6 +111,7 @@ export type AppRoute =
   | "qa-profile"
   | "workflow-automations"
   | "user-management"
+  | "access-groups"
   | "voice-connectors"
   | "text-connector-poc"
   | "demo-call"
@@ -128,6 +131,7 @@ type AppNavKey =
   | "processing"
   | "workflow"
   | "users"
+  | "groups"
   | "voice"
   | "text"
   | "dataset"
@@ -543,6 +547,7 @@ export const getRouteFromPath = (pathName: string, hash = ""): AppRoute => {
     return "reports";
   }
 
+  if (pathName === "/admin/access-groups") return "access-groups";
   if (pathName === "/admin/users") {
     return "user-management";
   }
@@ -1513,6 +1518,7 @@ const NavIcon = ({ name }: { name: AppNavKey }) => {
           {...common}
         />
       )}
+      {name === "groups" && <path {...common} d="M12 2 3 6v6c0 5 5 8 9 10 4-2 9-5 9-10V6L12 2ZM8 12l3 3 5-6" />}
       {name === "users" && (
         <path d="M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM18 8v6m3-3h-6" {...common} />
       )}
@@ -1855,9 +1861,23 @@ function App() {
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [isAuthorized, setIsAuthorized] = useState(false);
-  const [hasAdminAccess, setHasAdminAccess] = useState(
-    () => settings.userRole?.trim().toLowerCase() === "admin",
-  );
+  const admin = isCompanyAdmin(settings);
+  const read = (key: string) => permits(settings, key);
+  const write = (key: string) => permits(settings, key, "write");
+  const canSeeCalls = read("calls");
+  const canReviewKnowledge = canSeeCalls && read("knowledgeChecks");
+  const canOpenKnowledge = canReviewKnowledge || read("knowledgeBase");
+  const canConfigureQa = read("qaProfile");
+  const canManageQaScore = write("qaReviews");
+  const canManageProcessing = read("processingSettings");
+  const canManageStudio = read("agentStudio");
+  const routeAllowed: Record<AppRoute, boolean> = {
+    dashboard: canSeeCalls, reports: read("reports"), "qa-profile": canConfigureQa || canOpenKnowledge,
+    "workflow-automations": read("workflows"), "user-management": read("users"), "access-groups": admin,
+    "voice-connectors": read("voiceConnectors"), "text-connector-poc": read("textConnectors"),
+    "dataset-studio": canSeeCalls && read("audio") && read("annotations"), "agent-studio": canManageStudio,
+    "processing-settings": canManageProcessing, "demo-call": write("demoCalls"), account: true,
+  };
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [isRecordingModalOpen, setIsRecordingModalOpen] = useState(false);
   const [uploadSubmitting, setUploadSubmitting] = useState(false);
@@ -1981,6 +2001,8 @@ function App() {
           ? "/settings/workflow-automations"
           : route === "demo-call"
             ? "/democall"
+            : route === "access-groups"
+              ? "/admin/access-groups"
             : route === "user-management"
               ? "/admin/users"
             : route === "voice-connectors"
@@ -2001,7 +2023,7 @@ function App() {
   };
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...settings, permissions: undefined }));
     setDraftSettings(settings);
   }, [settings]);
 
@@ -2086,7 +2108,7 @@ function App() {
   }, [settings.companyId]);
 
   useEffect(() => {
-    if (!isAuthorized || keywordRules.length === 0 || calls.length === 0) {
+    if (!isAuthorized || !canSeeCalls || keywordRules.length === 0 || calls.length === 0) {
       return;
     }
 
@@ -2223,7 +2245,7 @@ function App() {
   }, [applyAuthenticatedLocale, settings]);
 
   useEffect(() => {
-    if (!isAuthorized) {
+    if (!isAuthorized || !canSeeCalls) {
       return;
     }
 
@@ -2240,10 +2262,10 @@ function App() {
     }
 
     void refreshCalls(settings, { silent: true });
-  }, [isAuthorized]);
+  }, [isAuthorized, canSeeCalls]);
 
   useEffect(() => {
-    if (!isAuthorized) {
+    if (!isAuthorized || !canSeeCalls) {
       setCallFilterOptions(emptyCallFilterOptions);
       return;
     }
@@ -2278,7 +2300,7 @@ function App() {
   }, [isAuthorized, settings]);
 
   useEffect(() => {
-    if (!isAuthorized) {
+    if (!isAuthorized || !canConfigureQa) {
       setQaScoringSettings(null);
       setQaScoringSettingsLoading(false);
       setQaScoringSettingsSaving(false);
@@ -2327,7 +2349,7 @@ function App() {
   }, [isAuthorized, settings, qaReload]);
 
   useEffect(() => {
-    if (!isAuthorized || currentRoute !== "qa-profile") {
+    if (!isAuthorized || !canConfigureQa || currentRoute !== "qa-profile") {
       return;
     }
 
@@ -2378,7 +2400,7 @@ function App() {
   );
 
   useEffect(() => {
-    if (!isAuthorized) {
+    if (!isAuthorized || !canSeeCalls) {
       return;
     }
 
@@ -2500,6 +2522,7 @@ function App() {
 
   useEffect(() => {
     if (
+      !read("audio") ||
       !selectedId ||
       detail?.conversationId !== selectedId ||
       detail.status !== "Completed" ||
@@ -2516,6 +2539,7 @@ function App() {
     setAudioRequestedFor(selectedId);
     void handleAudioLoad(selectedId);
   }, [
+    settings,
     selectedId,
     detail,
     audioUrl,
@@ -2529,11 +2553,6 @@ function App() {
     () => Boolean(settings.baseUrl && settings.companyId && settings.accessToken),
     [settings],
   );
-  const canReviewKnowledge = settings.userId != null && !!settings.accessToken && !settings.apiToken;
-  const canManageQaScore = hasAdminAccess;
-  const canManageProcessing = hasAdminAccess && !settings.apiToken && settings.userId != null;
-  const canManageStudio = hasAdminAccess && !settings.apiToken && settings.userId != null &&
-    settings.userRole?.trim().toLowerCase() === "admin";
   const activeQaScoreMaximum =
     qaScoringSettings?.qaScoreMaximum ??
     qaProfile?.qaScoreMaximum ??
@@ -2674,13 +2693,15 @@ function App() {
     setStatusMessage("Checking authorization...");
 
     try {
-      const authorizedSettings =
+      const session =
         authMode === "user"
           ? await loginUser(draftSettings, loginEmail, loginPassword)
           : await authorizeSettings({
               ...draftSettings,
               accessToken: "",
             });
+      const authorizedSettings = authMode === "user"
+        ? { ...session, ...await fetchCurrentUser(session) } : session;
       restoredAccessTokenRef.current = authorizedSettings.accessToken;
       const preferredLocale = authorizedSettings.preferredLocale ?? "en";
       applyAuthenticatedLocale(preferredLocale, locale);
@@ -2694,21 +2715,6 @@ function App() {
             })
           : t("Authorization successful. Loading dashboard..."),
       );
-      setTimeout(() => {
-        const conversationId = getUrlConversationId();
-        if (conversationId) {
-          const nextFilters = {
-            ...filters,
-            conversationId,
-            page: 1,
-          };
-          setFilters(nextFilters);
-          void refreshCalls(authorizedSettings, { filtersOverride: nextFilters });
-          return;
-        }
-
-        void refreshCalls(authorizedSettings);
-      }, 0);
     } catch (error) {
       setIsAuthorized(false);
       setErrorMessage(error instanceof Error ? error.message : "Authorization failed.");
@@ -2916,7 +2922,7 @@ function App() {
   };
 
   useEffect(() => {
-    if (!isAuthorized || currentRoute !== "dashboard") {
+    if (!isAuthorized || !canSeeCalls || currentRoute !== "dashboard") {
       return;
     }
 
@@ -3598,7 +3604,11 @@ function App() {
     setAudioRequestedFor("");
     setAudioPendingFor("");
     setIsAuthorized(false);
-    setHasAdminAccess(false);
+    setTopbarAskHistory([]);
+    setTopbarAskError("");
+    setTopbarAskQuestion("");
+    setIsTopbarAskOpen(false);
+    setFilters(getDefaultFilters());
     setLoginPassword("");
     setIsUploadModalOpen(false);
     setIsRecordingModalOpen(false);
@@ -3652,7 +3662,11 @@ function App() {
     setAudioRequestedFor("");
     setAudioPendingFor("");
     setIsAuthorized(false);
-    setHasAdminAccess(false);
+    setTopbarAskHistory([]);
+    setTopbarAskError("");
+    setTopbarAskQuestion("");
+    setIsTopbarAskOpen(false);
+    setFilters(getDefaultFilters());
     setLoginPassword("");
     setIsUploadModalOpen(false);
     setIsRecordingModalOpen(false);
@@ -3679,42 +3693,9 @@ function App() {
     setSubmissionProgress(emptySubmissionProgress);
   };
 
-  useEffect(() => {
-    if (!isAuthorized) {
-      setHasAdminAccess(false);
-      return;
-    }
-
-    if (settings.userRole?.trim().toLowerCase() === "admin") {
-      setHasAdminAccess(true);
-      return;
-    }
-
-    let cancelled = false;
-    const verifyAdminAccess = async () => {
-      try {
-        await fetchCompanyUsers(settings);
-        if (!cancelled) setHasAdminAccess(true);
-      } catch (error) {
-        if (cancelled) return;
-        const status =
-          error && typeof error === "object" && "status" in error
-            ? (error as { status?: number }).status
-            : undefined;
-        setHasAdminAccess(false);
-        if (status === 401) handleUnauthorizedSession();
-      }
-    };
-
-    void verifyAdminAccess();
-    return () => {
-      cancelled = true;
-    };
-  }, [isAuthorized, settings]);
-
   const sttSettings = useCompanySttSettings(
     settings,
-    isAuthorized && hasAdminAccess,
+    isAuthorized && canManageProcessing,
     currentRoute === "processing-settings" && canManageProcessing,
     handleUnauthorizedSession,
   );
@@ -3730,7 +3711,7 @@ function App() {
     </>
   );
 
-  const datasetAccess = useDatasetStudioAccess(settings, isAuthorized, handleUnauthorizedSession);
+  const datasetAccess = useDatasetStudioAccess(settings, isAuthorized);
   datasetWorkspaceRef.current = datasetAccess.workspace;
   const hasDatasetStudioAccess = datasetAccess.status === "allowed" && !datasetAccess.workspace?.revoked;
   useEffect(() => {
@@ -4199,7 +4180,7 @@ function App() {
     });
   }, [activeSegmentIndex]);
 
-  if (currentRoute === "demo-call") {
+  if (isAuthorized && currentRoute === "demo-call" && routeAllowed[currentRoute]) {
     return <DemoCallPage />;
   }
 
@@ -4368,8 +4349,6 @@ function App() {
           onClick: () => navigateTo("processing-settings"),
         }]
       : []),
-    ...(hasAdminAccess
-      ? [
           {
             key: "text" as const,
             label: "TEXT CONNECTORS",
@@ -4388,9 +4367,20 @@ function App() {
             active: currentRoute === "user-management",
             onClick: () => navigateTo("user-management" as AppRoute),
           },
-        ]
-      : []),
+          ...(admin ? [{
+            key: "groups" as const,
+            label: groupMessages(locale).text("title"),
+            active: currentRoute === "access-groups",
+            onClick: () => navigateTo("access-groups"),
+          }] : []),
   ];
+  const visible: Record<AppNavKey, boolean> = {
+    dashboard: canSeeCalls, grid: canSeeCalls, keyword: canSeeCalls, upload: write("calls"), record: write("calls"),
+    reports: routeAllowed.reports, "agent-studio": canManageStudio, dataset: hasDatasetStudioAccess,
+    demo: routeAllowed["demo-call"], qa: routeAllowed["qa-profile"], workflow: routeAllowed["workflow-automations"],
+    processing: canManageProcessing, users: routeAllowed["user-management"], groups: admin,
+    voice: routeAllowed["voice-connectors"], text: routeAllowed["text-connector-poc"], logout: true,
+  };
 
   return (
     <div className="app-shell" data-studio-active={currentRoute === "agent-studio" && canManageStudio ? "true" : undefined}>
@@ -4399,7 +4389,7 @@ function App() {
           <EyeLogo />
         </div>
         <nav className="sidebar-nav">
-          {navItems.map((item) => (
+          {navItems.filter(item => visible[item.key]).map((item) => (
             <Fragment key={item.key}>
               <button
                 type="button"
@@ -4428,7 +4418,7 @@ function App() {
 
       <div className="app-main">
         <div className="topbar">
-          <div className="topbar-search">
+          {canSeeCalls && read("ask") && <div className="topbar-search">
             <svg viewBox="0 0 24 24" aria-hidden="true" className="topbar-search-icon">
               <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="1.8" />
               <path d="m20 20-3.2-3.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
@@ -4514,7 +4504,7 @@ function App() {
                 ))}
               </div>
             ) : null}
-          </div>
+          </div>}
           {settings.apiToken ? (
             <div className="topbar-user">
               <div className="topbar-user-text">
@@ -4582,7 +4572,7 @@ function App() {
           </section>
         ) : null}
 
-        {currentRoute === "dashboard" ? (
+          {canSeeCalls && currentRoute === "dashboard" ? (
           <header className="dashboard-head">
             <div className="dashboard-head-title">
               <span className="dashboard-head-icon">
@@ -4609,7 +4599,7 @@ function App() {
           </header>
         ) : null}
 
-        {currentRoute === "dashboard" && !isHeaderGraphicCollapsed ? (
+        {canSeeCalls && currentRoute === "dashboard" && !isHeaderGraphicCollapsed ? (
           <section className="hero-graphic" aria-label="Sentiment overview">
             <div className="hero-bars">
               {headerGraphicConfig.bars.map((metric) => {
@@ -4695,7 +4685,14 @@ function App() {
         ) : null}
 
       <main className="layout">
-        {currentRoute === "dataset-studio" ? (
+        {!routeAllowed[currentRoute] ? (
+          <section className="panel permission-denied" role="alert">
+            <h1>{t("Permission denied")}</h1>
+            {canSeeCalls && <button type="button" onClick={() => navigateTo("dashboard")}>{t("Return to dashboard")}</button>}
+          </section>
+        ) : currentRoute === "access-groups" ? (
+          <AccessGroupsPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
+        ) : currentRoute === "dataset-studio" ? (
           hasDatasetStudioAccess && datasetAccess.workspace ? <DatasetStudioPage
             settings={settings}
             onUnauthorized={handleUnauthorizedSession}
@@ -4713,7 +4710,6 @@ function App() {
             <AccountPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
           )
         ) : currentRoute === "agent-studio" ? (
-          canManageStudio ? (
             <Suspense fallback={<section className="panel" role="status">{t("Loading...")}</section>}>
               <AgentStudioPage
                 key={`${settings.baseUrl}:${settings.companyId}:${settings.userId}`}
@@ -4722,64 +4718,27 @@ function App() {
                 onDirtyChange={dirty => { studioDirty.current = dirty; }}
               />
             </Suspense>
-          ) : (
-            <section className="panel permission-denied" role="alert">
-              <h1>{t("Permission denied")}</h1>
-              <p>{t("Sign in as a company administrator to manage AI agents.")}</p>
-              <button type="button" onClick={() => navigateTo("dashboard")}>{t("Return to dashboard")}</button>
-            </section>
-          )
         ) : currentRoute === "processing-settings" ? (
-          canManageProcessing ? (
             <ProcessingSettingsPage
               settings={settings}
               sttSettings={sttSettings}
               onUnauthorized={handleUnauthorizedSession}
             />
-          ) : (
-            <section className="panel permission-denied" role="alert">
-              <h1>{t("Permission denied")}</h1>
-              <p>{t("Sign in as a company administrator to manage processing settings.")}</p>
-              <button type="button" onClick={() => navigateTo("dashboard")}>{t("Return to dashboard")}</button>
-            </section>
-          )
         ) : currentRoute === "text-connector-poc" ? (
-          hasAdminAccess ? (
             <TextConnectorPocPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
-          ) : (
-            <section className="panel permission-denied" role="alert">
-              <h1>Permission denied</h1>
-              <p>Administrator access is required to manage text connectors.</p>
-              <button type="button" onClick={() => navigateTo("dashboard")}>Return to dashboard</button>
-            </section>
-          )
         ) : currentRoute === "voice-connectors" ? (
-          hasAdminAccess ? (
             <VoiceConnectorsPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
-          ) : (
-            <section className="panel permission-denied" role="alert">
-              <h1>Permission denied</h1>
-              <p>Administrator access is required to manage voice connectors.</p>
-              <button type="button" onClick={() => navigateTo("dashboard")}>Return to dashboard</button>
-            </section>
-          )
         ) : currentRoute === "user-management" ? (
-          hasAdminAccess ? (
             <UserManagementPage
               settings={settings}
               onUnauthorized={handleUnauthorizedSession}
             />
-          ) : (
-            <section className="panel permission-denied" role="alert">
-              <h1>Permission denied</h1>
-              <p>Administrator access is required to manage users.</p>
-              <button type="button" onClick={() => navigateTo("dashboard")}>Return to dashboard</button>
-            </section>
-          )
         ) : currentRoute === "qa-profile" ? (
           <QaProfilePage
-            knowledgeSettings={settings.userId != null && settings.accessToken && !settings.apiToken ? settings : undefined}
-            wizardSettings={canManageProcessing ? settings : undefined}
+            canEdit={write("qaProfile")}
+            knowledgeOnly={!canConfigureQa}
+            knowledgeSettings={canOpenKnowledge ? settings : undefined}
+            wizardSettings={write("qaProfile") ? settings : undefined}
             onReload={() => setQaReload((value) => value + 1)}
             profile={qaProfile}
             qaScoringSettings={qaScoringSettings}
@@ -4825,6 +4784,7 @@ function App() {
                   {t("Knowledge issues only")}
                 </label>
               )}
+              {read("exports") && <>
               <button
                 type="button"
                 className="export-button button-with-icon"
@@ -4843,6 +4803,7 @@ function App() {
                 <span>Export QA monitoring questionnaire</span>
                 <ExternalArrowIcon />
               </button>
+              </>}
             </div>
 
             <form
@@ -5148,7 +5109,7 @@ function App() {
                         <span className={`tag ${isInProgressStatus(detail.status) ? "tag-progress" : ""}`}>
                           {enumLabel("status", detail.status)}
                         </span>
-                        {hasAdminAccess && detailIsText && detail.status.trim().toLowerCase() === "collecting" && detail.textConnectorAccountId ? (
+                        {write("textConnectors") && detailIsText && detail.status.trim().toLowerCase() === "collecting" && detail.textConnectorAccountId ? (
                           <button type="button" onClick={() => void handleFinalizeTextConversation()} disabled={textFinalizing}>
                             {textFinalizing ? "Finalizing…" : "Finalize and analyze"}
                           </button>
@@ -5158,7 +5119,7 @@ function App() {
                     {textFinalizeError ? <p className="error-text text-finalize-error" role="alert">{textFinalizeError}</p> : null}
                   </header>
 
-                  {canReviewKnowledge && selectedId === detail.conversationId &&
+                  {canReviewKnowledge && read("knowledgeBase") && selectedId === detail.conversationId &&
                     calls.some(call => call.conversationId === selectedId && (call.knowledgeContradictionCount ?? 0) > 0) && (
                       <KnowledgeIssues settings={settings} conversationId={selectedId} />
                     )}
@@ -5234,7 +5195,7 @@ function App() {
                     </div>
                   </section>
 
-                  {!detailIsText &&
+                  {read("audio") && !detailIsText &&
                   !(
                     submissionProgress.conversationId === detail.conversationId &&
                     submissionProgress.source === "transcript"
@@ -5669,7 +5630,7 @@ function App() {
                       </div>
                     </div>
 
-                    <DetailAccordion title="QA Evaluation" className="qa-evaluation-accordion">
+                    {read("qaReviews") && <DetailAccordion title="QA Evaluation" className="qa-evaluation-accordion">
                       <QaEvaluationPanel
                         qa={detail.qa}
                         isCompleted={isCompletedStatus(detail.status)}
@@ -5684,7 +5645,7 @@ function App() {
                         onSaveManualCorrection={handleSaveManualQa}
                         onApplicabilityChange={handleQaApplicabilityChange}
                       />
-                    </DetailAccordion>
+                    </DetailAccordion>}
                   </div>
 
                   {detail.error ? <p className="error-text">{t("Processing error:")} {renderTranscriptionError(detail.error)}</p> : null}

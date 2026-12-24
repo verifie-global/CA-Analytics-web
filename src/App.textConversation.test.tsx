@@ -12,7 +12,7 @@ const saveSession = () => {
   localStorage.setItem("ca-analytics-settings", JSON.stringify({
     baseUrl: "https://api.example.test",
     companyId: "42",
-    apiToken: "partner-token",
+    apiToken: "",
     accessToken: "jwt-token",
     userRole: "Admin",
     preferredLocale: "en",
@@ -34,6 +34,7 @@ describe("text conversations", () => {
     const requests: Array<{ url: string; init?: RequestInit }> = [];
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+    if (url.endsWith("/api/auth/me")) return json({ companyId: 42, userId: 7, userRole: "Admin" });
       requests.push({ url, init });
       if (url.endsWith("/api/localization/options")) return json({ defaultLocale: "en", supportedLocales: [{ code: "en", englishName: "English", nativeName: "English", textDirection: "ltr" }] });
       if (url.endsWith("/api/companies/42/users")) return json({ items: [] });

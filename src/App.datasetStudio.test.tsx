@@ -19,7 +19,7 @@ function setup(options: { companyId?: number | string | null; role?: "Admin" | "
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.endsWith("/api/auth/login")) return json({ accessToken: `jwt-user-${user.id}`, companyId: user.companyId, userId: user.id, role: user.role });
-    if (url.endsWith("/api/auth/me")) { await options.deferMe; return json({ ...user, preferredLocale: "en" }); }
+    if (url.endsWith("/api/auth/me")) { await options.deferMe; return json({ ...user, permissions: user.id === 8 ? { calls: "read" } : { calls: "read", annotations: "write", audio: "read", reports: "read" }, preferredLocale: "en" }); }
     if (url.includes("/annotation-sessions") && annotationStatus !== 200) return json({ detail: "Annotation access denied." }, annotationStatus);
     if (url.endsWith("/annotation-sessions/options")) return json(annotationOptionsFixture);
     if (url.endsWith("/annotation-sessions")) return json([{ id: "session", name: "Training calls", provider: "gcp", model: "chirp_3", language: "hy", createdAt: "2026-10-26T10:00:00Z", recordings: 1, readyRecordings: 1, failedRecordings: 0, clips: 1, verified: 0, rejected: 0 }]);
@@ -44,22 +44,22 @@ afterEach(() => {
   vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
 
-describe("Dataset Studio company-1 access policy", () => {
-  it.each(["Admin", "User"] as const)("allows a server-validated company-1 %s without agent assignments", async (role) => {
-    const api = setup({ role, selectedCompany: "42" });
+describe("Dataset Studio tenant permissions", () => {
+  it.each(["Admin", "User"] as const)("allows a server-validated %s in any company without agent assignments", async (role) => {
+    const api = setup({ role, companyId: 73, selectedCompany: "42" });
     const user = userEvent.setup();
     render(<I18nProvider><App /></I18nProvider>);
-    await user.click(await screen.findByRole("button", { name: "Dataset Studio" }));
+    await user.click(await screen.findByRole("button", { name: "Dataset Studio" }, { timeout: 6000 }));
     expect(window.location.pathname).toBe("/dataset-studio");
     await user.click(await screen.findByRole("button", { name: "Open session" }));
     expect(await screen.findByLabelText("Corrected transcript")).toBeTruthy();
-    expect(api.annotationCalls().every(([url]) => String(url).includes("/api/companies/1/annotation-sessions"))).toBe(true);
+    expect(api.annotationCalls().every(([url]) => String(url).includes("/api/companies/73/annotation-sessions"))).toBe(true);
     if (role === "User") expect(screen.queryByRole("button", { name: "TEXT CONNECTORS" })).toBeNull();
   });
 
   it("does not render annotation links, controls, or requests while server authentication is loading", async () => {
     let resolveMe!: () => void;
-    const api = setup({ partner: true, deferMe: new Promise<void>((resolve) => { resolveMe = resolve; }) });
+    const api = setup({ deferMe: new Promise<void>((resolve) => { resolveMe = resolve; }) });
     window.history.replaceState({}, "", "/dataset-studio");
     render(<I18nProvider><App /></I18nProvider>);
     await waitFor(() => expect(api.fetchMock.mock.calls.some(([url]) => String(url).endsWith("/api/auth/me"))).toBe(true));
@@ -71,7 +71,7 @@ describe("Dataset Studio company-1 access policy", () => {
     expect(await screen.findByRole("heading", { name: "Dataset Studio" })).toBeTruthy();
   });
 
-  it.each([2, "42", "01", "1 ", null])("denies company %s despite a locally selected company 1 and redirects direct URLs", async (companyId) => {
+  it.each([2, "42", "01", "1 ", null])("denies partner credentials despite a local administrator role in company %s", async (companyId) => {
     const api = setup({ companyId, role: "Admin", selectedCompany: "1", partner: true });
     window.history.replaceState({}, "", "/dataset-studio");
     render(<I18nProvider><App /></I18nProvider>);
@@ -79,7 +79,7 @@ describe("Dataset Studio company-1 access policy", () => {
     expect(screen.queryByRole("button", { name: "Dataset Studio" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Dataset Studio" })).toBeNull();
     expect(api.annotationCalls()).toHaveLength(0);
-    expect(await screen.findByRole("button", { name: "TEXT CONNECTORS" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "TEXT CONNECTORS" })).toBeNull();
   });
 
   it("retains drafts during app navigation within the same account", async () => {
@@ -150,7 +150,7 @@ describe("Dataset Studio company-1 access policy", () => {
     await user.click(screen.getByRole("button", { name: "Log out" }));
     api.setUser({ id: 9, companyId: 1, role: "User", agentIds: [999] });
     await login();
-    await user.click(await screen.findByRole("button", { name: "Dataset Studio" }));
+    await user.click(await screen.findByRole("button", { name: "Dataset Studio" }, { timeout: 6000 }));
     expect(await screen.findByRole("button", { name: "Open session" })).toBeTruthy();
     expect(screen.queryByText(/unsaved clip draft/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Open session" }));

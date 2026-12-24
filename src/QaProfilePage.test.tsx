@@ -81,7 +81,7 @@ const renderPage = (
 
 describe("QaProfilePage scoring settings", () => {
   const wizardSettings = {
-    baseUrl: "https://api.example.test", companyId: "1", userId: 5, userRole: "admin",
+    baseUrl: "https://api.example.test", companyId: "1", companyName: "Home", userId: 5, userRole: "admin",
     apiToken: "", accessToken: "current-session",
   };
 
@@ -114,29 +114,21 @@ describe("QaProfilePage scoring settings", () => {
     return send;
   }
 
-  it("edits only the selected company's knowledge with the original session and no QA profile", async () => {
+  it("keeps policy edits in the authenticated company even for company 1", async () => {
     const send = mockKnowledge();
     const saveScores = renderPage(undefined, { profile: null, knowledgeSettings: wizardSettings });
     fireEvent.click(screen.getByRole("button", { name: "Knowledge checks" }));
-    const company = await screen.findByRole("combobox", { name: "Company" });
-    expect((company as HTMLSelectElement).value).toBe("1");
-    fireEvent.change(screen.getByLabelText("Approved text 1"), { target: { value: "Unsaved" } });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
-    fireEvent.change(company, { target: { value: "9" } });
-    expect(screen.getByDisplayValue("Unsaved")).toBeTruthy();
-    expect((company as HTMLSelectElement).value).toBe("1");
-    fireEvent.change(company, { target: { value: "9" } });
-    expect(await screen.findByDisplayValue("Policy for 9")).toBeTruthy();
-    expect(confirm).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole("button", { name: "Review calls" })).toBeNull();
+    await screen.findByDisplayValue("Policy for 1");
+    expect(screen.queryByRole("combobox", { name: "Company" })).toBeNull();
+    expect(send.mock.calls.some(([path]) => path.endsWith("/wizard/companies"))).toBe(false);
     fireEvent.change(screen.getByLabelText("Approved text 1"), { target: { value: "Returns in 30 days" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "Check new calls automatically" }));
     fireEvent.click(screen.getByRole("button", { name: "Save knowledge base" }));
-    expect(await screen.findByText("Knowledge base saved for Target (#9).")).toBeTruthy();
+    expect(await screen.findByText(/Knowledge base saved for/)).toBeTruthy();
     const writes = send.mock.calls.filter(([, init]) => init.method === "PUT");
     expect(writes).toHaveLength(1);
     const [url, init] = writes[0];
-    expect(url).toBe("https://api.example.test/api/companies/9/knowledge-base");
+    expect(url).toBe("https://api.example.test/api/companies/1/knowledge-base");
     expect(new Headers(init.headers).get("Authorization")).toBe("Bearer current-session");
     expect(JSON.parse(String(init.body))).toEqual({
       version: 7, automaticEnabled: true, entries: [{ title: "Terms", text: "Returns in 30 days" }],
@@ -191,10 +183,10 @@ describe("QaProfilePage scoring settings", () => {
   async function openImporter() {
     renderPage(undefined, { knowledgeSettings: wizardSettings });
     fireEvent.click(screen.getByRole("button", { name: "Knowledge checks" }));
-    const company = await screen.findByRole("combobox", { name: "Company" }, { timeout: 10_000 }) as HTMLSelectElement;
+    await screen.findByRole("button", { name: "Save knowledge base" }, { timeout: 10_000 });
     const files = document.querySelector<HTMLInputElement>('.qa-knowledge input[type="file"]:not([webkitdirectory])')!;
     const folder = document.querySelector<HTMLInputElement>('.qa-knowledge input[webkitdirectory]')!;
-    return { files, folder, company };
+    return { files, folder };
   }
 
   it("appends files and successive nested folder picks to the same unsaved draft", async () => {
@@ -224,9 +216,8 @@ describe("QaProfilePage scoring settings", () => {
 
   it("drops two directories together using the selected company and no other tenant", async () => {
     const send = mockKnowledge({ extract: file => extracted(file.name) });
-    const { company } = await openImporter();
-    fireEvent.change(company, { target: { value: "9" } });
-    await screen.findByDisplayValue("Policy for 9");
+    await openImporter();
+    expect(screen.queryByRole("combobox", { name: "Company" })).toBeNull();
     const items = ["North", "South"].map(name => {
       const file = documentFile(name + ".doc");
       const batch = [{ name: file.name, isDirectory: false, file: (receive: (value: File) => void) => receive(file) }];
@@ -243,7 +234,7 @@ describe("QaProfilePage scoring settings", () => {
     expect(screen.getByDisplayValue("North / North")).toBeTruthy();
     const posts = send.mock.calls.filter(([, init]) => init.method === "POST");
     expect(posts).toHaveLength(2);
-    expect(posts.every(([url, init]) => url.endsWith("/companies/9/qa-profile/wizard/extract") &&
+    expect(posts.every(([url, init]) => url.endsWith("/companies/1/qa-profile/wizard/extract") &&
       new Headers(init.headers).get("Authorization") === "Bearer current-session")).toBe(true);
   });
 
@@ -332,17 +323,17 @@ describe("QaProfilePage scoring settings", () => {
     expect(JSON.parse(String(write[1].body)).entries).toHaveLength(200);
   });
 
-  it("locks the company during extraction, lets Stop abort, and retains only completed files", async () => {
+  it("locks file selection during extraction and lets Stop retain only completed files", async () => {
     const send = mockKnowledge({ extract: (file, signal) => file.name === "two.doc"
       ? new Promise((_, reject) => signal?.addEventListener("abort", () => reject(new Error("aborted"))))
       : extracted(file.name) });
-    const { files, company } = await openImporter();
+    const { files } = await openImporter();
     fireEvent.change(files, { target: { files: ["one.doc", "two.doc", "three.doc"].map(name => documentFile(name)) } });
     expect(await screen.findByText(/Importing 2 of 3.*two.doc/)).toBeTruthy();
-    expect(company.disabled).toBe(true);
+    expect(files.disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(await screen.findByText(/Import stopped/)).toBeTruthy();
-    expect(company.disabled).toBe(false);
+    expect(files.disabled).toBe(false);
     expect(screen.getByDisplayValue("one.doc")).toBeTruthy();
     expect(send.mock.calls.filter(([, init]) => init.method === "POST")).toHaveLength(2);
     expect(send.mock.calls.some(([, init]) => init.method === "PUT")).toBe(false);
@@ -350,7 +341,7 @@ describe("QaProfilePage scoring settings", () => {
 
   it("only offers home call review when the server withholds editing permission", async () => {
     const send = mockKnowledge({ readOnly: true });
-    renderPage(undefined, { knowledgeSettings: { ...wizardSettings, userRole: "reviewer" } });
+    renderPage(undefined, { knowledgeSettings: { ...wizardSettings, userRole: "User", permissions: { calls: "read", knowledgeChecks: "read", knowledgeBase: "read" } } });
     fireEvent.click(screen.getByRole("button", { name: "Knowledge checks" }));
     expect(await screen.findByLabelText("Conversation ID")).toBeTruthy();
     expect(screen.getByText(/all saved policies.*30,000 characters.*same speaker turns.*separate charge/)).toBeTruthy();

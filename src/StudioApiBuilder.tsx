@@ -1,3 +1,4 @@
+import { permits } from "./permissions";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import type { AppSettings } from "./types";
@@ -48,6 +49,7 @@ function Workspace({ agent, settings, onExit, onDirtyChange, onUnauthorized }: P
   const t = apiText(locale);
   const s = studioMessages(locale);
   const api = studioToolsApi(settings, agent);
+  const canWrite = permits(settings, "studioTools", "write");
   const [tools, setTools] = useState<StudioTool[]>();
   const [imports, setImports] = useState<ImportedOperation[]>([]);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -168,10 +170,10 @@ function Workspace({ agent, settings, onExit, onDirtyChange, onUnauthorized }: P
         <div className="as-truncate"><h1>API Builder</h1><small>{agent.draft.name}</small></div>
       </div>
       <div className="as-actions">
-        <button disabled={!tools || busy} aria-pressed={!editor} onClick={() => { if (leave()) open(null); }}>
+        <button disabled={!canWrite || !tools || busy} aria-pressed={!editor} onClick={() => { if (leave()) open(null); }}>
           {t("importer")}{imports.length > 0 && <span aria-hidden="true">· {imports.length}</span>}
         </button>
-        <button className="as-primary" disabled={!tools || busy} onClick={() => { if (leave()) open(editorFor(null)); }}>
+        <button className="as-primary" disabled={!canWrite || !tools || busy} onClick={() => { if (leave()) open(editorFor(null)); }}>
           <span aria-hidden="true">+</span>{t("addTool")}
         </button>
       </div>
@@ -189,8 +191,8 @@ function Workspace({ agent, settings, onExit, onDirtyChange, onUnauthorized }: P
           </div>
         </aside>}
         {!editor || !draft ? <div className="as-editor">
-          <StudioApiImport api={api} operations={imports} loaded={setImports} onUnauthorized={onUnauthorized}
-            choose={item => open(editorFor(null, item))} />
+          {canWrite && <StudioApiImport api={api} operations={imports} loaded={setImports} onUnauthorized={onUnauthorized}
+            choose={item => open(editorFor(null, item))} />}
         </div> : <div className="as-editor">
           <header className="as-row as-editor-head">
             <div className="as-identity">
@@ -200,14 +202,14 @@ function Workspace({ agent, settings, onExit, onDirtyChange, onUnauthorized }: P
             <small>{original ? s("revision") + " " + original.revision : s("draft")}</small>
           </header>
           <div className="as-tabs" role="group" aria-label={t("settings")}>
-            {sections.map(key => <button key={key} aria-pressed={tab === key} disabled={busy}
+            {sections.map(key => <button key={key} aria-pressed={tab === key} disabled={busy || (!canWrite && key === "test")}
               onClick={() => { setTab(key); setSaved(false); }}>{t(key)}</button>)}
           </div>
           <div className="as-body">
             {tab === "test" ? (!original || dirty ? <p className="as-notice">{t("saveFirst")}</p> :
-              !stale && <StudioApiTest key={original.id + original.revision} api={api} tool={original} running={setBusy}
+              canWrite && !stale && <StudioApiTest key={original.id + original.revision} api={api} tool={original} running={setBusy}
                 example={editor.example} onUnauthorized={onUnauthorized} onStale={() => setError("stale_revision")} />) :
-              <fieldset className="as-fields" disabled={busy || stale}>
+              <fieldset className="as-fields" disabled={!canWrite || busy || stale}>
                 {editor.warnings.length > 0 && <p className="as-notice">{editor.warnings.map(w => t(w)).join(" ")}</p>}
                 {tab === "request" && <RequestFields draft={draft} change={change} />}
                 {tab === "security" && <SecurityFields draft={draft} change={change} secret={editor.secret}
@@ -228,7 +230,7 @@ function Workspace({ agent, settings, onExit, onDirtyChange, onUnauthorized }: P
                 {dirty && <button disabled={busy} onClick={() => {
                   if (leave()) open(original ? editorFor(original) : null);
                 }}>{s("discard")}</button>}
-                <button className="as-primary" disabled={busy || !dirty || stale} onClick={() => void save()}>
+                <button className="as-primary" disabled={!canWrite || busy || !dirty || stale} onClick={() => void save()}>
                   {t("save")}
                 </button>
               </div>

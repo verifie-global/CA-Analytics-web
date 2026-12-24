@@ -6,7 +6,7 @@ import {
   knowledgeCharacters, knowledgeLimitLabels, knowledgeLimits, type KnowledgeEntry,
 } from "./knowledgeLimits";
 import { QaKnowledgeImport } from "./QaKnowledgeImport";
-import { getWizardCompanies, type WizardCompany } from "./qaWizardApi";
+import { permits } from "./permissions";
 import type { AppSettings } from "./types";
 import "./QaKnowledgePanel.css";
 
@@ -24,10 +24,9 @@ type KnowledgeBase = {
   redactionEnabled: boolean;
 };
 type Draft = { entries: KnowledgeEntry[]; automaticEnabled: boolean };
-type Props = { settings: AppSettings; onClose: () => void };
+type Props = { settings: AppSettings; onClose?: () => void };
 
 const options = { cache: "no-store", redirect: "error", credentials: "omit" } as const;
-const label = ({ name, id }: WizardCompany) => `${name} (#${id})`;
 
 async function loadBase(settings: AppSettings, id: number, init: RequestInit) {
   const base = await request<KnowledgeBase>(settings, `/api/companies/${id}/knowledge-base`, { ...options, ...init });
@@ -82,15 +81,11 @@ export function QaProfileHeader({ knowledge = false, onSwitch, busy, children }:
 export function QaKnowledgePanel({ settings, onClose }: Props) {
   const { t, formatNumber } = useI18n();
   const limitLabels = knowledgeLimitLabels(formatNumber);
-  // The parent keys this panel by user, session, API and home company. Changing the
-  // selected policy owner must never change the identity used for requests.
   const [session] = useState(settings);
-  const home = Number(session.companyId);
-  const [selected, setSelected] = useState(home);
-  const [companies, setCompanies] = useState<WizardCompany[]>([]);
-  const [canSelect, setCanSelect] = useState(false);
-  const [listError, setListError] = useState(false);
-  const [listAttempt, setListAttempt] = useState(0);
+  const selected = Number(session.companyId);
+  const canViewBase = permits(session, "knowledgeBase");
+  const canReview = permits(session, "knowledgeChecks") && permits(session, "calls");
+  const canRunChecks = canReview && permits(session, "knowledgeChecks", "write");
   const [attempt, setAttempt] = useState(0);
   const [base, setBase] = useState<KnowledgeBase>();
   const [draft, setDraft] = useState<Draft>();
@@ -99,10 +94,8 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
   const [error, setError] = useState<TranslationKey>();
   const [conflict, setConflict] = useState(false);
   const [saved, setSaved] = useState(false);
-  const ownCompany = selected === home;
-  const company = companies.find(item => item.id === selected);
-  const companyLabel = company ? label(company) : session.companyName
-    ? label({ name: session.companyName, id: home }) : t("Company {{companyId}}", { companyId: home });
+  const companyLabel = session.companyName
+    ? session.companyName + " (#" + selected + ")" : t("Company {{companyId}}", { companyId: selected });
   const dirty = !!draft && (base?.automaticEnabled !== draft.automaticEnabled ||
     base?.entries?.length !== draft.entries.length || draft.entries.some((entry, i) => {
       const original = base?.entries?.[i];
@@ -110,28 +103,18 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
     }));
 
   useEffect(() => {
+    if (!canViewBase) return;
     const controller = new AbortController();
     loadBase(session, selected, { signal: controller.signal }).then(value => {
       if (controller.signal.aborted) return;
-      if (selected === home) setCanSelect(home === 1 && value.canEdit);
+      value.canEdit = value.canEdit && permits(session, "knowledgeBase", "write");
       setBase(value);
       if (value.canEdit) setDraft({ entries: value.entries!, automaticEnabled: value.automaticEnabled });
     }).catch(() => {
       if (!controller.signal.aborted) setError("Unable to load this company's knowledge base.");
     });
     return () => controller.abort();
-  }, [session, home, selected, attempt]);
-
-  useEffect(() => {
-    if (!canSelect) return;
-    const controller = new AbortController();
-    getWizardCompanies(session, controller.signal).then(list => {
-      if (controller.signal.aborted) return;
-      if (!Array.isArray(list) || !list.some(c => c.id === home)) throw new Error("Missing home company");
-      setCompanies(list.filter(c => Number.isSafeInteger(c.id) && c.id > 0));
-    }).catch(() => { if (!controller.signal.aborted) setListError(true); });
-    return () => controller.abort();
-  }, [canSelect, session, home, listAttempt]);
+  }, [session, selected, attempt, canViewBase]);
 
   useEffect(() => {
     if (!dirty && busy !== "import") return;
@@ -141,10 +124,8 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
   }, [dirty, busy]);
 
   const mayLeave = () => !busy && (!dirty || window.confirm(t("Discard unsaved knowledge changes?")));
-  function reload(next: number) {
-    if (next !== home && (!canSelect || !companies.some(c => c.id === next))) return;
+  function reload() {
     if (!mayLeave()) return;
-    setSelected(next);
     setAttempt(n => n + 1);
     setBase(undefined);
     setDraft(undefined);
@@ -192,31 +173,22 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
     }
   }
 
-  const canRun = !!base?.available && !base.providerChanged && base.entryCount > 0 && !dirty && !conflict;
-  const reviewing = ownCompany && base && (!base.canEdit || review);
+  const canRun = canRunChecks && !!base?.available && !base.providerChanged && base.entryCount > 0 && !dirty && !conflict;
+  const reviewing = canReview && base && (review || (!base.canEdit && !base.entries));
   const characterCount = draft ? knowledgeCharacters(draft.entries) : 0;
 
   return (
     <section className="panel qa-settings-panel qa-knowledge" aria-label={t("Knowledge checks")}>
-      <QaProfileHeader knowledge busy={!!busy} onSwitch={() => { if (mayLeave()) onClose(); }} />
+      <QaProfileHeader knowledge busy={!!busy} onSwitch={onClose ? () => { if (mayLeave()) onClose(); } : undefined} />
       <div className="qa-knowledge-owner">
-        {canSelect && companies.length > 1 ? (
-          <label>
-            <span>{t("Company")}</span>
-            <select value={selected} disabled={!!busy} onChange={e => reload(Number(e.target.value))}>
-              {companies.map(c => <option key={c.id} value={c.id}>{label(c)}</option>)}
-            </select>
-          </label>
-        ) : <strong>{companyLabel}</strong>}
-        {listError && <div role="alert">{t("Could not load the company list.")}{" "}
-          <button type="button" onClick={() => { setListError(false); setListAttempt(a => a + 1); }}>{t("Retry")}</button>
-        </div>}
+        <strong>{companyLabel}</strong>
         {base && <small>{t("Knowledge base v{{version}}", { version: base.version })}</small>}
       </div>
-      {!base && !error && <p role="status">{t("Loading…")}</p>}
+      {!canViewBase && canReview && <KnowledgeCallReview settings={session} version={0} canRun={false} summaryOnly />}
+      {canViewBase && !base && !error && <p role="status">{t("Loading…")}</p>}
       {base && (
         <>
-          {base.canEdit && ownCompany && (
+          {base.entries && canReview && (
             <div className="qa-knowledge-actions">
               <button type="button" aria-pressed={!review} disabled={!!busy} onClick={() => setReview(false)}>{t("Policies and FAQs")}</button>
               <button type="button" aria-pressed={review} disabled={!!busy} onClick={() => setReview(true)}>{t("Review calls")}</button>
@@ -236,6 +208,9 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
               <KnowledgeCallReview settings={session} version={base.version} canRun={canRun} />
             </>
           )}
+          {!base.canEdit && !reviewing && base.entries?.map((entry, index) => (
+            <article key={index} data-i18n-skip><h3>{entry.title}</h3><p style={{whiteSpace: "pre-wrap"}}>{entry.text}</p></article>
+          ))}
           {base.canEdit && !reviewing && draft && (
             <form onSubmit={event => { event.preventDefault(); void save(); }}>
               <fieldset disabled={!!busy}>
@@ -291,7 +266,7 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
                   <button type="submit" disabled={conflict || (!dirty && !base.providerChanged)}>
                     {busy === "save" ? t("Saving…") : t("Save knowledge base")}
                   </button>
-                  <button type="button" className="secondary-button" onClick={() => reload(selected)}>{t("Reload settings")}</button>
+                  <button type="button" className="secondary-button" onClick={() => reload()}>{t("Reload settings")}</button>
                   <small>{companyLabel}</small>
                   {dirty && <small>{t("Unsaved changes")}</small>}
                 </div>
@@ -302,7 +277,7 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
         </>
       )}
       {error && <div role="alert" className="error-text">{t(error, limitLabels)}{" "}
-        {!base && <button type="button" onClick={() => reload(selected)}>{t("Retry")}</button>}
+        {!base && <button type="button" onClick={() => reload()}>{t("Retry")}</button>}
       </div>}
     </section>
   );

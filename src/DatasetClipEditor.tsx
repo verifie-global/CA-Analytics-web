@@ -1,3 +1,4 @@
+import { permits } from "./permissions";
 import { useEffect, useRef, useState } from "react";
 import { fetchAnnotationAudio, fetchAnnotationClips, saveAnnotationClip } from "./api";
 import type { RequestError } from "./api";
@@ -257,7 +258,7 @@ export function DatasetClipEditor({ settings, session, initialDraft, remoteRevis
     </div>}
     {error && <div className="form-message error-message" role="alert">{error}</div>}
     {message && <p role="status" className="dataset-notice">{message}</p>}
-    <fieldset disabled={saving || reloading} className="dataset-fields">
+    <fieldset disabled={!permits(settings, "annotations", "write") || saving || reloading} className="dataset-fields">
       <legend>Audio boundaries</legend>
       <div className="dataset-form-grid">
         <label>Start (seconds)<input type="number" min="0" step="0.01" value={draft.start} aria-invalid={Boolean(boundaryError)} onChange={(event) => update({ start: event.target.value })} /></label>
@@ -276,7 +277,7 @@ export function DatasetClipEditor({ settings, session, initialDraft, remoteRevis
         if (!value) { setConfirmed(false); setConfirmedBoundaries(false); }
       }} onUnauthorized={onUnauthorized} />}
     <p className={listened ? "dataset-listened" : "dataset-muted"} role="status">{listened ? "Complete preview listened to." : "Listen to the entire current preview to enable verification. Skipping audio does not count."}</p>
-    <fieldset disabled={saving || reloading} className="dataset-fields">
+    <fieldset disabled={!permits(settings, "annotations", "write") || saving || reloading} className="dataset-fields">
       <legend>Review transcript</legend>
       <label>Corrected transcript<textarea data-i18n-skip dir="auto" lang={session.language === "auto" ? undefined : session.language} rows={7} maxLength={20000} value={draft.text} onChange={(event) => update({ text: event.target.value })} /></label>
       <small className="dataset-muted">{draft.text.length.toLocaleString()} / 20,000 characters</small>
@@ -291,9 +292,9 @@ export function DatasetClipEditor({ settings, session, initialDraft, remoteRevis
       </label>}
     </fieldset>
     <div className="dataset-actions">
-      <button type="button" className="secondary-button" disabled={saving || reloading || invalid || hasConflict} onClick={() => void save("pending")}>Save draft</button>
-      <button type="button" className="dataset-reject" disabled={saving || reloading || invalid || hasConflict} onClick={() => void save("rejected")}>Reject clip</button>
-      <button type="button" disabled={saving || reloading || invalid || hasConflict || !listened || !preview || !confirmed || (clip.boundaryReviewRequired && !confirmedBoundaries) || !draft.text.trim()} onClick={() => void save("verified")}>{saving ? "Saving…" : "Verify & next"}</button>
+      <button type="button" className="secondary-button" disabled={!permits(settings, "annotations", "write") || saving || reloading || invalid || hasConflict} onClick={() => void save("pending")}>Save draft</button>
+      <button type="button" className="dataset-reject" disabled={!permits(settings, "annotations", "write") || saving || reloading || invalid || hasConflict} onClick={() => void save("rejected")}>Reject clip</button>
+      <button type="button" disabled={!permits(settings, "annotations", "write") || saving || reloading || invalid || hasConflict || !listened || !preview || !confirmed || (clip.boundaryReviewRequired && !confirmedBoundaries) || !draft.text.trim()} onClick={() => void save("verified")}>{saving ? "Saving…" : "Verify & next"}</button>
     </div>
     {(dirty || hasConflict) && <button type="button" className="secondary-button small-button" disabled={saving || reloading} onClick={() => void reload()}>Discard edits and reload saved clip</button>}
   </section>;

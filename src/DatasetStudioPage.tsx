@@ -1,3 +1,4 @@
+import { permits } from "./permissions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   exportAnnotationDataset, fetchAnnotationClips, fetchAnnotationSession,
@@ -288,7 +289,7 @@ export function DatasetStudioPage({ settings, onUnauthorized, onForbidden, works
   return <section className="panel dataset-studio">
     <div className="dataset-heading-row dataset-page-heading">
       <div className="section-heading"><p className="eyebrow">Human-verified speech data</p><h1>Dataset Studio</h1><p>Create a session, review the audio, and export a verified training dataset.</p></div>
-      {!creating && !sessionId && <button type="button" onClick={() => setCreating(true)}>Create session</button>}
+      {!creating && !sessionId && <button type="button" disabled={!permits(settings, "annotations", "write")} onClick={() => setCreating(true)}>Create session</button>}
       {!creating && sessionId && <button className="secondary-button" type="button" onClick={() => openSession("")}>All sessions</button>}
     </div>
     {creating ? <DatasetCreateSession settings={settings} signal={workspace.controller.signal} onForbidden={denyAccess} onUnauthorized={onUnauthorized} onCancel={() => setCreating(false)} onCreated={openSession} /> : <>
@@ -297,7 +298,7 @@ export function DatasetStudioPage({ settings, onUnauthorized, onForbidden, works
       {notice && <p className="dataset-notice" role="status">{notice}</p>}
       {!sessionId ? <>
         {workspace.drafts.size > 0 && <p className="dataset-notice" role="status">{workspace.drafts.size} unsaved clip draft{workspace.drafts.size === 1 ? " is" : "s are"} retained in this workspace. Reopen the session to continue.</p>}
-        {loading ? <div className="empty-state" role="status">Loading annotation sessions…</div> : !error && !sessions.length ? <div className="dataset-card empty-state"><h2>Your first dataset starts here</h2><p>Select recordings, transcribe them, then listen and correct each clip before export.</p><button type="button" onClick={() => setCreating(true)}>Create your first session</button></div> : <div className="dataset-session-list">
+        {loading ? <div className="empty-state" role="status">Loading annotation sessions…</div> : !error && !sessions.length ? <div className="dataset-card empty-state"><h2>Your first dataset starts here</h2><p>Select recordings, transcribe them, then listen and correct each clip before export.</p><button type="button" disabled={!permits(settings, "annotations", "write")} onClick={() => setCreating(true)}>Create your first session</button></div> : <div className="dataset-session-list">
           <p className="dataset-muted">Latest {sessions.length} permitted sessions (up to 100).</p>
           {sessions.map((item) => {
             const dirtyCount = [...workspace.drafts.values()].filter((draft) => draft.sessionId === item.id).length;
@@ -318,7 +319,7 @@ export function DatasetStudioPage({ settings, onUnauthorized, onForbidden, works
           <div className="dataset-stats"><span><strong>{counts!.ready} / {session.recordings.length}</strong> recordings ready</span><span><strong>{counts!.clips}</strong> clips</span><span><strong>{counts!.verified}</strong> verified</span><span><strong>{counts!.rejected}</strong> rejected</span><span><strong>{Math.max(0, counts!.clips - counts!.verified - counts!.rejected)}</strong> need review</span><SessionAudioDurations session={session} /></div>
           <progress aria-label="Transcription progress" value={counts!.ready} max={Math.max(1, session.recordings.length)} />
           {counts!.active > 0 && <p role="status" className="dataset-muted">Transcribing {counts!.active} recording(s). Progress refreshes every five seconds while this page is visible. Ready clips can already be reviewed.</p>}
-          {counts!.failed > 0 && <DatasetRetrySettings key={session.id} settings={settings} signal={workspace.controller.signal}
+          {permits(settings, "annotations", "write") && counts!.failed > 0 && <DatasetRetrySettings key={session.id} settings={settings} signal={workspace.controller.signal}
             initialProvider={session.provider} savedModel={session.model} failed={counts!.failed} retrying={retrying} onRetry={retry}
             onUnauthorized={onUnauthorized} onForbidden={denyAccess} />}
           <details className="dataset-recordings" open={counts!.failed > 0}><summary>Recordings and transcription status ({session.recordings.length})</summary><ul>{session.recordings.map((recording) => <li key={recording.id}><strong data-i18n-skip>{recording.name}</strong> <span className={`dataset-status dataset-status-${recording.status}`}>{recording.status}</span><DatasetSourceCompany companyId={recording.companyId} companyName={recording.companyName} /><small>{recording.clips} clips · {recording.verified} verified · {recording.rejected} rejected</small>{recording.error && <p className="dataset-error">{recording.error}</p>}</li>)}</ul></details>

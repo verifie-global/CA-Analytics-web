@@ -28,7 +28,7 @@ function mount(options: { noMatches?: boolean; partner?: boolean; failFilter?: b
     const url = new URL(String(input));
     requests.push(url);
     const path = url.pathname;
-    if (path === "/api/auth/me" || path === "/api/auth/token") return Response.json(settings);
+    if (path === "/api/auth/me" || path === "/api/auth/token") return Response.json({ ...settings, permissions: { calls: "read", knowledgeChecks: "read", knowledgeBase: "read" } });
     if (path === base) {
       const only = url.searchParams.get("onlyKnowledgeIssues") === "true";
       if (only && options.failFilter) return Response.json({ message: "Unavailable" }, { status: 500 });

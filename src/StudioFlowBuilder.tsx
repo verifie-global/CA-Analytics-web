@@ -1,3 +1,4 @@
+import { permits } from "./permissions";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useI18n } from "./i18n";
@@ -49,7 +50,7 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
   const [aliases, setAliases] = useState<string[]>([]);
   const fetchAliases = useEffectEvent(async (signal: AbortSignal) => {
     try {
-      const tools = await studioToolsApi(settings, agent).list(signal);
+      const tools = permits(settings, "studioTools") ? await studioToolsApi(settings, agent).list(signal) : [];
       if (!signal.aborted) setAliases(tools.map(tool => tool.draft.alias));
     } catch {
       // Manual references and the offline simulator remain usable without the catalog.
@@ -80,7 +81,7 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
   const inputs = useRef<string[]>([]);
   const selectedNode = doc.nodes.find(n => n.id === selected);
   const dirty = useMemo(() => !!record && JSON.stringify(doc) !== JSON.stringify(record.document ?? emptyWorkflow()), [doc, record]);
-  const canWrite = !busy && !agent.archived && !stale;
+  const canWrite = permits(settings, "studioWorkflows", "write") && !busy && !agent.archived && !stale;
   const locked = !canWrite;
   const steps = useMemo(() => panel === "trace" ? result?.steps.slice(0, cursor + 1) ?? [] : [], [panel, result, cursor]);
   const protect = dirty || (!!record && busy);
@@ -269,8 +270,8 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
         </div>
       </div>
       {record && <div className="as-actions">
-        <button type="button" disabled={busy} onClick={() => check(false)}><span aria-hidden="true">✓</span>{t("validate")}</button>
-        <button type="button" className="wf-run" disabled={busy || agent.archived} onClick={() => check(true)}><span aria-hidden="true">▷</span>{t("run")}</button>
+        <button type="button" disabled={locked} onClick={() => check(false)}><span aria-hidden="true">✓</span>{t("validate")}</button>
+        <button type="button" className="wf-run" disabled={locked} onClick={() => check(true)}><span aria-hidden="true">▷</span>{t("run")}</button>
         <button type="button" className="as-primary" disabled={locked || (!dirty && !!record.revision)} onClick={() => persist("save")}>
           {s("save")}
         </button>
@@ -332,13 +333,13 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
                   </button>;
                 })}
             </div>}
-            {panel === "trace" && <FlowTest doc={doc} locale={locale} result={result} cursor={cursor} disabled={busy || agent.archived}
+            {panel === "trace" && <FlowTest doc={doc} locale={locale} result={result} cursor={cursor} disabled={locked}
               onCursor={setCursor} onReset={() => check(true)} onReply={value => check(true, [...inputs.current, value])} />}
             {panel === "versions" && <div className="wf-stack">
               <p className="as-hint">{t("internal")}</p>
               <button type="button" className="as-primary" disabled={locked || dirty || !record.revision || record.versions[0]?.action === "published"}
                 onClick={() => persist("publish")}>{t("publish")}</button>
-              {!!agent.draft.commonPhrases?.length && !agent.archived && <>
+              {permits(settings, "studioVoice") && !!agent.draft.commonPhrases?.length && !agent.archived && <>
                 {agent.draft.processingMode === "approvedExternal" && <p className="as-hint">{s("phraseAuto")}</p>}
                 <PhraseStatus key={record.revision} settings={settings} agent={agent} onUnauthorized={onUnauthorized} compact />
               </>}

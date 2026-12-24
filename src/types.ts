@@ -144,6 +144,7 @@ export type CallDataAskRequest = {
 export type CallDataAskResponse = AskResponse;
 
 export type AppSettings = {
+  permissions?: import("./permissions").Permissions;
   baseUrl: string;
   companyId: string;
   apiToken: string;

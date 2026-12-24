@@ -1,3 +1,4 @@
+import { isCompanyAdmin, permits } from "./permissions";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   assignCompanyUserAgents,
@@ -74,7 +75,7 @@ export function UserManagementPage({ settings, onUnauthorized }: Props) {
     setError("");
     try {
       const [nextUsers, nextAgents] = await Promise.all([
-        fetchCompanyUsers(settings), fetchCompanyAgents(settings),
+        fetchCompanyUsers(settings), isCompanyAdmin(settings) ? fetchCompanyAgents(settings) : [],
       ]);
       setUsers(nextUsers);
       setAgents(nextAgents.filter((agent) => agent.id > 0));
@@ -87,6 +88,8 @@ export function UserManagementPage({ settings, onUnauthorized }: Props) {
 
   useEffect(() => { void load(); }, [load]);
 
+  const admin = isCompanyAdmin(settings);
+  const canWrite = permits(settings, "users", "write");
   const currentUserId = String(settings.userId ?? "");
   const openEdit = (user: CompanyUser) => {
     setEditor({
@@ -99,7 +102,7 @@ export function UserManagementPage({ settings, onUnauthorized }: Props) {
 
   const submitEditor = async (event: FormEvent) => {
     event.preventDefault();
-    if (!editor) return;
+    if (!editor || !canWrite) return;
     setError("");
     setSuccess("");
     if (!editor.name.trim() || (editor.mode === "create" && !editor.email.trim())) {
@@ -129,7 +132,7 @@ export function UserManagementPage({ settings, onUnauthorized }: Props) {
             (user) => user.email.toLowerCase() === editor.email.trim().toLowerCase(),
           )?.id ?? 0;
         }
-        if (editor.role === "User" && createdId > 0) {
+        if (admin && editor.role === "User" && createdId > 0) {
           await assignCompanyUserAgents(settings, createdId, editor.agentIds);
         }
       } else if (editor.user) {
@@ -137,7 +140,7 @@ export function UserManagementPage({ settings, onUnauthorized }: Props) {
           name: editor.name.trim(), role: editor.role,
           preferredLocale: editor.preferredLocale,
         });
-        if (editor.role === "User") {
+        if (admin && editor.role === "User") {
           await assignCompanyUserAgents(settings, editor.user.id, editor.agentIds);
         }
       }
@@ -182,7 +185,7 @@ export function UserManagementPage({ settings, onUnauthorized }: Props) {
     <section className="panel user-management">
       <div className="section-heading user-management-heading">
         <div><h1>User Management</h1><p>Create users, control access, and assign visible agents.</p></div>
-        <button type="button" onClick={() => setEditor(emptyEditor(locale))}>Create user</button>
+        {canWrite && <button type="button" onClick={() => setEditor(emptyEditor(locale))}>Create user</button>}
       </div>
       <div className="assignment-notice" role="note">
         Users with no assigned agents cannot see any call data. Admin users automatically have unrestricted access.
@@ -203,11 +206,11 @@ export function UserManagementPage({ settings, onUnauthorized }: Props) {
                 <td data-label="Language">{options.supportedLocales.find((option) => option.code === user.preferredLocale)?.nativeName ?? "English"}</td>
                 <td data-label="Assigned agents">{user.role === "Admin" ? "All agents" : user.assignedAgents.length ? user.assignedAgents.map((agent) => agent.name).join(", ") : "None"}</td>
                 <td data-label="Created">{formatDate(user.createdUtc)}</td><td data-label="Last login">{formatDate(user.lastLoginUtc)}</td>
-                <td data-label="Actions"><div className="user-actions">
+                <td data-label="Actions">{canWrite && (admin || (!isSelf && user.role !== "Admin")) && <div className="user-actions">
                   <button type="button" className="secondary-button small-button" onClick={() => openEdit(user)}>Edit</button>
-                  <button type="button" className="secondary-button small-button" onClick={() => { setPasswordUser(user); setNewPassword(""); }}>Reset password</button>
+                  {admin && <button type="button" className="secondary-button small-button" onClick={() => { setPasswordUser(user); setNewPassword(""); }}>Reset password</button>}
                   <button type="button" className="secondary-button small-button" disabled={isSelf && user.isActive} title={isSelf && user.isActive ? "You cannot deactivate yourself" : undefined} onClick={() => void toggleStatus(user)}>{user.isActive ? "Deactivate" : "Activate"}</button>
-                </div></td>
+                </div>}</td>
               </tr>;
             })}</tbody>
           </table>
@@ -219,10 +222,10 @@ export function UserManagementPage({ settings, onUnauthorized }: Props) {
           <form className="grid-form" onSubmit={submitEditor}>
             <label>Name<input value={editor.name} onChange={(e) => setEditor({ ...editor, name: e.target.value })} required /></label>
             <label>Email<input type="email" value={editor.email} onChange={(e) => setEditor({ ...editor, email: e.target.value })} disabled={editor.mode === "edit"} required /></label>
-            <label>Role<select value={editor.role} onChange={(e) => setEditor({ ...editor, role: e.target.value as "Admin" | "User" })}><option value="User">User</option><option value="Admin">Admin</option></select></label>
+            {admin && <label>Role<select value={editor.role} onChange={(e) => setEditor({ ...editor, role: e.target.value as "Admin" | "User" })}><option value="User">User</option><option value="Admin">Admin</option></select></label>}
             <label>Language<select value={editor.preferredLocale} onChange={(e) => setEditor({ ...editor, preferredLocale: e.target.value as LocaleCode })}>{options.supportedLocales.map((option) => <option key={option.code} value={option.code}>{option.nativeName}</option>)}</select></label>
             {editor.mode === "create" ? <label>Password<input type="password" minLength={8} value={editor.password} onChange={(e) => setEditor({ ...editor, password: e.target.value })} required /><small>At least 8 characters</small></label> : null}
-            {editor.role === "User" ? <fieldset className="agent-picker full-width"><legend>Assigned agents</legend>
+            {!admin ? null : editor.role === "User" ? <fieldset className="agent-picker full-width"><legend>Assigned agents</legend>
               <input type="search" placeholder="Search agents" aria-label="Search agents" value={agentSearch} onChange={(e) => setAgentSearch(e.target.value)} />
               <div className="agent-options">{visibleAgents.length ? visibleAgents.map((agent) => <label key={agent.id}><input type="checkbox" checked={editor.agentIds.includes(agent.id)} onChange={(e) => setEditor({ ...editor, agentIds: e.target.checked ? [...editor.agentIds, agent.id] : editor.agentIds.filter((id) => id !== agent.id) })} /><span>{agent.name}{agent.externalId ? ` — ${agent.externalId}` : ""}</span></label>) : <p>No matching agents.</p>}</div>
               <small>No assigned agents means this user cannot see call data.</small>

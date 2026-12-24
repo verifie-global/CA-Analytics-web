@@ -1,48 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchDatasetStudioIdentity } from "./api";
 import type { AppSettings } from "./types";
+import { permits } from "./permissions";
 import { clearDatasetWorkspace, createDatasetWorkspace, type DatasetWorkspace } from "./datasetStudioTypes";
 
 type Access = {
   scope: string;
-  status: "loading" | "allowed" | "denied";
+  status: "allowed" | "denied";
   workspace: DatasetWorkspace;
 };
 
-export function useDatasetStudioAccess(settings: AppSettings, authenticated: boolean, onUnauthorized: () => void) {
-  // The editable company context has no part in this check or its cache key.
-  const scope = JSON.stringify([settings.baseUrl, settings.accessToken, settings.userId ?? null]);
+// App resolves /auth/me before setting authenticated. Key all drafts and audio by that identity.
+export function useDatasetStudioAccess(settings: AppSettings, authenticated: boolean) {
+  const allowed = authenticated && permits(settings, "annotations") &&
+    permits(settings, "audio") && permits(settings, "calls");
+  const scope = JSON.stringify([settings.baseUrl, settings.accessToken, settings.companyId, settings.userId, allowed]);
   const [access, setAccess] = useState<Access | null>(null);
   const current = useRef<Access | null>(null);
-  const unauthorized = useRef(onUnauthorized);
-  unauthorized.current = onUnauthorized;
 
   useEffect(() => {
-    if (!authenticated || !settings.accessToken) return;
-    const next: Access = { scope, status: "loading", workspace: createDatasetWorkspace() };
+    if (!authenticated) return;
+    const next: Access = { scope, status: allowed ? "allowed" : "denied", workspace: createDatasetWorkspace() };
     current.current = next;
     setAccess(next);
-    const signal = next.workspace.controller.signal;
-    void fetchDatasetStudioIdentity(settings, signal).then((identity) => {
-      if (signal.aborted) return;
-      const status = identity.companyId === "1" ? "allowed" : "denied";
-      if (status === "denied") clearDatasetWorkspace(next.workspace);
-      const resolved: Access = { ...next, status };
-      current.current = resolved;
-      setAccess(resolved);
-    }).catch((error: unknown) => {
-      if (signal.aborted) return;
-      clearDatasetWorkspace(next.workspace);
-      const denied: Access = { ...next, status: "denied" };
-      current.current = denied;
-      setAccess(denied);
-      if ((error as { status?: number }).status === 401) unauthorized.current();
-    });
     return () => {
       clearDatasetWorkspace(next.workspace);
       if (current.current?.workspace === next.workspace) current.current = null;
     };
-  }, [authenticated, settings.baseUrl, settings.accessToken, scope]);
+  }, [authenticated, allowed, scope]);
 
   const revoke = useCallback(() => {
     const active = current.current;

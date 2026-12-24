@@ -1,3 +1,4 @@
+import { permits } from "./permissions";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   createWorkflowDestination,
@@ -709,7 +710,7 @@ export function WorkflowAutomationsPage({
           <h2>Workflow Automations</h2>
           <p>Send completed call analyses to a webhook, Jira, Bitrix24, or amoCRM.</p>
         </div>
-        <button type="button" onClick={openCreateForm}>
+        <button type="button" disabled={!(permits(settings, "workflows", "write") && permits(settings, "calls"))} onClick={openCreateForm}>
           Create workflow
         </button>
       </div>
@@ -726,7 +727,7 @@ export function WorkflowAutomationsPage({
         <div className="empty-state">
           <h3>No workflow automations</h3>
           <p>Create a workflow to deliver completed analyses to a connected destination.</p>
-          <button type="button" onClick={openCreateForm}>
+          <button type="button" disabled={!(permits(settings, "workflows", "write") && permits(settings, "calls"))} onClick={openCreateForm}>
             Create workflow
           </button>
         </div>
@@ -764,6 +765,7 @@ export function WorkflowAutomationsPage({
                 <small>Created {formatDate(destination.createdAt)}</small>
               </span>
               <div className="workflow-actions">
+                {(permits(settings, "workflows", "write") && permits(settings, "calls")) && <>
                 <button type="button" className="secondary-button small-button" onClick={() => openEditForm(destination)}>
                   Edit
                 </button>
@@ -778,12 +780,15 @@ export function WorkflowAutomationsPage({
                 >
                   Test Integration
                 </button>
-                <button type="button" className="secondary-button small-button" onClick={() => void openDeliveries(destination)}>
+                </>}
+                <button type="button" disabled={!permits(settings, "calls")} className="secondary-button small-button" onClick={() => void openDeliveries(destination)}>
                   History
                 </button>
+                {(permits(settings, "workflows", "write") && permits(settings, "calls")) && (
                 <button type="button" className="secondary-button small-button" onClick={() => void handleDelete(destination)}>
                   Delete
                 </button>
+                )}
               </div>
             </article>
           ))}

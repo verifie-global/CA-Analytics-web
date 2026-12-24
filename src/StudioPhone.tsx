@@ -1,3 +1,4 @@
+import { permits } from "./permissions";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { AppSettings } from "./types";
 import { useI18n } from "./i18n";
@@ -288,10 +289,10 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
         {!canStart ? <p className="as-notice">
           {c(agent.archived ? "archived" : options.agentRevision !== agent.revision ? "configuration_changed"
             : options.workflowRevision ? "invalid_workflow" : "no_workflow")}
-        </p> : <VoiceConsent options={options} enabled={voice} disabled={busy} change={setVoice} />}
+        </p> : permits(settings, "studioVoice", "write") && <VoiceConsent options={options} enabled={voice} disabled={busy} change={setVoice} />}
         <small>{t("safety")}</small>
         {alert}
-        <button type="button" className="as-primary" disabled={busy || !canStart} onClick={() => void send()}>
+        <button type="button" className="as-primary" disabled={!permits(settings, "studioPhone", "write") || busy || !canStart} onClick={() => void send()}>
           <PhoneIcon name="phone" />{busy ? c("wait") : t("start")}
         </button>
       </div>

@@ -9,7 +9,7 @@ import {
 import type { AppSettings } from "./types";
 
 const settings: AppSettings = { baseUrl: "https://api.example.test/", companyId: "42", accessToken: "jwt", apiToken: "" };
-const base = "https://api.example.test/api/companies/1/annotation-sessions";
+const base = "https://api.example.test/api/companies/42/annotation-sessions";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Dataset Studio API transport", () => {
@@ -35,11 +35,11 @@ describe("Dataset Studio API transport", () => {
     await selectAnnotationSources(settings, input, controller.signal);
     expect(fetchMock).toHaveBeenNthCalledWith(1, `${base}/sources/companies`, expect.objectContaining({ headers: { Authorization: "Bearer jwt" }, signal: controller.signal }));
     const url = new URL((fetchMock.mock.calls as unknown as [string, RequestInit][])[1][0]);
-    expect(url.pathname).toBe("/api/companies/1/annotation-sessions/sources");
+    expect(url.pathname).toBe("/api/companies/42/annotation-sessions/sources");
     expect(Object.fromEntries(url.searchParams)).toEqual({ ...filters, sourceCompanyId: "42", page: "2" });
     expect(fetchMock).toHaveBeenNthCalledWith(3, `${base}/sources/selection`, expect.objectContaining({ method: "POST", body: JSON.stringify(input), headers: { Authorization: "Bearer jwt", "Content-Type": "application/json" }, signal: controller.signal }));
   });
-  it("uses company 1 for every annotation endpoint regardless of the selected company", async () => {
+  it("uses the authenticated company for every annotation endpoint", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({}), { headers: { "Content-Type": "application/json" } }));
     vi.stubGlobal("fetch", fetchMock);
     const controller = new AbortController();

@@ -1,3 +1,4 @@
+import { permits } from "./permissions";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchVoiceConnectorAccount,
@@ -610,7 +611,7 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
                 {saveError ? <div className="form-message error-message connector-save-error" role="alert"><span>{saveError}</span>{conflict ? <button type="button" className="secondary-button small-button" onClick={() => void loadLatestConfiguration(provider.provider)}>Reload latest configuration</button> : null}</div> : null}
                 {success ? <div className="connector-toast" role="status">{success}</div> : null}
 
-                <form className="connector-form" onSubmit={submit} noValidate>
+                <form onSubmit={submit} noValidate><fieldset className="connector-form" disabled={!permits(settings, "voiceConnectors", "write")} style={{minWidth:0, margin:0, border:0, padding:0}}>
                   <section className="connector-section" aria-labelledby="connector-settings-title">
                     <div className="connector-section-heading"><div><h2 id="connector-settings-title">Connector settings</h2><p>Name and activation state for this account.</p></div></div>
                     <div className="connector-settings-grid">
@@ -670,7 +671,7 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
                     <span className="configuration-version">{account ? `Configuration version ${account.configuration_version}` : "Not saved yet"}</span>
                     <div><button type="button" className="secondary-button" disabled={!account || saving || testing} onClick={() => void runConnectionTest()}>{testing ? "Testing…" : "Test connection"}</button><button type="submit" disabled={saving || testing}>{saving ? "Saving…" : "Save connector"}</button></div>
                   </div>
-                </form>
+                </fieldset></form>
 
                 {testResult ? (
                   <section className={`connection-test-result ${testStatusClass(testResult.status)}`} aria-live="polite">

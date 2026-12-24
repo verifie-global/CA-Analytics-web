@@ -4,7 +4,7 @@ import { useI18n } from "./i18n";
 import type { AppSettings } from "./types";
 import "./KnowledgeCallReview.css";
 
-type Props = { settings: AppSettings; version: number; canRun: boolean };
+type Props = { settings: AppSettings; version: number; canRun: boolean; summaryOnly?: boolean };
 type IssueProps = { settings: AppSettings; conversationId: string };
 type Status = "not_checked" | "pending" | "running" | "completed" | "failed" | "skipped";
 type Verdict = "contradicted" | "unverified" | "supported";
@@ -167,7 +167,7 @@ function CallIssues({ settings, conversationId, root }: IssueProps & { root: str
   );
 }
 
-function Review({ settings, version, canRun, root }: Props & { root: string }) {
+function Review({ settings, version, canRun, root, summaryOnly }: Props & { root: string }) {
   const { locale } = useI18n();
   const t = text[locale];
   const date = (value: string) => new Date(value).toLocaleString(locale);
@@ -269,7 +269,7 @@ function Review({ settings, version, canRun, root }: Props & { root: string }) {
         <div className="kr-list">
           {visibleCalls?.map(call => (
             <button type="button" className="secondary-button" key={call.conversationId}
-              aria-current={selected === call.conversationId} onClick={() => void load(call.conversationId, "open")}>
+              disabled={summaryOnly} aria-current={selected === call.conversationId} onClick={() => void load(call.conversationId, "open")}>
               <strong>{call.conversationName || call.conversationId}</strong>
               <span>{[call.agentName, date(call.createdAt)].filter(Boolean).join(" · ")}</span>
               <span data-verdict={current(call) && call.contradictionCount ? "contradicted" : undefined}>
@@ -287,7 +287,7 @@ function Review({ settings, version, canRun, root }: Props & { root: string }) {
             onClick={() => setPage(page + 1)}>{t.next}</button>
         </div>}
       </section>
-      <section aria-label={t.open}>
+      {!summaryOnly && <section aria-label={t.open}>
         <form className="kr-controls" onSubmit={event => { event.preventDefault(); void load(lookup.trim(), "open"); }}>
           <input aria-label={t.id} placeholder={t.id} maxLength={100} value={lookup} aria-invalid={invalid}
             onChange={event => { setLookup(event.target.value); setInvalid(false); }} />
@@ -313,7 +313,7 @@ function Review({ settings, version, canRun, root }: Props & { root: string }) {
             <Findings items={items} />
           </> : <p>{result.findings.length ? t.noMatches : t.noStatements}</p>)}
         </>}
-      </section>
+      </section>}
     </div>
   );
 }

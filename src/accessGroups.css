@@ -1,0 +1,28 @@
+.group-page .section-heading { flex-wrap: wrap; gap: 1rem }
+.group-page .section-heading > div { flex: 1 1 26rem }
+.group-page p { max-width: 80ch; line-height: 1.45 }
+.group-page .user-table td { white-space: normal; overflow-wrap: anywhere }
+.group-editor { min-width: 0; padding: 0; border: 0; margin: 0 }
+.group-editor legend { padding: 0 0 1rem; font-size: 1.1rem; font-weight: 700 }
+.group-columns { display: grid; gap: 2rem; grid-template-columns: minmax(14rem, 2fr) minmax(0, 3fr) }
+.group-columns input[type="text"], .group-columns input[type="search"] { width: 100%; margin-top: .45rem }
+.group-columns h3 { margin: .4rem 0 }
+.group-columns p { font-size: .88rem; margin: .3rem 0 .75rem }
+.group-columns label + h3 { margin-top: 1.5rem }
+.group-members { margin-top: .5rem; max-height: 44vh; overflow: auto }
+.group-members label { display: flex; align-items: center; flex-direction: row; gap: .65rem; padding: .7rem .25rem; cursor: pointer }
+.group-members span { overflow-wrap: anywhere; min-width: 0 }
+.group-members small { display: block; margin-top: .2rem }
+.group-members label:has(:checked), .group-columns td:has(:checked) { background: #3687d014 }
+.group-columns table { width: 100%; border-collapse: collapse; table-layout: fixed }
+.group-columns th { font-size: .88rem; text-align: center; overflow-wrap: anywhere }
+.group-columns th:first-child { width: 42%; text-align: left }
+.group-columns tr { border-bottom: 1px solid #8394a938 }
+.group-columns td label { display: grid; place-items: center; padding: .72rem 0; cursor: pointer }
+.group-columns input:is([type="radio"],[type="checkbox"]) { width: 1.05rem; height: 1.05rem; min-height: 0; margin: 0; flex-shrink: 0; cursor: pointer; accent-color: #2261ba }
+.group-actions { display: flex; flex-wrap: wrap; gap: .7rem; justify-content: flex-end; margin-top: 1.3rem }
+.group-actions button:nth-last-child(3) { color: #b33135; margin-right: auto }
+@media (max-width: 950px) {
+  .group-columns { grid-template-columns: minmax(0, 1fr); gap: 1rem }
+  .group-members { max-height: 13rem }
+}

@@ -1,3 +1,4 @@
+import { permits } from "./permissions";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   fetchCompanyProcessingSettings,
@@ -635,6 +636,7 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
         </p>
       ) : null}
 
+      <fieldset disabled={!permits(settings, "processingSettings", "write")} style={{minWidth:0, padding:0, margin:0, border:0}}>
       <div className="processing-settings-grid">
         <SttSettingsPage
           key={`${baseUrl}/${companyId}/${accessToken}`}
@@ -653,6 +655,7 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
         />
         {otherStages.map((stage) => renderStage(stage))}
       </div>
+      </fieldset>
     </section>
   );
 }

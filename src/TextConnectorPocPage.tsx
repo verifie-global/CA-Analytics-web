@@ -1,3 +1,4 @@
+import { permits } from "./permissions";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createTextConnectorAccount,
@@ -422,7 +423,7 @@ export function TextConnectorPocPage({ settings, onUnauthorized }: Props) {
     <section className="panel text-connector-page text-accounts-page">
       <header className="text-connector-heading">
         <div><span className="text-kicker">Admin · Connector settings</span><h1>Text Connectors</h1><p>Manage Chat2Desk, Trengo, and Chatwoot webhook accounts for this company.</p></div>
-        <button type="button" onClick={openCreate} disabled={loading || catalog.length === 0}>Create account</button>
+        <button type="button" onClick={openCreate} disabled={!permits(settings, "textConnectors", "write") || loading || catalog.length === 0}>Create account</button>
       </header>
 
       {notification ? <div className="connector-toast text-connector-toast" role="status">{notification}</div> : null}
@@ -435,7 +436,7 @@ export function TextConnectorPocPage({ settings, onUnauthorized }: Props) {
         {loading ? (
           <div className="text-catalog-skeleton" aria-label="Loading text connector accounts"><span /><span /><span /></div>
         ) : accounts.length === 0 ? (
-          <div className="connector-empty"><h2>No text connector accounts</h2><p>Create an account to receive provider webhooks.</p><button type="button" onClick={openCreate} disabled={catalog.length === 0}>Create account</button></div>
+          <div className="connector-empty"><h2>No text connector accounts</h2><p>Create an account to receive provider webhooks.</p><button type="button" onClick={openCreate} disabled={!permits(settings, "textConnectors", "write") || catalog.length === 0}>Create account</button></div>
         ) : (
           <div className="text-account-grid">
             {accounts.map((account) => {
@@ -449,7 +450,7 @@ export function TextConnectorPocPage({ settings, onUnauthorized }: Props) {
                     <div><dt>Version</dt><dd>{account.version}</dd></div>
                     <div className="text-account-health"><dt>Last webhook activity</dt><dd><span className={account.lastReceivedAt ? "health-dot is-active" : "health-dot"} aria-hidden="true" />{formatDateTime(account.lastReceivedAt)}</dd></div>
                   </dl>
-                  <div className="text-account-actions"><button type="button" className="secondary-button small-button" onClick={() => openEdit(account)} disabled={busy}>Edit</button><button type="button" className="secondary-button small-button" onClick={() => void toggleAccount(account)} disabled={busy}>{busy ? "Saving…" : account.enabled ? "Disable" : "Enable"}</button><button type="button" className="secondary-button small-button" onClick={() => void rotateKey(account)} disabled={busy}>Rotate webhook key</button></div>
+                  {permits(settings, "textConnectors", "write") && <div className="text-account-actions"><button type="button" className="secondary-button small-button" onClick={() => openEdit(account)} disabled={busy}>Edit</button><button type="button" className="secondary-button small-button" onClick={() => void toggleAccount(account)} disabled={busy}>{busy ? "Saving…" : account.enabled ? "Disable" : "Enable"}</button><button type="button" className="secondary-button small-button" onClick={() => void rotateKey(account)} disabled={busy}>Rotate webhook key</button></div>}
                 </article>
               );
             })}

@@ -32,7 +32,7 @@ const savedAmoCrmDestination = {
 function renderWorkflows() {
   render(
     <WorkflowAutomationsPage
-      settings={{ baseUrl: "https://api.example.test", companyId: "1", apiToken: "", accessToken: "token" }}
+      settings={{ baseUrl: "https://api.example.test", companyId: "1", apiToken: "", accessToken: "token", permissions: { workflows: "write", calls: "read" } }}
       onUnauthorized={vi.fn()}
     />,
   );

@@ -17,6 +17,8 @@ import type {
 } from "./types";
 
 type QaProfilePageProps = {
+  canEdit?: boolean;
+  knowledgeOnly?: boolean;
   knowledgeSettings?: AppSettings;
   wizardSettings?: AppSettings;
   onReload?: () => void;
@@ -80,6 +82,8 @@ const qaDefinitionFields: Array<{ key: QaTextareaFieldKey; label: string }> = [
 ];
 
 export function QaProfilePage({
+  canEdit = true,
+  knowledgeOnly = false,
   knowledgeSettings,
   wizardSettings,
   onReload,
@@ -215,12 +219,12 @@ export function QaProfilePage({
     );
   }
 
-  if (knowledgeOpen && hasKnowledgeAccess && knowledgeSettings) {
+  if ((knowledgeOnly || knowledgeOpen) && hasKnowledgeAccess && knowledgeSettings) {
     return (
       <QaKnowledgePanel
         key={JSON.stringify([knowledgeSettings.companyId, knowledgeSettings.userId, knowledgeSettings.baseUrl, knowledgeSettings.accessToken])}
         settings={knowledgeSettings}
-        onClose={() => {
+        onClose={knowledgeOnly ? undefined : () => {
           if (window.location.hash === "#knowledge-checks")
             window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
           setKnowledgeOpen(false);
@@ -270,6 +274,7 @@ export function QaProfilePage({
         <p className="qa-settings-status">{t("Save or reset changes before opening the wizard.")}</p>
       )}
 
+      <fieldset disabled={!canEdit} style={{border: 0, margin: 0, padding: 0, minWidth: 0}}>
       <div className="qa-scoring-settings-block">
         <div className="editor-group-head">
           <div>
@@ -581,6 +586,7 @@ export function QaProfilePage({
           </button>
         </div>
       </div>
+      </fieldset>
     </section>
   );
 }

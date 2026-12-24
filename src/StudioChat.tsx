@@ -1,3 +1,4 @@
+import { permits } from "./permissions";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { AppSettings } from "./types";
 import { useI18n } from "./i18n";
@@ -182,7 +183,7 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
   const preload = useSessionPhrases(api, agent, settings, options, voice && !blocked, mode, language);
   const [submitted, setSubmitted] = useState<number>();
   const external = !!options?.external && model;
-  const canStart = options && !agent.archived && !busy && !blocked && (!external || consent) &&
+  const canStart = permits(settings, "studioChat", "write") && options && !agent.archived && !busy && !blocked && (!external || consent) &&
     (mode === "workflow" ? options.workflowValid : (options.llmReady && model) || !!options.knowledgeReady);
   const choices = answer?.actions.filter(isAction) ?? [];
   const active = answer?.status === "waiting" ? answer.steps.at(-1) : undefined;
@@ -297,7 +298,7 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
             {t("consent")}
           </label>}
         </div>
-        <VoiceConsent options={options} enabled={voice} disabled={busy} change={setVoice} />
+        {permits(settings, "studioVoice", "write") && <VoiceConsent options={options} enabled={voice} disabled={busy} change={setVoice} />}
         {preload.eligible && <small role="status" className="as-hint">
           {preload.count === undefined ? t("warming") : preload.count ? t("warmed") + " · " + preload.count : t("noWarm")}
         </small>}

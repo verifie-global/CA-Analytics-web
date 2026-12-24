@@ -1,3 +1,4 @@
+import { parsePermissions } from "./permissions";
 import type {
   AppSettings,
   AskEvidence,
@@ -252,9 +253,8 @@ export async function request<T>(
   return readBody ? readBody(response) : (await response.json()) as T;
 }
 
-// Dataset Studio is owned by company 1, independently of the selected company.
-const annotationPath = (sessionId?: string) =>
-  `/api/companies/1/annotation-sessions${sessionId ? `/${encodeURIComponent(sessionId)}` : ""}`;
+const annotationPath = (settings: AppSettings, sessionId?: string) =>
+  `/api/companies/${encodeURIComponent(settings.companyId)}/annotation-sessions${sessionId ? `/${encodeURIComponent(sessionId)}` : ""}`;
 
 export async function fetchDatasetStudioIdentity(settings: AppSettings, signal?: AbortSignal): Promise<DatasetStudioIdentity> {
   const payload = await request<unknown>(settings, "/api/auth/me", { signal });
@@ -269,10 +269,10 @@ export async function fetchDatasetStudioIdentity(settings: AppSettings, signal?:
 }
 
 export const fetchAnnotationSessions = (settings: AppSettings, signal?: AbortSignal) =>
-  request<AnnotationSessionSummary[]>(settings, annotationPath(), { signal });
+  request<AnnotationSessionSummary[]>(settings, annotationPath(settings), { signal });
 
 export async function fetchAnnotationOptions(settings: AppSettings, signal?: AbortSignal): Promise<AnnotationOptions> {
-  const payload = asRecord(await request<unknown>(settings, `${annotationPath()}/options`, { signal }));
+  const payload = asRecord(await request<unknown>(settings, `${annotationPath(settings)}/options`, { signal }));
   const providers: AnnotationOptions["providers"] = [];
   for (const item of asArray(payload.providers)) {
     const entry = asRecord(item);
@@ -294,40 +294,40 @@ export async function fetchAnnotationOptions(settings: AppSettings, signal?: Abo
 }
 
 export const fetchAnnotationSourceCompanies = (settings: AppSettings, signal?: AbortSignal) =>
-  request<AnnotationSourceCompany[]>(settings, `${annotationPath()}/sources/companies`, { signal });
+  request<AnnotationSourceCompany[]>(settings, `${annotationPath(settings)}/sources/companies`, { signal });
 
 export const fetchAnnotationSources = (settings: AppSettings, filters: AnnotationSourceFilters, page: number, signal?: AbortSignal) => {
   const query = new URLSearchParams({ q: filters.q, page: String(page) });
   if (filters.sourceCompanyId !== null) query.set("sourceCompanyId", String(filters.sourceCompanyId));
   if (filters.createdFrom !== null) query.set("createdFrom", filters.createdFrom);
   if (filters.createdTo !== null) query.set("createdTo", filters.createdTo);
-  return request<AnnotationPage<AnnotationSource>>(settings, `${annotationPath()}/sources`, { signal }, query);
+  return request<AnnotationPage<AnnotationSource>>(settings, `${annotationPath(settings)}/sources`, { signal }, query);
 };
 
 export const selectAnnotationSources = (settings: AppSettings, input: AnnotationSourceSelectionInput, signal?: AbortSignal) =>
-  request<AnnotationSourceSelection>(settings, `${annotationPath()}/sources/selection`, {
+  request<AnnotationSourceSelection>(settings, `${annotationPath(settings)}/sources/selection`, {
     method: "POST", headers: jsonHeaders(), body: JSON.stringify(input), signal,
   });
 
 export const createAnnotationSession = (settings: AppSettings, input: CreateAnnotationSession, signal?: AbortSignal) =>
-  request<{ id: string; name: string }>(settings, annotationPath(), {
+  request<{ id: string; name: string }>(settings, annotationPath(settings), {
     method: "POST", headers: jsonHeaders(), body: JSON.stringify(input), signal,
   });
 
 export const fetchAnnotationSession = (settings: AppSettings, sessionId: string, signal?: AbortSignal) =>
-  request<AnnotationSession>(settings, annotationPath(sessionId), { signal });
+  request<AnnotationSession>(settings, annotationPath(settings, sessionId), { signal });
 
 export const retryAnnotationRecordings = (settings: AppSettings, sessionId: string, input?: AnnotationTranscriptionSettings, signal?: AbortSignal) =>
-  request<{ retried: number }>(settings, `${annotationPath(sessionId)}/retry`, {
+  request<{ retried: number }>(settings, `${annotationPath(settings, sessionId)}/retry`, {
     method: "POST", ...(input ? { headers: jsonHeaders(), body: JSON.stringify(input) } : {}), signal,
   });
 
 export const fetchAnnotationClips = (settings: AppSettings, sessionId: string, status: AnnotationFilter, page: number, signal?: AbortSignal) =>
-  request<AnnotationPage<AnnotationClip>>(settings, `${annotationPath(sessionId)}/clips`, { signal },
+  request<AnnotationPage<AnnotationClip>>(settings, `${annotationPath(settings, sessionId)}/clips`, { signal },
     new URLSearchParams({ status, page: String(page) }));
 
 export const saveAnnotationClip = (settings: AppSettings, sessionId: string, clipId: string, input: SaveAnnotationClip, signal?: AbortSignal) =>
-  request<AnnotationSaveResult>(settings, `${annotationPath(sessionId)}/clips/${encodeURIComponent(clipId)}`, {
+  request<AnnotationSaveResult>(settings, `${annotationPath(settings, sessionId)}/clips/${encodeURIComponent(clipId)}`, {
     method: "PUT", headers: jsonHeaders(), body: JSON.stringify(input), signal,
   });
 
@@ -345,13 +345,13 @@ export async function fetchAnnotationAudio(
   start: number, end: number, signal?: AbortSignal,
 ) {
   const response = await annotationBinary(settings,
-    `${annotationPath(sessionId)}/clips/${encodeURIComponent(clipId)}/audio`,
+    `${annotationPath(settings, sessionId)}/clips/${encodeURIComponent(clipId)}/audio`,
     new URLSearchParams({ start: String(start), end: String(end) }), signal);
   return response.blob();
 }
 
 export async function exportAnnotationDataset(settings: AppSettings, sessionId: string, signal?: AbortSignal) {
-  const response = await annotationBinary(settings, `${annotationPath(sessionId)}/export`, undefined, signal);
+  const response = await annotationBinary(settings, `${annotationPath(settings, sessionId)}/export`, undefined, signal);
   const disposition = response.headers.get("content-disposition") ?? "";
   const encoded = disposition.match(/filename\*\s*=\s*UTF-8''([^;]+)/i)?.[1];
   const plain = disposition.match(/filename\s*=\s*(?:"([^"]+)"|([^;]+))/i);
@@ -2837,7 +2837,7 @@ export async function loginUser(
 }
 
 export async function fetchCurrentUser(settings: AppSettings): Promise<Partial<AppSettings>> {
-  const payload = await request<unknown>(settings, "/api/auth/me");
+  const payload = await request<unknown>(settings, "/api/auth/me", { cache: "no-store" });
   const root = asRecord(payload);
   const record = Object.keys(asRecord(root.data)).length ? asRecord(root.data) : root;
   const company = asRecord(record.company);
@@ -2852,7 +2852,8 @@ export async function fetchCurrentUser(settings: AppSettings): Promise<Partial<A
       readString(company, "name", "companyName") ??
       settings.companyName ??
       null,
-    userRole: readString(record, "userRole", "role") ?? settings.userRole ?? null,
+    userRole: readString(record, "userRole", "role") ?? null,
+    permissions: parsePermissions(record.permissions),
     userId:
       readNumber(record, "userId", "id") ??
       readStringLike(record, "userId", "id") ??

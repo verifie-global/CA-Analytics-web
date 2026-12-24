@@ -24,6 +24,7 @@ const connectorCatalog = [{
 const mockAppApi = (denyAdminProbe = false) => {
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
+    if (url.endsWith("/api/auth/me")) return json({ companyId: 42, userId: 7, userRole: denyAdminProbe ? "User" : "Admin" });
     if (url.endsWith("/api/localization/options")) {
       return json({
         defaultLocale: "en",
@@ -52,7 +53,7 @@ const saveSession = (role: "Admin" | "User") => {
   localStorage.setItem("ca-analytics-settings", JSON.stringify({
     baseUrl: "https://api.example.test",
     companyId: "42",
-    apiToken: "partner-token",
+    apiToken: "",
     accessToken: "jwt-token",
     userRole: role,
     preferredLocale: "en",
@@ -90,6 +91,6 @@ describe("Text connector admin navigation and routing", () => {
 
     expect(await screen.findByRole("heading", { name: "Permission denied" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "TEXT CONNECTORS" })).toBeNull();
-    expect(screen.getByText("Administrator access is required to manage text connectors.")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Text Connectors" })).toBeNull();
   });
 });

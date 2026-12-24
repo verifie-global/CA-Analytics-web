@@ -1,33 +1,23 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useDatasetStudioAccess } from "./useDatasetStudioAccess";
 import type { AppSettings } from "./types";
 import type { AnnotationDraft } from "./datasetStudioTypes";
 
-const settings: AppSettings = { baseUrl: "https://api.example.test", accessToken: "account-a", apiToken: "", companyId: "42", userId: 7 };
-const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+const settings: AppSettings = { baseUrl: "https://api.example.test", accessToken: "account-a", apiToken: "", companyId: "42", userId: 7, permissions: { annotations: "read", calls: "read", audio: "read" } };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("Dataset Studio identity and cache lifetime", () => {
-  it.each([1, 2])("ignores changes to the company selector for a server-validated company-%i account", async (companyId) => {
-    const fetchMock = vi.fn(async () => json({ id: 7, companyId }));
-    vi.stubGlobal("fetch", fetchMock);
-    const { result, rerender } = renderHook(({ context }) => useDatasetStudioAccess(context, true, vi.fn()), { initialProps: { context: settings } });
-    const expected = companyId === 1 ? "allowed" : "denied";
-    await waitFor(() => expect(result.current.status).toBe(expected));
-    const workspace = result.current.workspace;
-    rerender({ context: { ...settings, companyId: "1" } });
-    expect(result.current.status).toBe(expected);
-    rerender({ context: { ...settings, companyId: "99" } });
-    expect(result.current.status).toBe(expected);
-    expect(result.current.workspace).toBe(workspace);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+  it.each(["annotations", "audio", "calls"])("requires the %s permission", key => {
+    const permissions = { ...settings.permissions };
+    delete permissions[key];
+    const { result } = renderHook(() => useDatasetStudioAccess({ ...settings, permissions }, true));
+    expect(result.current.status).toBe("denied");
   });
 
-  it.each(["accessToken", "userId"] as const)("clears old drafts and cancels pending work when %s changes", async (field) => {
-    vi.stubGlobal("fetch", vi.fn(async () => json({ id: 7, companyId: 1 })));
-    const { result, rerender } = renderHook(({ context }) => useDatasetStudioAccess(context, true, vi.fn()), { initialProps: { context: settings } });
+  it.each(["accessToken", "userId", "companyId"] as const)("clears old drafts and cancels pending work when %s changes", async (field) => {
+    const { result, rerender } = renderHook(({ context }) => useDatasetStudioAccess(context, true), { initialProps: { context: settings } });
     await waitFor(() => expect(result.current.status).toBe("allowed"));
     const previous = result.current.workspace!;
     previous.sessionId = "old-session";
@@ -42,14 +32,12 @@ describe("Dataset Studio identity and cache lifetime", () => {
     expect(result.current.workspace!.drafts.size).toBe(0);
   });
 
-  it("ignores a previous account's late auth/me response", async () => {
-    let resolveOld!: (response: Response) => void;
-    const fetchMock = vi.fn().mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveOld = resolve; })).mockImplementation(async () => json({ id: 8, companyId: 2 }));
-    vi.stubGlobal("fetch", fetchMock);
-    const { result, rerender } = renderHook(({ context }) => useDatasetStudioAccess(context, true, vi.fn()), { initialProps: { context: settings } });
-    rerender({ context: { ...settings, accessToken: "account-b", userId: 8 } });
-    await waitFor(() => expect(result.current.status).toBe("denied"));
-    await act(async () => resolveOld(json({ id: 7, companyId: 1 })));
+  it("revokes the workspace when permission changes in the same account", () => {
+    const { result, rerender } = renderHook(({ context }) => useDatasetStudioAccess(context, true), { initialProps: { context: settings } });
+    const previous = result.current.workspace!;
+    rerender({ context: { ...settings, permissions: {} } });
     expect(result.current.status).toBe("denied");
+    expect(previous.revoked).toBe(true);
+    expect(previous.controller.signal.aborted).toBe(true);
   });
 });
