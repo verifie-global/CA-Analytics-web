@@ -16,9 +16,9 @@ type Props = {
 
 const strings = {
   start: ["Check without microphone", "Проверить без микрофона", "Ստուգել առանց խոսափողի"],
-  note: ["One test turn uses the first 10 seconds of the greeting as caller speech. Model and voice charges may apply.",
-    "Первые 10 секунд приветствия послужат репликой клиента. Возможна плата за модель и речь.",
-    "Որպես զանգահարողի խոսք օգտագործվում են ողջույնի առաջին 10 վայրկյանները։ Խոսքի և մոդելի ծառայությունները կարող են վճարովի լինել։"],
+  note: ["The first 10 seconds of the greeting count as one turn, including pauses between sentences. Model and voice charges may apply.",
+    "Первые 10 секунд приветствия считаются одной репликой, включая паузы между предложениями. Возможна плата за модель и речь.",
+    "Ողջույնի առաջին 10 վայրկյանը համարվում է մեկ խոսք՝ ներառյալ նախադասությունների միջև դադարները։ Խոսքի և մոդելի ծառայությունները կարող են վճարովի լինել։"],
   cancel: ["Stop check", "Остановить проверку", "Դադարեցնել ստուգումը"],
   opening: ["Preparing the greeting", "Подготовка приветствия", "Ողջույնի պատրաստում"],
   speech: ["Recognizing speech", "Распознавание речи", "Խոսքի ճանաչում"],

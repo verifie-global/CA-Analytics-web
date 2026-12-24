@@ -98,7 +98,7 @@ export class LiveVad {
     return bytes;
   }
 
-  push(frame: Float32Array, playing: boolean): VoiceFrame {
+  push(frame: Float32Array, playing: boolean, moreRecordedSpeech = false): VoiceFrame {
     if (this.done || frame.length !== frameSize) throw new Error("Invalid microphone frame");
     const bytes = new Uint8Array(frameSize * 2);
     const pcm = new DataView(bytes.buffer);
@@ -157,7 +157,7 @@ export class LiveVad {
       /[\p{L}\p{N}]/u.test(this.partialText) && !/[,;:…–—-]$|\.\.$/u.test(this.partialText);
     const normal = length < 24 ? 34 : fast ? 17 : 24;
     const pause = this.longestPause >= 12 ? Math.min(64, Math.max(40, this.longestPause + 15)) : normal;
-    if (total >= maxFrames || (this.gap >= pause && this.streak === 0)) {
+    if (total >= maxFrames || (!moreRecordedSpeech && this.gap >= pause && this.streak === 0)) {
       this.done = true;
       return {event: "end", pcm: this.flush(), trailingMs: this.streak ? 0 : this.gap * 20};
     }

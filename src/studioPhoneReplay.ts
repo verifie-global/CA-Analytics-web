@@ -3,23 +3,27 @@ import type { ChatReply, studioChatApi } from "./studioChatApi";
 import { LiveVad } from "./studioMicrophone";
 import { waitForAudioFrame } from "./studioSpeechCheck";
 
-// Feed the same 20 ms frames as the worklet. Only the first utterance is
-// submitted. At EOF pad with silence so even a trimmed clip pays the VAD cost.
+// The prerecorded greeting is one test turn. Keep its natural sentence breaks
+// in the same stream. The live microphone has no lookahead. At EOF pad with
+// silence so even a trimmed clip pays the normal end-of-speech delay.
 export async function replayPhoneSpeech(samples: Float32Array, api: ReturnType<typeof studioChatApi>,
     opening: ChatReply, signal: AbortSignal) {
   const vad = new LiveVad();
   const clock: number[] = [];
-  const start = performance.now();
   let asr: ReturnType<typeof openAsr> | undefined;
   let fallback = false;
   const frame = new Float32Array(320);
   const frames = Math.ceil(samples.length / frame.length);
+  // Below this peak a frame cannot reach LiveVad's minimum speech RMS.
+  // This only holds the stream open. LiveVad still timestamps the last voice.
+  const lastSignal = samples.findLastIndex(sample => Math.abs(sample) >= .004);
+  const start = performance.now();
   for (let i = 0; i < frames + 70; ++i) {
     await waitForAudioFrame(start + (i + 1) * 20 - performance.now(), signal);
     signal.throwIfAborted();
     frame.fill(0);
     frame.set(samples.subarray(i * frame.length, (i + 1) * frame.length));
-    const event = vad.push(frame, false);
+    const event = vad.push(frame, false, lastSignal >= (i + 1) * frame.length);
     clock.push(performance.now());
     if (event.event === "timeout") break;
     if (event.event === "start") {

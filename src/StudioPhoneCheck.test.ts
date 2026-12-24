@@ -66,6 +66,23 @@ describe("phone service check", () => {
     expect(test.pcm).toHaveBeenCalledOnce();
     expect(test.close).toHaveBeenCalledWith("lab");
   });
+  it("keeps both sentences in a single recognition stream and times from the second one", async () => {
+    const test = setup();
+    const words = Float32Array.from({length: 30 * 320}, (_, i) => .1 * Math.sin(i * .18));
+    const samples = new Float32Array(200 * 320);
+    samples.set(words);
+    samples.set(words, 70 * 320); // 800 ms gap followed by another sentence and 2 s of silence
+    vi.mocked(samplesOf).mockResolvedValueOnce(samples);
+    const report = await test.run();
+    expect(openAsr).toHaveBeenCalledOnce();
+    expect(test.finish).toHaveBeenCalledOnce();
+    expect(test.event).toHaveBeenCalledTimes(2);
+    const sent = test.push.mock.calls.reduce((bytes, [frame]) => bytes + frame.byteLength, 0);
+    expect(sent).toBe((100 + report.pause / 20) * 640);
+    expect(report.pause).toBeGreaterThanOrEqual(800);
+    expect(report.pause).toBeLessThanOrEqual(1280);
+    expect(report.first).toBe(report.pause + report.stt + report.turn + report.tts);
+  });
   it("does not submit a turn if cancelled during recognition", async () => {
     const test = setup();
     test.finish.mockImplementationOnce(async () => { test.signal.abort(); return "Hello"; });
