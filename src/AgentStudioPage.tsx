@@ -11,9 +11,11 @@ import "./agentStudio.css";
 import { PhraseStatus, StudioPhrases, validPhrases } from "./StudioPhrases";
 import { flowText } from "./studioFlowMessages";
 import { chatText } from "./studioChatMessages";
+import { generatorText } from "./studioGeneratorMessages";
 
 const StudioFlowBuilder = lazy(() => import("./StudioFlowBuilder").then(module => ({default: module.StudioFlowBuilder})));
 const StudioChat = lazy(() => import("./StudioChat").then(module => ({default: module.StudioChat})));
+const StudioGenerator = lazy(() => import("./StudioGenerator"));
 const StudioKnowledge = lazy(() => import("./StudioKnowledge"));
 const StudioApiBuilder = lazy(() => import("./StudioApiBuilder").then(module => ({default: module.StudioApiBuilder})));
 
@@ -280,6 +282,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   const [busy, setBusy] = useState(false);
   const [workflow, setWorkflow] = useState(false);
   const [chat, setChat] = useState(false);
+  const [generator, setGenerator] = useState<"create" | "edit" | null>(null);
   const [knowledge, setKnowledge] = useState(false);
   const [apiBuilder, setApiBuilder] = useState(false);
   const [apiDirty, setApiDirty] = useState(false);
@@ -444,6 +447,21 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   }
 
   const fields = editor && { draft: editor.draft, change };
+  if (generator && companyId) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
+    <Suspense fallback={<p role="status">{t("loading")}</p>}>
+      <StudioGenerator settings={settings} companyId={companyId} agent={generator === "edit" ? agent ?? undefined : undefined}
+        onDirtyChange={setApiDirty} onExit={() => { setApiDirty(false); setGenerator(null); }} onUnauthorized={onUnauthorized}
+        onApplied={saved => {
+          setAgents(list => [saved, ...(list ?? []).filter(item => item.id !== saved.id)]);
+          setQuery("");
+          setArchived(false);
+          open(saved);
+          setApiDirty(false);
+          setGenerator(null);
+          setWorkflow(true);
+        }} />
+    </Suspense>
+  </section>;
   if (knowledge && agent) return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
     <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <StudioKnowledge key={agent.id} settings={settings} agent={agent} onDirtyChange={setApiDirty}
@@ -480,6 +498,9 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
           {companies.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
         </select> : currentCompany && <span className="as-company">{currentCompany.name}</span>}
         <ThemeButton dark={dark} t={t} onClick={() => setDark(!dark)} />
+        <button type="button" disabled={busy || !agents} onClick={() => {
+          if (canLeave()) setGenerator("create");
+        }}>{generatorText(locale)("create")}</button>
         <button className="as-primary" type="button" disabled={busy || !agents} onClick={create}>
           <Icon name="add" />{t("newAgent")}
         </button>
@@ -541,6 +562,8 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
               aria-pressed={section === key} onClick={() => setSection(key)}>{t(key)}</button>)}
             {agent && <button type="button" disabled={busy || dirty} title={dirty ? wf("saveAgent") : undefined}
               onClick={() => setWorkflow(true)}>{wf("workflow")}</button>}
+            {agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? wf("saveAgent") : undefined}
+              onClick={() => setGenerator("edit")}>{generatorText(locale)("edit")}</button>}
             {agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? wf("saveAgent") : undefined}
               onClick={() => setApiBuilder(true)}>API Builder</button>}
             {agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? t("save") : undefined}
