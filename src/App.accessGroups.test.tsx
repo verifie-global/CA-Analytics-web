@@ -102,7 +102,7 @@ it("does not infer administrator rights from a users grant or previous session",
 it("restricts call actions even on the default dashboard", async () => {
   mount("/", "User", { calls: "read" });
   await screen.findByText("Call explorer");
-  for (const name of ["Upload call", "Record call", "Reports", "Export calls CSV", "QA settings"])
+  for (const name of ["Upload call", "Add Call", "Reports", "Export calls CSV", "QA settings"])
     expect(screen.queryByRole("button", { name })).toBeNull();
   expect(screen.queryByLabelText("Ask Anything")).toBeNull();
 });

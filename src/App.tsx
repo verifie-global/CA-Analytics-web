@@ -4095,7 +4095,7 @@ function App() {
     },
     {
       key: "record",
-      label: "Record call",
+      label: "Add Call",
       active: false,
       onClick: openCallDialog,
     },
@@ -4131,7 +4131,7 @@ function App() {
     },
     {
       key: "grid",
-      label: "Grid",
+      label: "Calls Grid",
       active: currentRoute === "dashboard" && isHeaderGraphicCollapsed,
       onClick: () => {
         navigateTo("dashboard");

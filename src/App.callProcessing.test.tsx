@@ -70,9 +70,12 @@ it("updates the uploaded audio in place while keeping the user's selected call a
   await screen.findByText(existingCall.conversationName);
   vi.useFakeTimers();
 
-  expect(screen.queryByRole("button", { name: "Demo call" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Upload call" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Record call" }));
+  const menu = within(screen.getByRole("navigation"));
+  expect(menu.getByRole("button", { name: "Calls Grid" })).toBeTruthy();
+  for (const name of ["Demo call", "Upload call", "Record call", "Grid"]) {
+    expect(menu.queryByRole("button", { name })).toBeNull();
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Add Call" }));
   const dialog = screen.getByRole("dialog", { name: "Record call" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Upload call" }));
   expect(screen.getByRole("dialog", { name: "Upload call" })).toBe(dialog);
@@ -154,7 +157,7 @@ function openCallDialog(getUserMedia: () => Promise<MediaStream>) {
     }
   });
   render(<I18nProvider><App /></I18nProvider>);
-  fireEvent.click(screen.getByRole("button", { name: "Record call" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add Call" }));
   const dialog = within(screen.getByRole("dialog"));
   const click = (name: string) => fireEvent.click(dialog.getByRole("button", { name }));
   return { dialog, click, start, submitted };
@@ -208,7 +211,7 @@ it("stops microphone capture on close and starts with a clean dialog next time",
   click("Close");
   expect(stop).toHaveBeenCalledTimes(1);
   expect(URL.createObjectURL).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Record call" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add Call" }));
   expect(screen.getByRole("button", { name: "Start recording" })).toBeTruthy();
 });
 

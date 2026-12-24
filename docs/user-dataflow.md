@@ -11,11 +11,11 @@ flowchart TD
     D --> E{Auth success?}
     E -- No --> F[Show auth error]
     F --> C
-    E -- Yes --> G[Load Grid dashboard]
+    E -- Yes --> G[Load dashboard]
 
     B -- Yes --> G
 
-    G --> H[View calls grid]
+    G --> H[Open Calls Grid]
     H --> I[Filter calls]
     I --> H
     H --> J[Open conversation row]
@@ -28,7 +28,7 @@ flowchart TD
     N --> P[Optional: Recalculate QA Score]
     P --> K
 
-    G --> Q[Open Record call]
+    G --> Q[Open Add Call]
     Q -- Upload call --> R{Upload source}
     R -- Local files --> S[Select one or more audio or MOV files]
     R -- Presigned URL --> T[Paste audio URL]
@@ -79,10 +79,10 @@ flowchart TD
    User filters the calls grid, opens a row, and reviews full call analytics.
 
 3. Upload flow
-   Open `Record call`, choose `Upload call`, then submit local audio or MOV files, an audio URL, or transcript text. Uploading does not require microphone access.
+   Open `Add Call`, choose `Upload call`, then submit local audio or MOV files, an audio URL, or transcript text. Uploading does not require microphone access.
 
 4. Recording flow
-   Open `Record call` and select `Start recording`. Stop to preview, record again, or upload the recording. Switching modes keeps the preview and the upload draft until you close the window or submit a call.
+   Open `Add Call` and select `Start recording`. Stop to preview, record again, or upload the recording. Switching modes keeps the preview and the upload draft until you close the window or submit a call.
 
 5. QA management
    User edits the company QA profile, reviews QA results on completed calls, and can recalculate QA.
