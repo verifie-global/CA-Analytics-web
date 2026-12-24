@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openAsr } from "./studioAsr";
 import { checkPhone } from "./StudioPhoneCheck";
 import { samplesOf } from "./studioSpeechCheck";
+import type { StudioAgent } from "./agentStudioApi";
+import { studioPhoneApi } from "./studioPhoneApi";
+import { studioChatApi } from "./studioChatApi";
 
 vi.mock("./studioSpeechCheck", async importOriginal => ({
   ...await importOriginal<typeof import("./studioSpeechCheck")>(), samplesOf: vi.fn(),
@@ -48,7 +51,40 @@ function setup(source = "prepared", speechLeadMs?: number) {
 
 describe("phone service check", () => {
   beforeEach(() => { vi.useFakeTimers(); });
-  afterEach(() => { vi.useRealTimers(); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  it.each(["prepared", "live", "overlap"])("measures a combined %s reply with no second speech request", async source => {
+    const test = setup();
+    const settings = { baseUrl: "https://studio.invalid", companyId: "1", userId: 8, userRole: "Admin", accessToken: "", apiToken: "" };
+    const agent = { id: "desk", companyId: 1, revision: 2 } as StudioAgent;
+    const before = { sessionId: "lab", state: "connected", direction: "inbound", sequence: 1, turns: 0,
+      talkMs: 1, ringMs: 100, remainingMs: 10000, reply: { sessionId: "lab", turn: 0 } };
+    const after = { ...before, sequence: 2, turns: 1, speechLeadMs: 25,
+      reply: { sessionId: "lab", turn: 1, source: "llm", messages: ["Welcome"], llmMs: 20 } };
+    const fetch = vi.fn().mockImplementation(async () => {
+      vi.advanceTimersByTime(40);
+      return new Response(new ReadableStream<Uint8Array>({ start(controller) {
+        controller.enqueue(new TextEncoder().encode(JSON.stringify(after) + "\n"));
+        setTimeout(() => {
+          controller.enqueue(new TextEncoder().encode(source + "\n"));
+          controller.enqueue(new Uint8Array(new Int16Array(960).fill(2000).buffer));
+          controller.close();
+        }, 65);
+      } }), { headers: { "Content-Type": "application/vnd.satisfai.phone-pcm" } });
+    });
+    vi.stubGlobal("fetch", fetch);
+    test.event.mockReset().mockResolvedValueOnce(before).mockImplementationOnce(studioPhoneApi(settings, agent).event);
+    const pending = checkPhone({ start: test.start, event: test.event, close: test.close },
+      { ...studioChatApi(settings, agent), speak: test.speak }, 2, "en", true, test.signal.signal,
+      test.stage, "openrouter/google/gemini-3.5-flash-lite", true);
+    await vi.runAllTimersAsync();
+    const report = await pending;
+    expect(report).toMatchObject({ combined: true, turn: 40, tts: 65, cached: source === "prepared" });
+    expect(report.speechLeadMs).toBe(source === "overlap" ? 25 : undefined);
+    expect(report.first).toBe(report.pause + report.stt + report.turn + report.tts);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(test.speak).toHaveBeenCalledOnce();
+    expect(test.close).toHaveBeenCalledOnce();
+  });
   it("streams one turn and measures from the last speech frame without a microphone", async () => {
     const test = setup();
     const report = await test.run();

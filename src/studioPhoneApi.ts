@@ -1,5 +1,6 @@
 import { callStudio, StudioError, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
 import type { ChatReply } from "./studioChatApi";
+import { phonePcmType, phoneScope, readPhonePcm } from "./studioPhonePcm";
 import type { AppSettings } from "./types";
 
 export type CallDirection = "inbound" | "outbound";
@@ -35,10 +36,8 @@ export function studioPhoneApi(settings: AppSettings, agent: StudioAgent) {
     path: string, signal: AbortSignal, body: PhoneStart | (PhoneEvent & { sessionId: string; sequence: number }),
     direction: CallDirection, current?: PhoneCall,
   ) {
-    const next = await callStudio<PhoneCall>(settings, agent.companyId, root + path, {
-      method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-    });
-    if (!next?.sessionId || next.direction !== direction ||
+    function validate(next: PhoneCall) {
+      if (!next?.sessionId || next.direction !== direction ||
         ![next.ringMs, next.talkMs, next.remainingMs, next.turns].every(n => Number.isSafeInteger(n) && n >= 0) ||
         !["ringing", "connected", "transferring", "ended"].includes(next.state) ||
         (current ? next.sessionId !== current.sessionId || next.sequence !== current.sequence + 1
@@ -46,8 +45,21 @@ export function studioPhoneApi(settings: AppSettings, agent: StudioAgent) {
         (next.reply && next.reply.sessionId !== next.sessionId) ||
         (next.state === "ringing" && next.reply) || (next.state === "connected" && !next.reply) ||
         (next.reason && !outcomes.some(value => value === next.reason))) {
-      throw new StudioError(409, "stale_session");
+        throw new StudioError(409, "stale_session");
+      }
     }
+    const streaming = current && "kind" in body && body.kind === "speech" && body.streamSpeech === true;
+    const next = await callStudio<PhoneCall>(settings, agent.companyId, root + path, {
+      method: "POST", signal, body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json", ...(streaming ? { Accept: phonePcmType } : {}) },
+    }, streaming ? async response => {
+      const type = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
+      if (type === phonePcmType) return readPhonePcm(response, signal, phoneScope(settings, agent), current, validate);
+      if (type === "application/json") return response.json();
+      void response.body?.cancel().catch(() => {});
+      throw new Error("Unexpected phone response");
+    } : undefined);
+    validate(next);
     return next;
   }
   return {

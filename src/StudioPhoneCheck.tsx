@@ -8,6 +8,7 @@ import { locales } from "./studioFlowModel";
 import { samplesOf } from "./studioSpeechCheck";
 import { replayPhoneSpeech } from "./studioPhoneReplay";
 import { readPhoneSignal } from "./studioPhoneSignal";
+import { hasPhonePcm } from "./studioPhonePcm";
 
 type Props = {
   settings: AppSettings; agent: StudioAgent; language: StudioLanguage; enabled: boolean; externalConsent: boolean; consentRoute?: string;
@@ -46,12 +47,15 @@ const strings = {
     "Время ответа включает модель. Измеряется получение звука без вывода на динамик.",
     "Պատասխանի ժամանակը ներառում է մոդելը։ Չափվում է ձայնի ստացումն առանց նվագարկման։"],
   cached: ["prepared audio", "готовая запись", "պատրաստի ձայն"],
+  combined: ["Reply and audio in one request", "Ответ и звук за один запрос", "Պատասխանն ու ձայնը մեկ հարցումով"],
+  live: ["live synthesis", "синтез в реальном времени", "սինթեզ իրական ժամանակում"],
+  parallel: ["early synthesis", "синтез начался заранее", "սինթեզը սկսվել է նախապես"],
   ms: ["ms", "мс", "մվ"],
 } as const;
 type Step = "opening" | "speech" | "model" | "voice";
 type Report = {
   first: number; pause: number; stt: number; turn: number; model: number; tts: number; full: number;
-  usedModel: boolean; cached: boolean; fallback: boolean; heard: string; answer: string;
+  usedModel: boolean; cached: boolean; combined: boolean; fallback: boolean; heard: string; answer: string;
   speechLeadMs?: number;
 };
 
@@ -103,7 +107,7 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     const tts = first - requestedAt;
     return { first, pause, stt: recognizedAt - pause, turn: requestedAt - recognizedAt, fallback,
       model: reply.llmMs, tts, full: Math.max(full, tts), usedModel: reply.source === "llm", cached, speechLeadMs,
-      heard: reply.visitorEcho ?? "", answer: reply.messages.join(" ") };
+      combined: hasPhonePcm(reply), heard: reply.visitorEcho ?? "", answer: reply.messages.join(" ") };
   } finally {
     await phone.close(ring.sessionId).catch(() => undefined);
   }
@@ -166,11 +170,13 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
             <div><dt>{t("pause")}</dt><dd>{report.pause} {t("ms")}</dd></div>
             <div><dt>{t("stt")} · {report.fallback ? t("fallback") : "WebSocket"}</dt><dd>{report.stt} {t("ms")}</dd></div>
             <div><dt>{t("turn")}</dt><dd>{report.turn} {t("ms")}</dd></div>
-            <div><dt>{t(report.speechLeadMs == null ? "tts" : "wait")}</dt><dd>{report.tts} {t("ms")}{report.cached && " · " + t("cached")}</dd></div>
+            <div><dt>{t(report.combined || report.speechLeadMs != null ? "wait" : "tts")}</dt><dd>{report.tts} {t("ms")}{report.cached && !report.combined && " · " + t("cached")}</dd></div>
           </dl>
           <small>LLM {report.usedModel || report.model > 0 ? report.model + " " + t("ms") : "—"} · {t("full")} {report.full} {t("ms")}</small>
-          {report.speechLeadMs != null && <small>{report.speechLeadMs > 0
-            ? t("overlap").replace("{ms}", String(report.speechLeadMs)) : t("early")}</small>}
+          {report.combined && <small>{t("combined")} · {t(report.cached ? "cached" : report.speechLeadMs != null ? "parallel" : "live")}</small>}
+          {report.speechLeadMs != null && report.speechLeadMs > 0 &&
+            <small>{t("overlap").replace("{ms}", String(report.speechLeadMs))}</small>}
+          {!report.combined && report.speechLeadMs === 0 && <small>{t("early")}</small>}
           <small>{t("hint")}</small>
         </section>
         {report.heard && <p dir="auto">«{report.heard}»</p>}

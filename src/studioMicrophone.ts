@@ -61,6 +61,15 @@ export type VoiceFrame =
   | { event: "quiet" | "start" | "speech" | "timeout"; pcm?: Uint8Array; trailingMs?: undefined }
   | { event: "end"; pcm: Uint8Array; trailingMs: number };
 
+// Punctuation alone is weak evidence. A recognizer may punctuate hesitation
+// sounds or a dangling conjunction, and Armenian ՞ occurs inside a word.
+function completePartial(text: string): boolean {
+  if (!/[a-zа-яёա-և][.!?։]$/iu.test(text)) return false;
+  const words = text.slice(0, -1).toLowerCase().split(/\s+/u);
+  if (words.length < 3 || !words.every(word => /[a-zа-яёա-և]/u.test(word))) return false;
+  return !/^(?:u+h+|u+m+|e+r+m*|h*m+|and|or|but|because|э+м*|м+|ну|и|или|но|что|ը+մ*|մ+|ու|և|եւ|կամ|բայց|որ)$/u.test(words[words.length - 1]);
+}
+
 // One detector per turn. RMS excludes DC bias. Reject high-frequency hiss and
 // impulses during onset, then keep quiet consonants and short pauses in the stream.
 export class LiveVad {
@@ -168,10 +177,17 @@ export class LiveVad {
     // Only shorten fluent turns of at least one second. Require a recent
     // hypothesis unchanged for 200 ms, and no internal pause of 120 ms or more.
     // The gap includes the first frame of resumed speech until it is confirmed.
-    const fast = this.gap >= 17 && length >= 50 && this.longestPause < 7 &&
+    const fast = this.gap >= 13 && length >= 50 && this.longestPause < 7 &&
       this.partialSince >= this.onset && this.partialAt >= lastVoice - 20 && total - this.partialSince >= 10 &&
       /[\p{L}\p{N}]/u.test(this.partialText) && !/[,;:…–—-]$|\.\.$/u.test(this.partialText);
-    const normal = length < 24 ? 34 : fast ? 17 : 24;
+    // For fluent turns of 1.2 s or longer, finish at 260 ms only if the
+    // sentence became stable near the last voice frame and was confirmed
+    // during silence at least 100 ms later. Repeats can't freshen an old draft.
+    // This only ends capture. The recognizer still has to supply a final.
+    const confirmed = fast && !playing && length >= 60 && this.partialSince >= lastVoice - 8 &&
+      this.partialAt >= lastVoice + 3 && this.partialAt - this.partialSince >= 5 &&
+      completePartial(this.partialText);
+    const normal = length < 24 ? 34 : confirmed ? 13 : fast ? 17 : 24;
     // A single old hesitation need not extend the final pause indefinitely.
     // Require 1.2 s of resumed fluent speech and a sentence ending updated
     // near the last voice frame, stable for 300 ms. Repeats cannot refresh it.

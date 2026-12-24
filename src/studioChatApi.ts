@@ -1,6 +1,7 @@
 import type { AppSettings } from "./types";
 import { callStudio, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
 import type { FlowKind } from "./studioFlowModel";
+import { claimPhonePcm, hasPhonePcm, phoneScope } from "./studioPhonePcm";
 
 export type ChatOptions = { consentRoute?: string|null; agentRevision:number; workflowRevision:number; workflowValid:boolean; knowledgeReady?:boolean; llmReady:boolean; model:string|null; external:boolean; provider:string|null; reason:string|null; voiceReady?:boolean; voiceReason?:string|null; voiceEngine?:string|null; };
 export type ChatStart = { agentRevision:number; workflowRevision:number; mode:"workflow"|"conversation"; language:StudioLanguage; useLlm:boolean; externalConsent:boolean; voiceConsent?:boolean };
@@ -45,8 +46,10 @@ export function studioChatApi(settings: AppSettings, agent: StudioAgent) {
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       return url.href;
     },
-    pcm: (signal: AbortSignal, {sessionId,turn}: ChatReply, source?: (value: string | null) => void) =>
-      callStudio<ReadableStream<Uint8Array> | undefined>(settings, agent.companyId, root + "/speak", {
+    pcm: async (signal: AbortSignal, reply: ChatReply, source?: (value: string | null) => void) => {
+      if (hasPhonePcm(reply)) return claimPhonePcm(reply, signal, phoneScope(settings, agent), source);
+      const {sessionId,turn} = reply;
+      return callStudio<ReadableStream<Uint8Array> | undefined>(settings, agent.companyId, root + "/speak", {
         method: "POST", signal, headers: { "Content-Type": "application/json", Accept: "application/octet-stream" },
         body: JSON.stringify({sessionId, turn}),
       }, async response => {
@@ -54,7 +57,8 @@ export function studioChatApi(settings: AppSettings, agent: StudioAgent) {
         if (response.headers.get("content-type")?.split(";")[0] !== "application/octet-stream" || !response.body)
           throw new Error("Expected PCM stream");
         return response.body;
-      }),
+      });
+    },
     transcribe: (signal: AbortSignal, reply: ChatReply, audio: Blob) =>
       callStudio<{text: string}>(settings, agent.companyId,
         root + "/transcribe?sessionId=" + encodeURIComponent(reply.sessionId) + "&turn=" + reply.turn,

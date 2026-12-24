@@ -118,6 +118,89 @@ describe("streaming input", () => {
     expect(vad.push(block(0), false)).toMatchObject({event: "end", trailingMs: 340});
   });
 
+  it.each(["Where is the entrance?", "Я вас слышу!", "Խնդրում եմ փոխանցել զանգը։"])(
+    "finishes after 260 ms for a confirmed complete partial without losing any PCM: %s", text => {
+      const vad = new LiveVad();
+      let size = 0;
+      const push = (frame: Float32Array) => {
+        const result = vad.push(frame, false);
+        size += result.pcm?.byteLength ?? 0;
+        return result;
+      };
+      for (let i = 0; i < 60; i++) push(activity());
+      vad.partial(text);
+      for (let i = 0; i < 12; i++) {
+        if (i === 5) vad.partial("  " + text + "  ");
+        expect(push(block(0)).event).toBe("speech");
+      }
+      expect(push(block(0))).toMatchObject({event: "end", trailingMs: 260});
+      expect(size).toBe(73 * 640);
+    });
+
+  it.each(["I would like um.", "Я хотел бы эээ.", "Ինձ պետք է ըըը։", "Մի հարց ունեմ և։",
+    "Can I ask...", "Սա ճիշտ է՞", "Thank you!", "I am still speaking"])(
+    "preserves the existing pause budget on repetitions of %s", text => {
+      const vad = new LiveVad();
+      for (let i = 0; i < 65; i++) vad.push(activity(), false);
+      vad.partial(text);
+      // An ellipsis already requires the normal 480 ms pause.
+      const frames = text.endsWith("...") ? 24 : 17;
+      for (let i = 0; i < frames - 1; i++) {
+        if (i === 7) vad.partial(text);
+        expect(vad.push(block(0), false).event).toBe("speech");
+      }
+      expect(vad.push(block(0), false)).toMatchObject({event: "end", trailingMs: frames * 20});
+    });
+
+  it.each(["single", "burst", "before silence", "stale repeat", "revision", "shorter turn", "playback"])(
+    "requires two fresh, spaced confirmations and sustained speech (%s)", reason => {
+      const vad = new LiveVad();
+      const text = "I can hear you.";
+      for (let i = 0; i < (reason === "shorter turn" ? 59 : 65); i++) {
+        vad.push(activity(), false);
+        if ((reason === "stale repeat" && i === 40) || (reason === "before silence" && i === 59))
+          vad.partial(text);
+      }
+      vad.partial(text);
+      for (let i = 0; i < 16; i++) {
+        if (i === 4 && reason === "burst") vad.partial(text);
+        if (i === 6 && !["single", "burst", "before silence"].includes(reason))
+          vad.partial(reason === "revision" ? "I cannot hear you." : text);
+        expect(vad.push(block(0), reason === "playback").event).toBe("speech");
+      }
+      expect(vad.push(block(0), false)).toMatchObject({event: "end", trailingMs: 340});
+    });
+
+  it("keeps the slow-speaker budget if real speech resumes at the 260 ms boundary", () => {
+    const vad = new LiveVad();
+    for (let i = 0; i < 70; i++) vad.push(activity(), false);
+    vad.partial("I need help.");
+    for (let i = 0; i < 12; i++) {
+      if (i === 6) vad.partial("I need help.");
+      expect(vad.push(block(0), false).event).toBe("speech");
+    }
+    for (let i = 0; i < 25; i++) expect(vad.push(activity(), false).event).toBe("speech");
+    vad.partial("I need help with my order.");
+    for (let i = 0; i < 39; i++) {
+      if (i === 6) vad.partial("I need help with my order.");
+      expect(vad.push(block(0), false).event).toBe("speech");
+    }
+    expect(vad.push(block(0), false)).toMatchObject({event: "end", trailingMs: 800});
+  });
+
+  it("holds a confirmed sentence while the recording contains a continuation", () => {
+    const vad = new LiveVad();
+    for (let i = 0; i < 70; i++) vad.push(activity(), false, true);
+    vad.partial("I have a question.");
+    for (let i = 0; i < 36; i++) {
+      if (i === 6) vad.partial("I have a question.");
+      expect(vad.push(block(0), false, true).event).toBe("speech");
+    }
+    for (let i = 0; i < 15; i++) expect(vad.push(activity(), false, true).event).toBe("speech");
+    for (let i = 0; i < 33; i++) expect(vad.push(block(0), false).event).toBe("speech");
+    expect(vad.push(block(0), false)).toMatchObject({event: "end", trailingMs: 680});
+  });
+
   it.each(["missing", "blank", "stale", "open clause", "revised", "internal pause", "short"])(
     "preserves the original pause budget for %s speech or partials", reason => {
       const vad = new LiveVad();
