@@ -98,11 +98,55 @@ describe("streaming input", () => {
     const vad = new LiveVad();
     let size = 0;
     for (let i = 0; i < 49; i++) {
-      const {event, pcm} = vad.push(i < 25 ? activity() : block(0), false);
+      const {event, pcm, trailingMs} = vad.push(i < 25 ? activity() : block(0), false);
+      expect(trailingMs).toBe(i === 48 ? 480 : undefined);
       size += pcm?.length ?? 0;
       expect(event).toBe(i < 3 ? "quiet" : i === 3 ? "start" : i < 48 ? "speech" : "end");
     }
     expect(size).toBe(49 * 640);
+  });
+
+  it("finishes fluent speech at 340 ms when a recent hypothesis has stayed stable for 200 ms", () => {
+    const vad = new LiveVad();
+    for (let i = 0; i < 50; i++) vad.push(activity(), false);
+    for (let i = 0; i < 7; i++) vad.push(block(0), false);
+    vad.partial("Բարև ձեզ");
+    for (let i = 0; i < 9; i++) {
+      vad.partial(" Բարև ձեզ ");
+      expect(vad.push(block(0), false).event).toBe("speech");
+    }
+    expect(vad.push(block(0), false)).toMatchObject({event: "end", trailingMs: 340});
+  });
+
+  it.each(["missing", "blank", "stale", "open clause", "revised", "internal pause", "short"])(
+    "preserves the original pause budget for %s speech or partials", reason => {
+      const vad = new LiveVad();
+      const voice = activity(), silence = block(0);
+      for (let i = 0; i < (reason === "short" ? 15 : 60); i++) {
+        if (reason === "internal pause" && i === 25) for (let j = 0; j < 6; j++) vad.push(silence, false);
+        vad.push(voice, false);
+        if (reason === "stale" && i === 14) vad.partial("Hello");
+      }
+      if (reason !== "missing" && reason !== "stale") vad.partial("Hello");
+      if (reason === "blank") vad.partial("  ");
+      if (reason === "open clause") vad.partial("Hello,");
+      const pause = reason === "short" ? 34 : 24;
+      for (let i = 0; i < pause - 1; i++) {
+        if (reason === "revised" && i === 15) vad.partial("Hello there");
+        expect(vad.push(silence, false).event).toBe("speech");
+      }
+      expect(vad.push(silence, false)).toMatchObject({event: "end", trailingMs: pause * 20});
+    });
+
+  it("keeps listening when speech resumes on the accelerated end frame", () => {
+    const vad = new LiveVad();
+    for (let i = 0; i < 50; i++) vad.push(activity(), false);
+    vad.partial("Hello");
+    for (let i = 0; i < 16; i++) vad.push(block(0), false);
+    for (let i = 0; i < 12; i++) expect(vad.push(activity(), false).event).toBe("speech");
+    vad.partial("Hello again");
+    for (let i = 0; i < 39; i++) expect(vad.push(block(0), false).event).toBe("speech");
+    expect(vad.push(block(0), false)).toMatchObject({event: "end", trailingMs: 800});
   });
 
   it("adapts the end point when a slow speaker resumes on the last frame", () => {
@@ -111,7 +155,7 @@ describe("streaming input", () => {
     for (let i = 0; i < 33; i++) expect(vad.push(block(0), false).event).toBe("speech");
     for (let i = 0; i < 10; i++) expect(vad.push(activity(), false).event).toBe("speech");
     for (let i = 0; i < 48; i++) expect(vad.push(block(0), false).event).toBe("speech");
-    expect(vad.push(block(0), false).event).toBe("end");
+    expect(vad.push(block(0), false)).toMatchObject({event: "end", trailingMs: 980});
   });
 
   it("caps continuous speech, including pre-roll, at exactly 30 s", () => {
@@ -119,7 +163,8 @@ describe("streaming input", () => {
     const voice = activity();
     let size = 0;
     for (let i = 0; i < 1500; i++) {
-      const {event, pcm} = vad.push(i < 6 ? block(0) : voice, false);
+      const {event, pcm, trailingMs} = vad.push(i < 6 ? block(0) : voice, false);
+      if (i === 1499) expect(trailingMs).toBe(0);
       size += pcm?.length ?? 0;
       expect(event === "end").toBe(i === 1499);
     }

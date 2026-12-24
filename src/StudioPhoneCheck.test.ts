@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openAsr } from "./studioAsr";
 import { checkPhone } from "./StudioPhoneCheck";
 import { samplesOf } from "./studioSpeechCheck";
 
-vi.mock("./studioSpeechCheck", () => ({ samplesOf: vi.fn() }));
+vi.mock("./studioSpeechCheck", async importOriginal => ({
+  ...await importOriginal<typeof import("./studioSpeechCheck")>(), samplesOf: vi.fn(),
+}));
+
+vi.mock("./studioAsr", () => ({ openAsr: vi.fn() }));
 
 function setup() {
   const signal = new AbortController();
@@ -14,36 +19,86 @@ function setup() {
   const start = vi.fn().mockResolvedValue({ sessionId: "lab", state: "ringing" });
   const close = vi.fn().mockResolvedValue(undefined);
   const speak = vi.fn().mockResolvedValue(new Blob(["fixture"]));
-  const transcribe = vi.fn().mockResolvedValue({ text: "Hello" });
+  const transcribe = vi.fn();
+  const push = vi.fn();
+  const finish = vi.fn().mockImplementation(async () => {
+    vi.advanceTimersByTime(55);
+    return "Hello";
+  });
+  vi.mocked(openAsr).mockReset().mockReturnValue({ push, finish });
+  const pcm = vi.fn((_signal, _reply, identify) => {
+    identify("prepared");
+    vi.advanceTimersByTime(65);
+    return new ReadableStream<Uint8Array>({ start(c) {
+      c.enqueue(new Uint8Array(new Int16Array(960).fill(2000).buffer));
+      c.close();
+    } });
+  });
   const stage = vi.fn();
-  vi.mocked(samplesOf).mockReset().mockResolvedValue(new Float32Array(3200).fill(.1));
-  const run = () => checkPhone({ start, event, close }, { speak, transcribe } as unknown as Parameters<typeof checkPhone>[1],
-    2, "en", false, signal.signal, stage);
-  return { run, signal, start, event, close, speak, transcribe, stage };
+  vi.mocked(samplesOf).mockReset().mockResolvedValue(Float32Array.from({length: 3200}, (_, i) => .1 * Math.sin(i * .18)));
+  const run = async () => {
+    const pending = checkPhone({ start, event, close }, { speak, transcribe, pcm } as unknown as Parameters<typeof checkPhone>[1],
+      2, "en", false, signal.signal, stage);
+    void pending.catch(() => {});
+    await vi.runAllTimersAsync();
+    return pending;
+  };
+  return { run, signal, start, event, close, speak, transcribe, stage, pcm, push, finish };
 }
 
 describe("phone service check", () => {
-  it("runs one conversation turn and verifies reply audio without a microphone", async () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  it("streams one turn and measures from the last speech frame without a microphone", async () => {
     const test = setup();
-    await expect(test.run()).resolves.toMatchObject({ heard: "Hello", usedModel: true, model: 34, answer: "Welcome" });
+    const report = await test.run();
+    expect(report).toMatchObject({ heard: "Hello", usedModel: true, model: 34, answer: "Welcome",
+      pause: 680, stt: 55, tts: 65, cached: true, fallback: false });
+    expect(report.first).toBe(report.pause + report.stt + report.turn + report.tts);
     expect(test.start).toHaveBeenCalledWith(test.signal.signal, expect.objectContaining({
       mode: "conversation", externalConsent: false, workflowRevision: 0, agentRevision: 2, useLlm: true
     }));
     expect(test.event).toHaveBeenLastCalledWith(test.signal.signal, expect.anything(), { kind: "speech", value: "Hello" });
-    expect(test.transcribe).toHaveBeenCalledOnce();
-    expect(test.speak).toHaveBeenCalledTimes(2);
+    expect(test.push.mock.calls.length).toBeGreaterThan(1);
+    expect(test.finish).toHaveBeenCalledOnce();
+    expect(test.transcribe).not.toHaveBeenCalled();
+    expect(test.speak).toHaveBeenCalledOnce();
+    expect(test.pcm).toHaveBeenCalledOnce();
     expect(test.close).toHaveBeenCalledWith("lab");
   });
   it("does not submit a turn if cancelled during recognition", async () => {
     const test = setup();
-    test.transcribe.mockImplementationOnce(() => { test.signal.abort(); return { text: "Hello" }; });
+    test.finish.mockImplementationOnce(async () => { test.signal.abort(); return "Hello"; });
     await expect(test.run()).rejects.toMatchObject({ name: "AbortError" });
     expect(test.event).toHaveBeenCalledOnce();
     expect(test.close).toHaveBeenCalledOnce();
   });
+  it("reports a transport fallback and never submits a partial", async () => {
+    const test = setup();
+    vi.mocked(openAsr).mockImplementationOnce((_api, _opening, _signal, partial, allow, fallback) => {
+      expect(allow).toBe(true);
+      partial("Draft");
+      fallback?.();
+      return { push: test.push, finish: test.finish };
+    });
+    await expect(test.run()).resolves.toMatchObject({ fallback: true });
+    expect(test.event).toHaveBeenCalledTimes(2);
+    expect(test.event.mock.calls[1][2].value).toBe("Hello");
+  });
+  it("does not retry recognition or send a turn after a refusal", async () => {
+    const test = setup();
+    test.finish.mockRejectedValueOnce(new Error("Forbidden"));
+    await expect(test.run()).rejects.toThrow("Forbidden");
+    expect(test.transcribe).not.toHaveBeenCalled();
+    expect(test.event).toHaveBeenCalledOnce();
+    expect(test.pcm).not.toHaveBeenCalled();
+    expect(test.close).toHaveBeenCalledOnce();
+  });
   it("does not count a silent reply as success", async () => {
     const test = setup();
-    vi.mocked(samplesOf).mockResolvedValueOnce(new Float32Array(3200).fill(.1)).mockResolvedValueOnce(new Float32Array(3200));
+    test.pcm.mockReturnValueOnce(new ReadableStream<Uint8Array>({ start(c) {
+      c.enqueue(new Uint8Array(1920)); c.close();
+    } }));
     await expect(test.run()).rejects.toThrow("Silent reply");
     expect(test.close).toHaveBeenCalledOnce();
   });

@@ -57,10 +57,9 @@ export class Utterance {
   }
 }
 
-export type VoiceFrame = {
-  event: "quiet" | "start" | "speech" | "end" | "timeout";
-  pcm?: Uint8Array;
-};
+export type VoiceFrame =
+  | { event: "quiet" | "start" | "speech" | "timeout"; pcm?: Uint8Array; trailingMs?: undefined }
+  | { event: "end"; pcm: Uint8Array; trailingMs: number };
 
 // One detector per turn. RMS excludes DC bias. Reject high-frequency hiss and
 // impulses during onset, then keep quiet consonants and short pauses in the stream.
@@ -73,8 +72,23 @@ export class LiveVad {
   private longestPause = 0;
   private sent = 0;
   private onset = 0;
+  private partialText = "";
+  private partialSince = 0;
+  private partialAt = 0;
   private done = false;
   private pending: Uint8Array[] = [];
+
+  // The recognizer may repeat the same hypothesis. Track stability in captured
+  // frames, independent of network jitter or the browser's wall clock.
+  partial(text: string): void {
+    if (!this.sent || this.done) return;
+    this.partialAt = this.sent + this.pending.length;
+    const next = text.trim();
+    if (next !== this.partialText) {
+      this.partialText = next;
+      this.partialSince = this.partialAt;
+    }
+  }
 
   private flush(): Uint8Array {
     const bytes = new Uint8Array(this.pending.length * frameSize * 2);
@@ -129,15 +143,23 @@ export class LiveVad {
     // Isolated clicks must not continually extend the end of a turn. Widen
     // the pause budget for slow speakers after a gap of at least 240 ms.
     if (this.streak >= 2) {
-      if (this.gap >= 12) this.longestPause = Math.max(this.longestPause, this.gap);
+      this.longestPause = Math.max(this.longestPause, this.gap);
       this.gap = 0;
     } else this.gap++;
     const total = this.sent + this.pending.length;
-    const normal = total - this.onset - this.gap < 24 ? 34 : 24;
-    const pause = this.longestPause ? Math.min(64, Math.max(40, this.longestPause + 15)) : normal;
+    const lastVoice = total - this.gap;
+    const length = lastVoice - this.onset;
+    // Only shorten fluent turns of at least one second. Require a recent
+    // hypothesis unchanged for 200 ms, and no internal pause of 120 ms or more.
+    // The gap includes the first frame of resumed speech until it is confirmed.
+    const fast = this.gap >= 17 && length >= 50 && this.longestPause < 7 &&
+      this.partialAt >= lastVoice - 20 && total - this.partialSince >= 10 &&
+      /[\p{L}\p{N}]/u.test(this.partialText) && !/[,;:…–—-]$|\.\.$/u.test(this.partialText);
+    const normal = length < 24 ? 34 : fast ? 17 : 24;
+    const pause = this.longestPause >= 12 ? Math.min(64, Math.max(40, this.longestPause + 15)) : normal;
     if (total >= maxFrames || (this.gap >= pause && this.streak === 0)) {
       this.done = true;
-      return {event: "end", pcm: this.flush()};
+      return {event: "end", pcm: this.flush(), trailingMs: this.streak ? 0 : this.gap * 20};
     }
     return this.pending.length >= 3 ? {event: "speech", pcm: this.flush()} : {event: "speech"};
   }

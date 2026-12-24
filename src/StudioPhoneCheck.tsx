@@ -6,7 +6,8 @@ import { studioChatApi } from "./studioChatApi";
 import { studioPhoneApi } from "./studioPhoneApi";
 import { locales } from "./studioFlowModel";
 import { samplesOf } from "./studioSpeechCheck";
-import { Utterance } from "./studioMicrophone";
+import { replayPhoneSpeech } from "./studioPhoneReplay";
+import { readPhoneSignal } from "./studioPhoneSignal";
 
 type Props = {
   settings: AppSettings; agent: StudioAgent; language: StudioLanguage; enabled: boolean; externalConsent: boolean;
@@ -26,15 +27,28 @@ const strings = {
   failed: ["Check stopped at this step", "Проверка остановилась на этапе", "Ստուգումը կանգ առավ այս քայլում"],
   complete: ["Speech, language model and reply audio verified", "Распознавание, модель и озвучка проверены", "Խոսքի ճանաչումը, մոդելը և պատասխանի ձայնը ստուգված են"],
   partial: ["Audio verified. The model did not supply this reply.", "Звук проверен. Модель не сформировала этот ответ.", "Ձայնը ստուգված է։ Այս պատասխանը մոդելը չի ձևավորել։"],
-  reply: ["Reply audio ready", "Озвучка получена", "Պատասխանի ձայնը պատրաստ է"],
+  first: ["Speech end to first audio received", "От конца речи до получения первого звука", "Խոսքի ավարտից մինչև առաջին ձայնի ստացումը"],
+  target: ["Target under 1 s", "Цель менее 1 с", "Նպատակը՝ 1 վրկ-ից քիչ"],
+  pause: ["End-of-speech pause", "Пауза после речи", "Դադար խոսքից հետո"],
+  stt: ["STT finalization", "Завершение STT", "STT-ի ավարտ"],
+  fallback: ["HTTP fallback", "резервный HTTP", "պահուստային HTTP"],
+  turn: ["Reply incl. network", "Ответ с учётом сети", "Պատասխան՝ ներառյալ ցանցը"],
+  tts: ["TTS to first sound", "TTS до первого звука", "TTS մինչև առաջին ձայնը"],
+  full: ["Full audio received", "Вся озвучка получена", "Ամբողջ ձայնը ստացվել է"],
+  hint: ["The reply time includes the model. Audio arrival excludes speaker playback.",
+    "Время ответа включает модель. Измеряется получение звука без вывода на динамик.",
+    "Պատասխանի ժամանակը ներառում է մոդելը։ Չափվում է ձայնի ստացումն առանց նվագարկման։"],
   cached: ["prepared audio", "готовая запись", "պատրաստի ձայն"],
   ms: ["ms", "мс", "մվ"],
 } as const;
 type Step = "opening" | "speech" | "model" | "voice";
-type Report = { stt: number; model: number; tts: number; usedModel: boolean; cached: boolean; heard: string; answer: string };
+type Report = {
+  first: number; pause: number; stt: number; turn: number; model: number; tts: number; full: number;
+  usedModel: boolean; cached: boolean; fallback: boolean; heard: string; answer: string;
+};
 
 // Only the agent's own opening is fed back. No microphone, arbitrary file or
-// browser audio output is used. Delay to the complete WAV differs from live TTFA.
+// browser audio output is used. This measures arrival, not device playback.
 export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio: ReturnType<typeof studioChatApi>,
     revision: number, language: StudioLanguage, externalConsent: boolean, signal: AbortSignal, stage: (step: Step) => void): Promise<Report> {
   stage("opening");
@@ -47,20 +61,10 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     const greeting = await audio.speak(signal, answered.reply);
     if (!greeting) throw new Error("No greeting audio");
     const frames = await samplesOf(greeting, signal);
-    const utterance = new Utterance();
-    for (let i = 0; i < frames.length; i += 320) {
-      const frame = new Float32Array(320);
-      frame.set(frames.subarray(i, i + 320));
-      const result = utterance.push(frame);
-      if (result === "done" || result === "quiet") break;
-    }
-    const wave = utterance.wav();
     stage("speech");
-    const start = performance.now();
-    const { text } = await audio.transcribe(signal, answered.reply, wave);
-    const stt = Math.round(performance.now() - start);
-    if (!text?.trim()) throw new Error("Empty transcript");
+    const { text, speechEnd, endpoint, fallback } = await replayPhoneSpeech(frames, audio, answered.reply, signal);
     signal.throwIfAborted();
+    const recognized = performance.now();
     stage("model");
     const result = await phone.event(signal, answered, { kind: "speech", value: text });
     const reply = result.reply;
@@ -68,11 +72,18 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     stage("voice");
     const requested = performance.now();
     let cached = false;
-    const wav = await audio.speak(signal, reply, source => { cached = source === "prepared"; });
-    const tts = Math.round(performance.now() - requested);
-    if (!wav || !(await samplesOf(wav, signal)).some(x => Math.abs(x) > 0.008))
-      throw new Error("Silent reply");
-    return { stt, model: reply.llmMs, tts, usedModel: reply.source === "llm", cached,
+    const stream = await audio.pcm(signal, reply, source => { cached = source === "prepared"; });
+    if (!stream) throw new Error("No reply audio");
+    const arrival = await readPhoneSignal(stream, signal);
+    const full = Math.round(performance.now() - requested);
+    // Round cumulative timestamps so the four displayed phases add up exactly.
+    const pause = Math.round(endpoint - speechEnd);
+    const recognizedAt = Math.round(recognized - speechEnd);
+    const requestedAt = Math.round(requested - speechEnd);
+    const first = Math.round(arrival - speechEnd);
+    const tts = first - requestedAt;
+    return { first, pause, stt: recognizedAt - pause, turn: requestedAt - recognizedAt, fallback,
+      model: reply.llmMs, tts, full: Math.max(full, tts), usedModel: reply.source === "llm", cached,
       heard: reply.visitorEcho ?? "", answer: reply.messages.join(" ") };
   } finally {
     await phone.close(ring.sessionId).catch(() => undefined);
@@ -129,7 +140,17 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
       {failed && <p role="alert">{t("failed")} · {t(failed)}</p>}
       {report && <>
         <strong>{t(report.usedModel ? "complete" : "partial")}</strong>
-        <p>STT {report.stt} {t("ms")} · LLM {report.usedModel ? report.model + " " + t("ms") : "—"} · {t("reply")} {report.tts} {t("ms")}{report.cached && " · " + t("cached")}</p>
+        <section className="sp-metrics" aria-label={t("first")}>
+          <p>{t("first")} <strong>{report.first} {t("ms")}</strong> · {t("target")}</p>
+          <dl>
+            <div><dt>{t("pause")}</dt><dd>{report.pause} {t("ms")}</dd></div>
+            <div><dt>{t("stt")} · {report.fallback ? t("fallback") : "WebSocket"}</dt><dd>{report.stt} {t("ms")}</dd></div>
+            <div><dt>{t("turn")}</dt><dd>{report.turn} {t("ms")}</dd></div>
+            <div><dt>{t("tts")}</dt><dd>{report.tts} {t("ms")}{report.cached && " · " + t("cached")}</dd></div>
+          </dl>
+          <small>LLM {report.usedModel || report.model > 0 ? report.model + " " + t("ms") : "—"} · {t("full")} {report.full} {t("ms")}</small>
+          <small>{t("hint")}</small>
+        </section>
         {report.heard && <p dir="auto">«{report.heard}»</p>}
         <p dir="auto">{report.answer}</p>
       </>}

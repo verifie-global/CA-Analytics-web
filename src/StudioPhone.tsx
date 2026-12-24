@@ -31,14 +31,14 @@ type Entry = {
 type Snapshot = { call: PhoneCall; received: number; submitted: number };
 type Metrics = {
   reply?: Pick<ChatReply, "turn" | "elapsedMs" | "llmMs" | "source">;
-  interruptions: number; greeting?: number; asr?: number; elapsed?: number; speech?: number;
+  interruptions: number; greeting?: number; pause?: number; asr?: number; elapsed?: number; speech?: number;
 };
 
 function CallMetrics({ values, voice }: { values: Metrics; voice: boolean }) {
   const { locale } = useI18n();
   const c = chatText(locale);
   const t = phoneText(locale);
-  const { reply, interruptions, greeting, asr, elapsed, speech } = values;
+  const { reply, interruptions, greeting, pause, asr, elapsed, speech } = values;
   if (!reply) return null;
   const ms = (title: string, value?: number) => value == null ? null :
     <div><dt>{title}</dt><dd>{value} {c("ms")}</dd></div>;
@@ -48,6 +48,7 @@ function CallMetrics({ values, voice }: { values: Metrics; voice: boolean }) {
       {ms(c("elapsed"), reply.elapsedMs)}
       {ms(c("llmMs"), reply.llmMs > 0 || reply.source === "llm" ? reply.llmMs : undefined)}
       {ms(t("greetingMs"), greeting)}
+      {ms(t("pauseMs"), pause)}
       {ms(t("asrMs"), asr)}
       {ms(t("sendMs"), elapsed)}
       {ms(t("speechMs"), speech)}
@@ -55,6 +56,41 @@ function CallMetrics({ values, voice }: { values: Metrics; voice: boolean }) {
     </dl>
     {voice && <small>{t("timingHint")}</small>}
   </section>;
+}
+
+// One output device per answered voice call. Opening it on the user gesture
+// overlaps device startup with the request, without a source or microphone.
+function createPhoneOutput() {
+  let context: AudioContext | undefined;
+  function close() {
+    const previous = context;
+    context = undefined;
+    if (!previous) return;
+    previous.removeEventListener?.("statechange", interrupted);
+    if (previous.state !== "closed") void previous.close?.().catch(() => {});
+  }
+  function interrupted() {
+    if (context?.state !== "running") close();
+  }
+  function prime() {
+    if (context || typeof AudioContext === "undefined" || typeof WebSocket === "undefined") return;
+    try {
+      const opened = context = new AudioContext({ latencyHint: "interactive" });
+      const ready = () => {
+        if (opened !== context) return;
+        if (opened.state !== "running") return close();
+        opened.addEventListener?.("statechange", interrupted);
+      };
+      if (opened.state === "running") ready();
+      else void opened.resume().then(ready, () => { if (opened === context) close(); });
+    } catch { close(); }
+  }
+  function running() {
+    // A blocked or interrupted warm-up must not delay normal playback.
+    if (context?.state !== "running") close();
+    return context;
+  }
+  return { prime, running, close };
 }
 
 function Transcript({ entries }: { entries: Entry[] }) {
@@ -104,6 +140,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
   const [useLlm, setUseLlm] = useState(false);
   const [consent, setConsent] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [output] = useState(createPhoneOutput);
   const [metrics, setMetrics] = useState<Metrics>({ interruptions: 0 });
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -133,7 +170,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
   function metric(event: VoiceMetric) {
     setMetrics(old => {
       if (event.kind === "interrupt") return { ...old, interruptions: old.interruptions + 1 };
-      if (event.kind === "asr") return { ...old, asr: event.ms };
+      if (event.kind === "asr") return { ...old, asr: event.ms, pause: event.pause };
       if (old.reply?.turn !== event.turn) return old;
       return event.turn === 0 ? { ...old, greeting: event.elapsed }
         : { ...old, elapsed: event.elapsed, speech: event.speech };
@@ -154,6 +191,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
   function stopVoice() { voiceControls.current?.stop(); }
   function stop(reason: "stopped" | "timeout" = "stopped") {
     stopVoice();
+    output.close();
     request.current?.abort();
     request.current = null;
     setPending(undefined);
@@ -197,6 +235,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
     if (live || pending === "start") stop();
     else {
       stopVoice();
+      output.close();
       if (closing) setAudioFailed(true);
       release.current?.();
       release.current = null;
@@ -211,9 +250,13 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
       window.removeEventListener("pagehide", onHide);
       controller.abort();
       request.current?.abort();
+      output.close();
       release.current?.();
     };
-  }, []);
+  }, [output]);
+  useEffect(() => {
+    if (!withVoice || audioFailed) output.close();
+  }, [output, withVoice, audioFailed]);
   useEffect(() => {
     onDirtyChange(live || busy);
     return () => onDirtyChange(false);
@@ -249,6 +292,8 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
     if (event ? !live : !canStart || call) return;
     if (!handsFree) stopVoice();
     const submitted = performance.now();
+    if (withVoice && (event?.kind === "answer" || event?.kind === "unavailable")) output.prime();
+    if (event?.kind === "hangup") output.close();
     const controller = new AbortController();
     request.current = controller;
     setPending(event?.kind ?? "start");
@@ -268,6 +313,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
       }
       if (controller.signal.aborted) return;
       if (result.state === "ended" || result.state === "transferring") stopVoice();
+      if (result.state !== "connected" && !hasClosingLine(result)) output.close();
       if (result.state === "ended" && !hasClosingLine(result)) {
         release.current?.();
         release.current = null;
@@ -276,7 +322,8 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
       if (result.reply) {
         const { turn, elapsedMs, llmMs, source } = result.reply;
         setMetrics(previous => ({ ...previous, reply: { turn, elapsedMs, llmMs, source },
-          elapsed: undefined, speech: undefined, asr: handsFree ? previous.asr : undefined }));
+          elapsed: undefined, speech: undefined, asr: handsFree ? previous.asr : undefined,
+          pause: handsFree ? previous.pause : undefined }));
       }
       setEntries(current => [...current, item]);
       setMessage("");
@@ -287,6 +334,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
     } catch (reason) {
       if (!controller.signal.aborted) {
         stopVoice();
+        output.close();
         fail(reason);
       }
     } finally {
@@ -418,7 +466,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
           {closing && audioFailed && <small>{t("audioFailed")}</small>}
           {withVoice && !audioFailed &&
             <StudioVoice ref={voiceControls} api={chat} answer={answer} busy={busy} submitted={snapshot.submitted}
-              onMetric={metric}
+              onMetric={metric} phoneOutput={output}
               hasText={!!message} seconds={closing ? 60 : agent.draft.maxDurationSeconds}
               onFailure={reason => {
                 if (closing) setAudioFailed(true);

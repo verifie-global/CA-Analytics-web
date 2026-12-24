@@ -106,8 +106,11 @@ it("counts only spoken interruptions, sends final speech once and stops both str
   expect(screen.getByText("Interruptions").nextElementSibling?.textContent).toBe("1");
   expect(events).toHaveLength(1);
   await act(async () => { for(let i=0; i<55; i++) frame(quiet); });
-  await screen.findByText("Speech end to audio");
-  expect(screen.getByText("ASR finalization")).toBeTruthy();
+  const endToAudio = await screen.findByText("Speech end to audio");
+  const ms = (label: HTMLElement) => Number.parseInt(label.nextElementSibling?.textContent ?? "", 10);
+  // A short answer keeps its full 680 ms pause, even when the synthetic frames
+  // arrive synchronously. Only the subsequent wait for final counts toward ASR.
+  expect(ms(endToAudio)).toBeGreaterThanOrEqual(ms(screen.getByText("ASR finalization")) + 680);
   expect(screen.getByText("Model time").nextElementSibling?.textContent).toBe("91 ms");
   expect(events.filter(e => e.kind === "speech")).toEqual([expect.objectContaining({value:"final"})]);
   click("Hang up");
@@ -138,6 +141,20 @@ it("ignores clicks, interrupts on sustained speech, streams before end and submi
   view.unmount();
   expect(mic.mock.calls[0][0].aborted).toBe(true);
   expect(play.mock.calls[1][1].aborted).toBe(true);
+});
+
+it("uses a stable partial to end fluent speech earlier but submits only the final text", async () => {
+  const {turns, frame} = await start();
+  act(() => {
+    for (let i = 0; i < 55; i++) frame(signal);
+    recognize.mock.calls[0][3]("Hello there");
+    for (let i = 0; i < 16; i++) frame(quiet);
+  });
+  expect(turns).toHaveLength(0);
+  expect(screen.getByText("Hello there")).toBeTruthy();
+  await act(async () => { frame(quiet); });
+  await waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+  expect(turns).toEqual([{sessionId:"s", turn:0, text:"final"}]);
 });
 
 it("discards partial speech and audio on explicit stop",async()=>{

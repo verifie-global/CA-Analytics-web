@@ -92,7 +92,7 @@ function play(blob: Blob, signal: AbortSignal, onPlaying?: () => void) {
 export type VoiceControls = { stop: () => void };
 export type VoiceMetric =
   | { kind: "interrupt" }
-  | { kind: "asr"; ms: number }
+  | { kind: "asr"; ms: number; pause?: number }
   | { kind: "audio"; turn: number; elapsed: number; speech?: number };
 type Props = {
   ref: Ref<VoiceControls>;
@@ -100,6 +100,7 @@ type Props = {
   answer: ChatReply;
   submitted?: number;
   getClip?: () => ReturnType<import("./studioPreload").SessionPhrases["find"]>;
+  phoneOutput?: { running: () => AudioContext | undefined; close: () => void };
   busy: boolean;
   hasText: boolean;
   seconds: number;
@@ -107,7 +108,7 @@ type Props = {
   onTranscript: (text: string, send: boolean) => void;
   onFailure: (reason: StudioError) => void;
 };
-export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText, seconds, onTranscript, onFailure, onMetric}: Props) {
+export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, busy, hasText, seconds, onTranscript, onFailure, onMetric}: Props) {
   const t = translate(useI18n().locale);
   const [status, setStatus] = useState<Label>();
   const [read, setRead] = useState(true);
@@ -195,8 +196,9 @@ export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText
     setContinuous(auto);
     if (!pending.current) setStatus("opening");
     void openVoiceMic(signal, frame => {
-      if (signal.aborted || !vad.current) return;
-      const event = vad.current.push(frame, !!pending.current);
+      const detector = vad.current;
+      if (signal.aborted || !detector) return;
+      const event = detector.push(frame, !!pending.current);
       if (event.event === "timeout") return stop("quiet");
       if (event.event === "start") {
         // Silence both the device queue and the in-flight fetch before any network round trip.
@@ -207,7 +209,11 @@ export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText
         if (interrupted) onMetric?.({ kind: "interrupt" });
         setStatus("listening");
         const {api, answer} = current.current;
-        recognizing.current = openAsr(api, answer, signal, text => { if (!signal.aborted) setPreview(text); });
+        recognizing.current = openAsr(api, answer, signal, text => {
+          if (signal.aborted || vad.current !== detector) return;
+          detector.partial(text);
+          setPreview(text);
+        });
       }
       if (event.pcm) recognizing.current?.push(event.pcm);
       if (event.event !== "end" || !recognizing.current) return;
@@ -221,8 +227,8 @@ export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText
         const now = performance.now();
         const ms = Math.round(now - endpoint);
         setTiming({asr: ms});
-        onMetric?.({ kind: "asr", ms });
-        speechEnd.current = auto ? endpoint : undefined;
+        onMetric?.({ kind: "asr", ms, pause: event.trailingMs });
+        speechEnd.current = auto ? endpoint - event.trailingMs : undefined;
         sentAt.current = auto ? now : undefined;
         setPreview("");
         setStatus(undefined);
@@ -322,7 +328,7 @@ export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText
           const stream = clip?.stream ?? await api.pcm(signal, answer, identify);
           if (signal.aborted) return;
           if (stream) {
-            const replay = onMetric ? await playPcm(stream, signal, started, clip?.context, audible)
+            const replay = onMetric ? await playPcm(stream, signal, started, clip?.context ?? phoneOutput?.running(), audible)
               : clip?.context ? await playPcm(stream, signal, started, clip.context) : await playPcm(stream, signal, started);
             if (!signal.aborted && !answer.citation) cached.current = replay;
           }
@@ -355,7 +361,7 @@ export function StudioVoice({ref, api, answer, getClip, submitted, busy, hasText
       if (!active || answer.actions.length || !handsFree.current) closeMic();
       else vad.current = new LiveVad();
     }
-    void speak();
+    void speak().finally(() => { if (!active) phoneOutput?.close(); });
   });
   useEffect(() => {
     let cancelled = false;

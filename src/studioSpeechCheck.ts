@@ -30,7 +30,7 @@ export async function samplesOf(wav: Blob, signal: AbortSignal) {
   return decoded.getChannelData(0).subarray(0, seconds * sampleRate);
 }
 
-function wait(ms: number, signal: AbortSignal) {
+export function waitForAudioFrame(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
     signal.throwIfAborted();
     const timer = setTimeout(() => { signal.removeEventListener("abort", cancel); resolve(); }, ms);
@@ -48,7 +48,7 @@ export async function checkSpeech(wav: Blob, api: ReturnType<typeof studioChatAp
   const start = performance.now();
   for (let i = 0; i < samples.length; i += chunkFrames) {
     const end = Math.min(samples.length, i + chunkFrames);
-    await wait(start + end * 1000 / sampleRate - performance.now(), signal);
+    await waitForAudioFrame(start + end * 1000 / sampleRate - performance.now(), signal);
     signal.throwIfAborted();
     const chunk = new Uint8Array((end - i) * 2);
     const pcm = new DataView(chunk.buffer);

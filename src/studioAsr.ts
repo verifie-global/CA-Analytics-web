@@ -32,7 +32,7 @@ type Outcome = {text: string} | {error: Error} | null;
 // utterance via HTTP. No provisional text is ever submitted as a chat turn.
 export function openAsr(
   api: ReturnType<typeof studioChatApi>, answer: ChatReply, signal: AbortSignal,
-  onPartial: (text: string) => void, allowFallback = true,
+  onPartial: (text: string) => void, allowFallback = true, onFallback?: () => void,
 ): {push: (pcm: Uint8Array) => void; finish: () => Promise<string>} {
   const pcm = new Uint8Array(maxBytes);
   const ticketRequest = new AbortController();
@@ -147,6 +147,7 @@ export function openAsr(
       if (result && "error" in result) throw result.error;
       if (!length) throw noSpeech();
       if (!result && !allowFallback) throw unavailable();
+      if (!result) onFallback?.();
       const {text} = result ?? await api.transcribe(signal, answer, toWav(pcm.subarray(0, length)));
       if (signal.aborted) throw cancelled();
       if (typeof text !== "string" || text.length > 2048) throw unavailable();

@@ -40,7 +40,7 @@ const appear = (name: string) => screen.findByRole("button", { name }, { timeout
 
 type Request = { url: string; signal: AbortSignal; data?: Record<string, unknown> };
 function mount(event: (input: PhoneEvent & { sequence: number }) => Response | Promise<Response>, opts = options,
-  initial = ring) {
+  initial = ring, speech?: () => Response) {
   const calls: Request[] = [];
   const onUnauthorized = vi.fn();
   const onDirtyChange = vi.fn();
@@ -51,6 +51,7 @@ function mount(event: (input: PhoneEvent & { sequence: number }) => Response | P
     if (path.endsWith("/chat")) return ok(opts);
     if (path.endsWith("/phone/start")) return ok(initial);
     if (path.endsWith("/phone/event")) return event(data);
+    if (path.endsWith("/speak") && speech) return speech();
     if (path.endsWith("/close") || path.endsWith("/speak")) return new Response(null, { status: 204 });
     throw new Error("Unexpected route");
   }));
@@ -76,6 +77,92 @@ afterEach(() => {
 });
 
 describe("Studio phone simulator", () => {
+  it("warms output only on Answer and uses one device through the final reply", async () => {
+    const opened = vi.fn();
+    const played = vi.fn();
+    const closed = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("AudioContext", class extends EventTarget {
+      constructor(opts: AudioContextOptions) { super(); opened(opts); }
+      state = "running";
+      currentTime = 0;
+      destination = {};
+      close = closed;
+      createBuffer(_channels: number, samples: number) {
+        return { getChannelData: () => new Float32Array(samples) };
+      }
+      createBufferSource() {
+        return {
+          onended: null as (() => void) | null,
+          connect() {}, disconnect() {}, stop() {},
+          start() { played(); queueMicrotask(() => this.onended?.()); },
+        };
+      }
+    });
+    const { calls, unmount } = mount(({ kind }) => kind === "answer" ? ok(answered)
+      : ok({ ...answered, sequence: 2, state: "ended", reason: "completed", remainingMs: 0, turns: 1,
+        reply: { ...greeting, turn: 1, status: "completed", messages: ["Thank you"] } }),
+      options, ring, () => new Response(new Uint8Array(960), { headers: { "Content-Type": "application/octet-stream" } }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Enable voice/ }));
+    click("Simulate call");
+    await appear("Answer");
+    expect(opened).not.toHaveBeenCalled();
+    click("Answer");
+    expect(opened).toHaveBeenCalledWith({ latencyHint: "interactive" });
+    await waitFor(() => expect(played).toHaveBeenCalledOnce());
+    expect(closed).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "noon" } });
+    click("Send");
+    await waitFor(() => expect(played).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(closed).toHaveBeenCalledOnce());
+    expect(opened).toHaveBeenCalledOnce();
+    expect(calls.some(c => /listen|transcribe/.test(c.url))).toBe(false);
+    unmount();
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
+  it("closes suspended output on a scope change even if resume finishes later", async () => {
+    const resume = Promise.withResolvers<void>();
+    const closed = vi.fn().mockResolvedValue(undefined);
+    const watch = vi.fn();
+    vi.stubGlobal("AudioContext", class {
+      state = "suspended";
+      resume = () => resume.promise;
+      close = closed;
+      addEventListener = watch;
+    });
+    const { switchAgent } = mount(() => new Promise<Response>(() => {}));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Enable voice/ }));
+    click("Simulate call");
+    fireEvent.click(await appear("Answer"));
+    switchAgent();
+    await appear("Simulate call");
+    expect(closed).toHaveBeenCalledOnce();
+    resume.resolve();
+    await resume.promise;
+    expect(watch).not.toHaveBeenCalled();
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
+  it("releases interrupted output and leaves call controls usable", async () => {
+    const closed = vi.fn().mockResolvedValue(undefined);
+    let device!: EventTarget & { state: string };
+    vi.stubGlobal("AudioContext", class extends EventTarget {
+      constructor() { super(); device = this; }
+      state = "running";
+      close = closed;
+    });
+    mount(({ kind }) => kind === "answer" ? ok(answered) :
+      ok({ ...ring, sequence: 2, state: "ended", reason: "hangup" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Enable voice/ }));
+    await connect();
+    device.state = "suspended";
+    device.dispatchEvent(new Event("statechange"));
+    expect(closed).toHaveBeenCalledOnce();
+    click("Hang up");
+    await appear("New call");
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
   it("keeps free conversation opt-in and scopes model and voice consent to the call", async () => {
     const { calls } = mount(({kind, sequence}) => kind === "answer" ? ok(answered)
       : ok({ ...ring, sequence: sequence + 1, state: "ended", reason: "hangup", remainingMs: 0 }),
