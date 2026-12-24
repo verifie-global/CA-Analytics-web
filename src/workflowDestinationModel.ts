@@ -57,6 +57,7 @@ export const emptyAmoCrmLead = (): AmoCrmLeadOptions => ({
 });
 
 const nativePlatformLabels: Partial<Record<WorkflowPlatform, string>> = {
+  email: "Email (SMTP)",
   jira: "Jira",
   bitrix24: "Bitrix24",
   amocrm: "amoCRM",
@@ -91,6 +92,7 @@ export const payloadForPlatform = (
   platform: WorkflowPlatform,
   payloadOptions: WorkflowDestinationPayloadOptions,
 ): WorkflowDestinationPayloadOptions => {
+  if (platform === "email") return { emailRecipientId: payloadOptions.emailRecipientId ?? null };
   if (platform === "jira") {
     return { jiraIssue: payloadOptions.jiraIssue ?? emptyJiraIssue() };
   }
@@ -121,6 +123,14 @@ export const buildWorkflowDestinationRequest = (
   jiraCredentials: JiraCredentials,
   amoCrmAccessToken = "",
 ): WorkflowDestinationInput => {
+  if (draft.platform === "email") {
+    // Only the company user ID and filters belong to an email workflow.
+    return {
+      name: draft.name.trim(), platform: "email", eventType: "analysis.completed", isEnabled: draft.isEnabled,
+      webhookUrl: "", headers: {}, metadata: {}, filters: draft.filters,
+      payloadOptions: payloadForPlatform("email", draft.payloadOptions),
+    };
+  }
   const headers =
     isWebhookPlatform(draft.platform) || draft.platform === "jira" ? { ...draft.headers } : {};
   if (draft.platform === "jira" && jiraCredentials.email.trim() && jiraCredentials.apiToken) {

@@ -5,6 +5,8 @@ import {
   deleteWorkflowDestination,
   fetchWorkflowDeliveries,
   fetchWorkflowDestinations,
+  fetchWorkflowEmailOptions,
+  type WorkflowEmailOptions,
   testWorkflowDestination,
   updateWorkflowDestination,
 } from "./api";
@@ -43,9 +45,42 @@ type KeyValueRow = {
 type WorkflowDraft = WorkflowDestinationInput;
 
 const alertEvent = "alert.created";
+const mailText = {
+  en: {
+    platform: "Email (SMTP)", destination: "Destination", recipient: "Recipient", user: "User",
+    name: "Notify a supervisor", select: "Choose a company user", unavailable: "Recipient unavailable",
+    help: "Send a link when a call matches these filters. The recipient must sign in and have access to the call. The email contains no customer details or transcript.",
+    setup: "Configure outgoing email under Settings → SMTP to enable email workflows.",
+    settings: "Open SMTP settings", loading: "Checking SMTP and loading recipients…",
+    failed: "Could not load email options.", retry: "Try again", empty: "No eligible users in this company.",
+    shared: "Uses the SMTP server in Settings. Manage keyword notifications under Alerts.",
+    actions: "Route completed analyses by email, webhook, Jira, Bitrix24 or amoCRM.",
+  },
+  hy: {
+    platform: "Էլ․ փոստ (SMTP)", destination: "Հասցեատեր", recipient: "Ստացող", user: "Օգտատեր",
+    name: "Ծանուցել ղեկավարին", select: "Ընտրեք ընկերության օգտատիրոջը", unavailable: "Ստացողն անհասանելի է",
+    help: "Եթե զանգը համապատասխանում է զտիչներին, ուղարկվում է հղում։ Ստացողը պետք է մուտք գործի և ունենա զանգի հասանելիություն։ Նամակը չի ներառում հաճախորդի տվյալները կամ վերծանումը։",
+    setup: "Էլ․ փոստով ծանուցումներ ուղարկելու համար կարգավորեք ելքային փոստը «Կարգավորումներ → SMTP» բաժնում։",
+    settings: "Բացել SMTP կարգավորումները", loading: "Ստուգվում է SMTP-ն և բեռնվում է ստացողների ցանկը…",
+    failed: "Չհաջողվեց բեռնել փոստի կարգավորումները։", retry: "Կրկին փորձել", empty: "Ընկերությունում համապատասխան օգտատերեր չկան։",
+    shared: "Օգտագործվում է կարգավորումներում նշված SMTP սերվերը։ Հիմնաբառերի ծանուցումները կառավարեք «Ահազանգեր» բաժնում։",
+    actions: "Ավարտված վերլուծություններն ուղարկեք էլ․ փոստով, webhook-ի, Jira-ի, Bitrix24-ի կամ amoCRM-ի միջոցով։",
+  },
+  ru: {
+    platform: "Электронная почта (SMTP)", destination: "Назначение", recipient: "Получатель", user: "Пользователь",
+    name: "Уведомить руководителя", select: "Выберите сотрудника компании", unavailable: "Получатель недоступен",
+    help: "Если звонок соответствует фильтрам, получатель увидит ссылку в письме. Для просмотра нужно войти в систему и иметь доступ к звонку. Письмо не содержит данных клиента или расшифровки.",
+    setup: "Для отправки писем настройте исходящую почту в разделе «Настройки → SMTP».",
+    settings: "Открыть настройки SMTP", loading: "Проверяем SMTP и загружаем получателей…",
+    failed: "Не удалось загрузить настройки почты.", retry: "Повторить", empty: "В компании нет подходящих пользователей.",
+    shared: "Используется SMTP-сервер из настроек. Уведомления о ключевых словах настраиваются в разделе «Оповещения».",
+    actions: "Отправляйте результаты анализа по почте, через вебхук, Jira, Bitrix24 или amoCRM.",
+  },
+};
+
 const alertText = {
   en: {
-    intro: "Route alerts or completed analyses to a webhook, Jira, Bitrix24 or amoCRM.",
+    intro: "Email a link to a completed analysis or route analyses and alerts to a webhook, Jira, Bitrix24 or amoCRM.",
     help: "Save this HTTPS destination, then select it in an alert rule. New and escalated alerts include a link and severity. Customer details and transcripts stay in SatisfAI.",
     relay: "For Teams, Slack or Telegram, map the webhook’s text field in n8n, Make or Power Automate.",
     url: "Enter a public HTTPS URL without embedded credentials.",
@@ -53,7 +88,7 @@ const alertText = {
     remove: "Delete this destination and stop delivering alerts to it?",
   },
   hy: {
-    intro: "Ահազանգերը կամ ավարտված վերլուծություններն ուղարկեք webhook-ի, Jira-ի, Bitrix24-ի կամ amoCRM-ի միջոցով։",
+    intro: "Վերլուծության հղումն ուղարկեք էլ․ փոստով կամ փոխանցեք վերլուծություններն ու ահազանգերը webhook-ի, Jira-ի, Bitrix24-ի կամ amoCRM-ի միջոցով։",
     help: "Պահպանեք այս HTTPS հասցեն, ապա ընտրեք այն ահազանգի կանոնում։ Նոր և վերադասին փոխանցված ահազանգերը պարունակում են հղում և կարևորության աստիճան։ Հաճախորդի տվյալներն ու վերծանումը մնում են SatisfAI-ում։",
     relay: "Teams, Slack կամ Telegram ուղարկելու համար n8n-ում, Make-ում կամ Power Automate-ում ընտրեք webhook-ի text դաշտը։",
     url: "Մուտքագրեք հանրային HTTPS հասցե՝ առանց մուտքային տվյալների։",
@@ -61,7 +96,7 @@ const alertText = {
     remove: "Ջնջե՞լ այս հասցեն և դադարեցնե՞լ ահազանգերի ուղարկումը։",
   },
   ru: {
-    intro: "Отправляйте оповещения или результаты анализа звонков через вебхук, Jira, Bitrix24 или amoCRM.",
+    intro: "Отправляйте ссылку на анализ по почте или передавайте результаты и оповещения через вебхук, Jira, Bitrix24 или amoCRM.",
     help: "Сохраните этот HTTPS-адрес и выберите его в правиле оповещений. При создании и эскалации оповещения отправляются ссылка и уровень важности. Данные клиента и расшифровка остаются в SatisfAI.",
     relay: "Для Teams, Slack или Telegram передайте поле text вебхука через n8n, Make или Power Automate.",
     url: "Укажите публичный HTTPS-адрес без встроенных учётных данных.",
@@ -94,6 +129,7 @@ const alertRequest = (request: WorkflowDraft): WorkflowDraft => {
 };
 
 const platformPresets: { value: WorkflowPlatform; label: string }[] = [
+  { value: "email", label: "Email (SMTP)" },
   { value: "Zapier", label: "Zapier" },
   { value: "Make", label: "Make" },
   { value: "n8n", label: "n8n" },
@@ -303,6 +339,7 @@ export function WorkflowAutomationsPage({
 }: WorkflowAutomationsPageProps) {
   const { enumLabel, locale } = useI18n();
   const labels = alertText[locale];
+  const mail = mailText[locale];
   const canReadCalls = permits(settings, "calls");
   const canEdit = canReadCalls && permits(settings, "workflows", "write");
   const canEditAlerts = canEdit && permits(settings, "alerts.notifications", "write");
@@ -319,6 +356,12 @@ export function WorkflowAutomationsPage({
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [draft, setDraft] = useState<WorkflowDraft>(() => emptyDraft());
   const isAlert = draft.eventType === alertEvent;
+  const isEmail = draft.platform === "email";
+  const [emailOptions, setEmailOptions] = useState<WorkflowEmailOptions | null>(null);
+  const [emailError, setEmailError] = useState(false);
+  const [emailRetry, setEmailRetry] = useState(0);
+  const emailRecipient = draft.payloadOptions.emailRecipientId;
+  const hasRecipient = emailOptions?.users.some(user => user.id === emailRecipient);
   const [headersRows, setHeadersRows] = useState<KeyValueRow[]>(() => toKeyValueRows({}));
   const [customFieldRows, setCustomFieldRows] = useState<KeyValueRow[]>(() =>
     toKeyValueRows({ source: "call-analytics" }),
@@ -409,6 +452,14 @@ export function WorkflowAutomationsPage({
       return "Name is required.";
     }
 
+    if (requestBody.platform === "email") {
+      if (emailError) return mail.failed;
+      if (!emailOptions) return mail.loading;
+      if (!emailOptions.configured) return mail.setup;
+      if (!emailOptions.users.length) return mail.empty;
+      return hasRecipient ? "" : mail.select;
+    }
+
     if (requestBody.eventType === alertEvent) {
       if (!getAmoCrmAccountOrigin(requestBody.webhookUrl) || requestBody.webhookUrl.includes("#")) return labels.url;
       if (Object.keys(requestBody.headers).some((name) =>
@@ -451,6 +502,7 @@ export function WorkflowAutomationsPage({
   }, [
     amoCrmAccountOrigin, amoCrmToken, canReuseAmoCrmToken, hasSavedAmoCrmToken,
     hasConfiguredJiraAuth, jiraApiToken, jiraEmail, platformUrlField.label, requestBody, labels,
+    emailOptions, emailError, mail, hasRecipient,
   ]);
 
   const loadDestinations = async () => {
@@ -476,6 +528,22 @@ export function WorkflowAutomationsPage({
   useEffect(() => {
     void loadDestinations();
   }, [settings]);
+
+  useEffect(() => {
+    setEmailOptions(null);
+    setEmailError(false);
+    if (!isFormOpen || !isEmail || !canEdit) return;
+    const controller = new AbortController();
+    void fetchWorkflowEmailOptions(settings, controller.signal).then(options => {
+      if (!Array.isArray(options.users)) throw new Error("Invalid recipient directory");
+      if (!controller.signal.aborted) setEmailOptions(options);
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      if (isUnauthorizedError(error)) onUnauthorized();
+      else setEmailError(true);
+    });
+    return () => controller.abort();
+  }, [isFormOpen, isEmail, canEdit, settings, emailRetry]);
 
   const openCreateForm = () => {
     const nextDraft = emptyDraft();
@@ -643,7 +711,7 @@ export function WorkflowAutomationsPage({
   };
 
   const handleSendTest = async () => {
-    if (!canTest || !testingDestination || testingDestination.eventType === alertEvent) {
+    if (!canTest || !testingDestination || testingDestination.eventType === alertEvent || testingDestination.platform === "email") {
       return;
     }
 
@@ -755,6 +823,8 @@ export function WorkflowAutomationsPage({
   };
 
   const handlePlatformChange = (platform: WorkflowPlatform) => {
+    if (editingDestination && (platform === "email" || editingDestination.platform === "email")) return;
+    if (platform === "email" && isAlert) return;
     setDraft((current) => ({ ...current, platform }));
     if (platform !== "amocrm") setAmoCrmAccessToken("");
     setIntegrationFieldRows(
@@ -784,7 +854,7 @@ export function WorkflowAutomationsPage({
       <div className="workflow-page-head">
         <div className="section-heading">
           <h2>Workflow Automations</h2>
-          <p>{canEditAlerts ? labels.intro : "Send completed call analyses to a webhook, Jira, Bitrix24, or amoCRM."}</p>
+          <p>{canEditAlerts ? labels.intro : mail.actions}</p>
         </div>
         <button type="button" disabled={!canEdit} onClick={openCreateForm}>
           Create workflow
@@ -814,14 +884,14 @@ export function WorkflowAutomationsPage({
             <span>Platform</span>
             <span>Event</span>
             <span>Status</span>
-            <span>Destination URL</span>
+            <span>{mail.destination}</span>
             <span>Updated</span>
             <span>Actions</span>
           </div>
           {destinations.map((destination) => (
             <article key={destination.id} className="workflow-table workflow-row">
               <strong>{destination.name || "Untitled workflow"}</strong>
-              <span>{platformLabel(destination.platform)}</span>
+              <span>{destination.platform === "email" ? mail.platform : platformLabel(destination.platform)}</span>
               <span>{destination.eventType}</span>
               <label className="workflow-inline-toggle">
                 <input
@@ -834,9 +904,14 @@ export function WorkflowAutomationsPage({
                   {destination.isEnabled ? "Enabled" : "Disabled"}
                 </span>
               </label>
-              <span title={destination.platform === "bitrix24" || destination.eventType === alertEvent ? undefined : destination.webhookUrl}>
-                {destination.platform === "bitrix24" || destination.eventType === alertEvent ? "Configured" : truncateUrl(destination.webhookUrl)}
-              </span>
+              {destination.platform === "email" ? (
+                <span>{destination.payloadOptions.emailRecipientId
+                  ? `${mail.user} #${destination.payloadOptions.emailRecipientId}` : mail.unavailable}</span>
+              ) : (
+                <span title={destination.platform === "bitrix24" || destination.eventType === alertEvent ? undefined : destination.webhookUrl}>
+                  {destination.platform === "bitrix24" || destination.eventType === alertEvent ? "Configured" : truncateUrl(destination.webhookUrl)}
+                </span>
+              )}
               <span>
                 {formatDate(destination.updatedAt ?? destination.createdAt)}
                 <small>Created {formatDate(destination.createdAt)}</small>
@@ -845,7 +920,7 @@ export function WorkflowAutomationsPage({
                 {canManage(destination) && <button type="button" className="secondary-button small-button" onClick={() => openEditForm(destination)}>
                   Edit
                 </button>}
-                {canTest && destination.eventType !== alertEvent && <button
+                {canTest && destination.eventType !== alertEvent && destination.platform !== "email" && <button
                   type="button"
                   className="secondary-button small-button"
                   onClick={() => {
@@ -875,7 +950,7 @@ export function WorkflowAutomationsPage({
           <form className="modal-card workflow-modal-card" onSubmit={handleSubmit} onClick={(event) => event.stopPropagation()}>
             <div className="section-heading">
               <h2>{editingDestination ? "Edit workflow" : "Create workflow"}</h2>
-              <p>{isAlert ? labels.help : "Choose a platform, configure its fields, and control which analyses are delivered."}</p>
+              <p>{isEmail ? mail.help : isAlert ? labels.help : "Choose a platform, configure its fields, and control which analyses are delivered."}</p>
               {isAlert && isWebhookPlatform(draft.platform) && <p>{labels.relay}</p>}
             </div>
 
@@ -885,18 +960,20 @@ export function WorkflowAutomationsPage({
                 <input
                   value={draft.name}
                   onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}
-                  placeholder={isAlert ? "SatisfAI → n8n" : "Send unhappy calls to Zapier"}
+                  placeholder={isEmail ? mail.name : isAlert ? "SatisfAI → n8n" : "Send unhappy calls to Zapier"}
                 />
               </label>
               <label>
                 <span className="qa-field-label">Platform</span>
                 <select
                   value={draft.platform}
+                  disabled={editingDestination?.platform === "email"}
                   onChange={(event) => handlePlatformChange(event.target.value as WorkflowPlatform)}
                 >
-                  {platformPresets.map((platform) => (
+                  {platformPresets.filter(platform => platform.value !== "email" ||
+                    (!isAlert && (!editingDestination || editingDestination.platform === "email"))).map((platform) => (
                     <option key={platform.value} value={platform.value}>
-                      {platform.label}
+                      {platform.value === "email" ? mail.platform : platform.label}
                     </option>
                   ))}
                 </select>
@@ -905,11 +982,11 @@ export function WorkflowAutomationsPage({
                 <span className="qa-field-label">Event type</span>
                 <select
                   value={draft.eventType}
-                  disabled={!canEditAlerts || !!editingDestination}
+                  disabled={isEmail || !canEditAlerts || !!editingDestination}
                   onChange={(event) => setDraft((current) => ({ ...current, eventType: event.target.value }))}
                 >
                   <option value="analysis.completed">analysis.completed</option>
-                  {canEditAlerts && <option value={alertEvent}>{alertEvent}</option>}
+                  {canEditAlerts && !isEmail && <option value={alertEvent}>{alertEvent}</option>}
                 </select>
               </label>
               <label className="qa-scoring-toggle workflow-enabled-toggle">
@@ -923,7 +1000,31 @@ export function WorkflowAutomationsPage({
                   onChange={(event) => setDraft((current) => ({ ...current, isEnabled: event.target.checked }))}
                 />
               </label>
-              <label className="full-width">
+              {isEmail ? (
+                <div className="full-width">
+                  <label>
+                    <span className="qa-field-label">{mail.recipient}</span>
+                    <select disabled={!emailOptions?.configured || !emailOptions.users.length}
+                      value={emailRecipient ?? ""}
+                      onChange={event => updatePayloadOption("emailRecipientId", Number(event.target.value) || null)}>
+                      <option value="">{mail.select}</option>
+                      {emailRecipient != null && !hasRecipient && emailOptions &&
+                        <option disabled value={emailRecipient}>{mail.unavailable} #{emailRecipient}</option>}
+                      {emailOptions?.users.map(user =>
+                        <option key={user.id} value={user.id}>{user.name} · #{user.id}</option>)}
+                    </select>
+                  </label>
+                  <small className="qa-field-helper" role="status">
+                    {emailError ? mail.failed : !emailOptions ? mail.loading : !emailOptions.configured
+                      ? mail.setup : !emailOptions.users.length ? mail.empty : mail.shared}
+                  </small>
+                  {(emailError || (emailOptions && (!emailOptions.configured || !emailOptions.users.length))) &&
+                    <button type="button" className="secondary-button small-button"
+                    onClick={() => setEmailRetry(n => n + 1)}>{mail.retry}</button>}
+                  {emailOptions && !emailOptions.configured && permits(settings, "smtpSettings") &&
+                    <a href="/admin/processing-settings#smtp" target="_blank" rel="noopener noreferrer">{mail.settings}</a>}
+                </div>
+              ) : <label className="full-width">
                 <span className="qa-field-label">
                   {platformUrlField.label}
                 </span>
@@ -938,7 +1039,7 @@ export function WorkflowAutomationsPage({
                     {showBitrixUrl ? "Hide URL" : "Reveal URL"}
                   </button>
                 ) : null}
-              </label>
+              </label>}
             </div>
 
             {isWebhookPlatform(draft.platform) ? <div className="editor-group workflow-form-section">
@@ -1213,7 +1314,9 @@ export function WorkflowAutomationsPage({
               />
             </div> : null}
 
-            {validationError ? <p className="field-error">{validationError}</p> : null}
+            {validationError && (!isEmail || !requestBody.name || (emailOptions?.configured && emailOptions.users.length > 0))
+              ? <p className="field-error">{validationError}</p> : null}
+            {isEmail && errorMessage ? <p className="field-error" role="alert">{errorMessage}</p> : null}
 
             <div className="modal-actions full-width">
               <button type="button" className="secondary-button" onClick={closeForm}>
@@ -1227,7 +1330,7 @@ export function WorkflowAutomationsPage({
         </div>
       ) : null}
 
-      {canTest && testingDestination && testingDestination.eventType !== alertEvent ? (
+      {canTest && testingDestination && testingDestination.eventType !== alertEvent && testingDestination.platform !== "email" ? (
         <div className="modal-backdrop" onClick={() => setTestingDestination(null)}>
           <section className="modal-card" onClick={(event) => event.stopPropagation()}>
             <div className="section-heading">

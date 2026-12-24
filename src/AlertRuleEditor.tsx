@@ -212,7 +212,9 @@ export function AlertRuleEditor({settings, initial, users, directory, mode, busy
               <label className="ac-check"><input type="checkbox" checked={rule.email}
                 disabled={!directory.emailConfigured && !rule.email}
                 onChange={e => change({email: e.target.checked})} />{t("email")}</label>
-              {!directory.emailConfigured && <small>{t("noMail")}</small>}
+              {!directory.emailConfigured && <small>{t("noMail")} {permits(settings,"smtpSettings") &&
+                <a href="/admin/processing-settings#smtp" target="_blank" rel="noopener noreferrer">{t("configureMail")}</a>}
+              </small>}
             </div>
             {permits(settings, "workflows") && <div className="ac-wide"><h3>{t("destinations")}</h3>{options(destinations, "destinationIds")}</div>}
           </div>

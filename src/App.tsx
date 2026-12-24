@@ -27,6 +27,7 @@ import {
   fetchAudioBlob,
   fetchCallDetail,
   fetchCallFilterOptions,
+  fetchEmailDeliveryCall,
   fetchCalls,
   fetchCurrentUser,
   fetchLocalizationOptions,
@@ -1844,7 +1845,7 @@ function App() {
   const canOpenQaWizard = showQaEditor && showQaScoring && read("qaProfile.wizard");
   const canManageQaScore = write("qaReviews.corrections");
   const canRunRecalculation = write("qaReviews.recalculation");
-  const canManageProcessing = ["stt", "diarization", "redaction", "asrCorrection", "qaEvaluation", "analysis"]
+  const canManageProcessing = read("smtpSettings") || ["stt", "diarization", "redaction", "asrCorrection", "qaEvaluation", "analysis"]
     .some((stage) => read("processingSettings." + stage));
   const canManageStudio = read("agentStudio");
   const canSeeAlerts = canSeeCalls && read("alerts");
@@ -2774,11 +2775,13 @@ function App() {
     }
   };
 
-  const openAlertCall = (id: string, seconds: number | null) => {
+  const openAlertCall = (id: string, seconds: number | null, replace = false) => {
     if (!canSeeDetails) return;
     alertSeek.current = seconds == null ? null : {id, seconds};
     const next = { ...getDefaultFilters(), conversationId:id, createdFromUtc:"", createdToUtc:"" };
-    window.history.pushState({}, "", "/?conversationId=" + encodeURIComponent(id));
+    const url = "/?conversationId=" + encodeURIComponent(id);
+    if (replace) window.history.replaceState({}, "", url);
+    else window.history.pushState({}, "", url);
     setIsHeaderGraphicCollapsed(true);
     loadedUrlConversationIdRef.current = id;
     setFilters(next);
@@ -2786,6 +2789,21 @@ function App() {
     void refreshCalls(settings, { filtersOverride:next });
     void handleLoadDetail(id);
   };
+  useEffect(() => {
+    const deliveryId = new URLSearchParams(window.location.search).get("emailDelivery");
+    if (!isAuthorized || !canSeeDetails || !deliveryId || !/^[1-9]\d{0,18}$/.test(deliveryId)) return;
+    const controller = new AbortController();
+    const initialUrl = window.location.href;
+    void fetchEmailDeliveryCall(settings, deliveryId, controller.signal).then(({ conversationId }) => {
+      if (!controller.signal.aborted && window.location.href === initialUrl && conversationId)
+        openAlertCall(conversationId, null, true);
+    }).catch(error => {
+      if (controller.signal.aborted || window.location.href !== initialUrl) return;
+      if (isUnauthorizedError(error)) handleUnauthorizedSession();
+      else setErrorMessage(t("Call not available"));
+    });
+    return () => controller.abort();
+  }, [isAuthorized, canSeeDetails, settings.baseUrl, settings.companyId, settings.accessToken]);
   useEffect(() => {
     const target = alertSeek.current;
     const audio = audioRef.current;

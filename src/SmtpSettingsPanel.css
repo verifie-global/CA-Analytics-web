@@ -1,0 +1,57 @@
+.smtp-settings-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--line-strong);
+}
+.smtp-settings-nav button {
+  background: none;
+  color: var(--ink-soft);
+  padding: .75rem .95rem;
+  font: 600 .91rem var(--font-sans);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+.smtp-settings-nav button[aria-pressed="true"] { color: var(--blue-ink); border-color: var(--blue); }
+.smtp-settings-nav button:hover { background: var(--blue-row); }
+.smtp-settings {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 1rem;
+  align-items: start;
+  font-size: .88rem;
+}
+.smtp-settings .smtp-badge {
+  padding: .28rem .6rem;
+  border-radius: 1rem;
+  background: var(--blue-row);
+  color: var(--ink-soft);
+  font-weight: 600;
+  font-size: .77rem;
+}
+.smtp-settings .smtp-badge[data-active="true"] { color: #236447; background: #e9f8ef; }
+.smtp-fields, .smtp-pair, .smtp-server-row {
+  min-width: 0;
+  display: grid;
+  gap: 1rem;
+  align-items: end;
+}
+.smtp-fields { margin: 0; padding: 0; border: 0; grid-template-columns: minmax(0, 1fr); }
+.smtp-server-row { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(6rem, .45fr); }
+.smtp-pair { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.smtp-fields :is(input:not([type="checkbox"]),select) { width: 100%; min-width: 0; }
+.smtp-fields .smtp-toggle { display: flex; align-items: center; gap: .6rem; font-weight: 600; }
+.smtp-settings .smtp-toggle input { flex: none; width: 1rem; height: 1rem; margin: 0; }
+.smtp-settings .smtp-remove { margin-right: auto; }
+.smtp-settings .smtp-recipient { margin: 0; overflow-wrap: anywhere; color: var(--muted); }
+.smtp-recipient strong { color: var(--ink); font-weight: 600; }
+.smtp-settings .form-message { margin: 0; }
+.smtp-settings button { overflow-wrap: anywhere; white-space: normal; }
+@container (max-width: 650px) {
+  .smtp-pair, .smtp-server-row { grid-template-columns: minmax(0,1fr); }
+  .smtp-settings .processing-stage-actions button { flex: 1 1 10rem; }
+}

@@ -813,12 +813,14 @@ export type AmoCrmLeadOptions = {
 };
 
 export type WorkflowDestinationPayloadOptions = Partial<WebhookPayloadOptions> & {
+  emailRecipientId?: number | null;
   jiraIssue?: JiraIssueOptions;
   bitrix24Lead?: Bitrix24LeadOptions;
   amoCrmLead?: AmoCrmLeadOptions;
 };
 
 export type WorkflowPlatform =
+  | "email"
   | "Zapier"
   | "Make"
   | "n8n"

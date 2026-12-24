@@ -1389,10 +1389,13 @@ const normalizeWorkflowFilters = (value: unknown): WorkflowDestinationFilters =>
 
 const normalizeWorkflowPayloadOptions = (value: unknown): WorkflowDestinationPayloadOptions => {
   const record = asRecord(value);
+  const emailRecipientId = readNullableNumber(record, "emailRecipientId");
   const jiraRecord = asOptionalRecord(record.jiraIssue);
   const bitrixRecord = asOptionalRecord(record.bitrix24Lead);
   const amoCrmRecord = asOptionalRecord(record.amoCrmLead);
   return {
+    ...(emailRecipientId != null && Number.isSafeInteger(emailRecipientId) && emailRecipientId > 0
+      ? { emailRecipientId } : {}),
     includeTranscript: readBoolean(record, "includeTranscript") ?? false,
     includeRedactedTranscript: readBoolean(record, "includeRedactedTranscript") ?? true,
     includeAnalysisJson: readBoolean(record, "includeAnalysisJson") ?? true,
@@ -1452,6 +1455,7 @@ const normalizeWorkflowPayloadOptions = (value: unknown): WorkflowDestinationPay
 const normalizeWorkflowPlatform = (value: unknown): WorkflowPlatform => {
   const platform = typeof value === "string" ? value.trim() : "";
   const knownPlatforms: WorkflowPlatform[] = [
+    "email",
     "Zapier",
     "Make",
     "n8n",
@@ -2066,6 +2070,20 @@ export function updateCompanyProcessingSettings(
       redirect: "error",
     },
   );
+}
+
+export type WorkflowEmailOptions = { configured: boolean; users: {id: number; name: string}[] };
+
+export function fetchEmailDeliveryCall(settings: AppSettings, id: string, signal: AbortSignal) {
+  return request<{ conversationId: string }>(settings,
+    `/api/companies/${encodeURIComponent(settings.companyId)}/email-deliveries/${encodeURIComponent(id)}/call`,
+    { signal, cache: "no-store" });
+}
+
+export async function fetchWorkflowEmailOptions(settings: AppSettings, signal: AbortSignal) {
+  return request<WorkflowEmailOptions>(settings,
+    `/api/companies/${encodeURIComponent(settings.companyId)}/workflow-destinations/email-options`,
+    { signal, cache: "no-store" });
 }
 
 export async function fetchWorkflowDestinations(settings: AppSettings) {

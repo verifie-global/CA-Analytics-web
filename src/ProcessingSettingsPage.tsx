@@ -7,6 +7,8 @@ import {
 } from "./api";
 import { useI18n, type TranslationKey } from "./i18n";
 import { SttSettingsPage } from "./SttSettingsPage";
+import { SmtpSettingsPanel } from "./SmtpSettingsPanel";
+import { smtpMessages } from "./smtpMessages";
 import { sttProviderLabels } from "./sttProvider";
 import type { useCompanySttSettings } from "./useCompanySttSettings";
 import type {
@@ -458,11 +460,28 @@ function ProcessingStageForm({
 }
 
 export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }: Props) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const mail = smtpMessages(locale);
   const { baseUrl, companyId, accessToken } = settings;
   const stageGrants = stages.map(({ name }) => permits(settings, stageKey(name), "write")
     ? "w" : permits(settings, stageKey(name)) ? "r" : "").join(",");
   const canRead = stages.some(({ name }) => permits(settings, stageKey(name)));
+  const canReadSmtp = permits(settings, "smtpSettings");
+  const [smtpSelected, setSmtpSelected] = useState(() => window.location.hash === "#smtp");
+  const showSmtp = canReadSmtp && (smtpSelected || !canRead);
+  useEffect(() => {
+    const sync = () => setSmtpSelected(window.location.hash === "#smtp");
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+
+  function selectSection(smtp: boolean) {
+    setSmtpSelected(smtp);
+    const { pathname, search } = window.location;
+    if (pathname.replace(/\/$/, "") === "/admin/processing-settings") {
+      window.history.replaceState(window.history.state, "", pathname + search + (smtp ? "#smtp" : ""));
+    }
+  }
   const [reload, setReload] = useState(0);
   const apiSettings = useMemo<AppSettings>(
     () => ({ baseUrl, companyId, accessToken, apiToken: "" }),
@@ -622,15 +641,21 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
     );
   };
 
-  if (!canRead) return <p role="alert">{t("Permission denied")}</p>;
+  if (!canRead && !canReadSmtp) return <p role="alert">{t("Permission denied")}</p>;
 
   return (
     <section className="panel processing-settings-page">
-      <header className="section-heading">
-        <h1>{t("Processing Settings")}</h1>
-        <p>{t("Configure the endpoints, models, and credentials used to process calls.")}</p>
+      <header className="section-heading" data-i18n-skip="true">
+        <h1>{showSmtp ? mail("title") : t("Processing Settings")}</h1>
+        <p>{showSmtp ? mail("intro") : t("Configure the endpoints, models, and credentials used to process calls.")}</p>
       </header>
 
+      {canRead && canReadSmtp && <div className="smtp-settings-nav" role="group" aria-label={mail("tabs")} data-i18n-skip="true">
+        <button type="button" aria-pressed={!showSmtp} onClick={() => selectSection(false)}>{mail("processing")}</button>
+        <button type="button" aria-pressed={showSmtp} onClick={() => selectSection(true)}>{mail("tab")}</button>
+      </div>}
+      {showSmtp && <SmtpSettingsPanel settings={settings} onUnauthorized={onUnauthorized} />}
+      {canRead && <div hidden={showSmtp}>
       {!loaded ? (
         <p role="status">{t("Loading processing settings.")}</p>
       ) : null}
@@ -673,6 +698,7 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
         />}
         {otherStages.map((stage) => renderStage(stage))}
       </div>
+      </div>}
     </section>
   );
 }
