@@ -260,7 +260,7 @@ function AgentHistory({ agent, settings, onUnauthorized }: Props & { agent: Stud
 }
 
 function ThemeButton({ dark, onClick, t }: { dark: boolean; onClick: () => void; t: Translator }) {
-  return <button type="button" aria-label={t(dark ? "lightMode" : "darkMode")} onClick={onClick}>
+  return <button className="secondary-button as-theme" type="button" aria-label={t(dark ? "lightMode" : "darkMode")} onClick={onClick}>
     <Icon name={dark ? "sun" : "moon"} />
   </button>;
 }
@@ -520,10 +520,10 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
     </Suspense>
   </section>;
   return <section className="agent-studio" data-i18n-skip="true" data-theme={dark ? "dark" : "light"}>
-    <header className="as-row as-top">
-      <div>
+    <header className="as-row as-top as-page-heading">
+      <div className="section-heading">
         <h1>Agent Studio</h1>
-        <p className="as-hint">{t("subtitle")}</p>
+        <p>{t("subtitle")}</p>
       </div>
       <div className="as-actions">
         {companies.length > 1 ? <select aria-label={t("company")} value={companyId ?? ""} disabled={busy}
@@ -532,11 +532,11 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
         </select> : currentCompany && <span className="as-company">{currentCompany.name}</span>}
         <ThemeButton dark={dark} t={t} onClick={() => setDark(!dark)} />
         {canGenerate && (
-        <button type="button" disabled={busy || !agents} onClick={() => {
+        <button className="secondary-button" type="button" disabled={busy || !agents} onClick={() => {
           if (canLeave()) setGenerator("create");
         }}>{generatorText(locale)("create")}</button>
         )}
-        {canManage && <button className="as-primary" type="button" disabled={busy || !agents} onClick={create}>
+        {canManage && <button className="as-primary button-with-icon" type="button" disabled={busy || !agents} onClick={create}>
           <Icon name="add" />{t("newAgent")}
         </button>}
       </div>
@@ -590,24 +590,26 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
                 </time></small>}
               </div>
             </div>
-            <span className="as-badge">{t(archived ? "archivedBadge" : "draft")}</span>
+            <span className="as-badge" data-archived={archived}>{t(archived ? "archivedBadge" : "draft")}</span>
           </header>
 
+          <div className="as-tools">
+            {permits(settings, "studioWorkflows") && agent && <button className="secondary-button small-button" type="button" disabled={busy || dirty} title={dirty ? wf("saveAgent") : undefined}
+              onClick={() => setWorkflow(true)}>{wf("workflow")}</button>}
+            {canGenerate && agent && !archived && <button className="secondary-button small-button" type="button" disabled={busy || dirty} title={dirty ? wf("saveAgent") : undefined}
+              onClick={() => setGenerator("edit")}>{generatorText(locale)("edit")}</button>}
+            {permits(settings, "studioTools") && agent && !archived && <button className="secondary-button small-button" type="button" disabled={busy || dirty} title={dirty ? wf("saveAgent") : undefined}
+              onClick={() => setApiBuilder(true)}>API Builder</button>}
+            {permits(settings, "studioKnowledge") && agent && !archived && <button className="secondary-button small-button" type="button" disabled={busy || dirty} title={dirty ? t("save") : undefined}
+              onClick={() => setKnowledge(true)}>{chatText(locale)("knowledge")}</button>}
+            {canPreview && permits(settings, "studioChat") && agent && !archived && <button className="secondary-button small-button" type="button" disabled={busy || dirty} title={dirty ? t("save") : undefined}
+              onClick={() => setChat(true)}>{chatText(locale)("chat")}</button>}
+            {canPreview && permits(settings, "studioPhone") && agent && !archived && <button className="secondary-button small-button" type="button" disabled={busy || dirty} title={dirty ? t("save") : undefined}
+              onClick={() => setPhone(true)}>{phoneText(locale)("title")}</button>}
+          </div>
           <div className="as-tabs" role="group" aria-label={t("sections")}>
             {readable.map(key => (key !== "history" || agent) && <button key={key} type="button" disabled={busy}
               aria-pressed={section === key} onClick={() => setSection(key)}>{t(key)}</button>)}
-            {permits(settings, "studioWorkflows") && agent && <button type="button" disabled={busy || dirty} title={dirty ? wf("saveAgent") : undefined}
-              onClick={() => setWorkflow(true)}>{wf("workflow")}</button>}
-            {canGenerate && agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? wf("saveAgent") : undefined}
-              onClick={() => setGenerator("edit")}>{generatorText(locale)("edit")}</button>}
-            {permits(settings, "studioTools") && agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? wf("saveAgent") : undefined}
-              onClick={() => setApiBuilder(true)}>API Builder</button>}
-            {permits(settings, "studioKnowledge") && agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? t("save") : undefined}
-              onClick={() => setKnowledge(true)}>{chatText(locale)("knowledge")}</button>}
-            {canPreview && permits(settings, "studioChat") && agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? t("save") : undefined}
-              onClick={() => setChat(true)}>{chatText(locale)("chat")}</button>}
-            {canPreview && permits(settings, "studioPhone") && agent && !archived && <button type="button" disabled={busy || dirty} title={dirty ? t("save") : undefined}
-              onClick={() => setPhone(true)}>{phoneText(locale)("title")}</button>}
           </div>
           <div className="as-body" key={agent?.id ?? "new"}>
             {archived && canManage && <p className="as-notice">{t("archivedHint")}</p>}
@@ -629,20 +631,20 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
             </div>}
             <div className="as-row">
               <div className="as-actions">
-                {canManage && agent && !archived && !dirty && <button type="button" className="as-secondary" disabled={busy || error === "stale"}
+                {canManage && agent && !archived && !dirty && <button type="button" className="secondary-button button-with-icon" disabled={busy || error === "stale"}
                   onClick={() => void commit("archive")}><Icon name="archive" />{t("archive")}</button>}
                 <span className="as-hint" role="status">
                   {busy ? t("saving") : notice ? t(notice) : dirty ? t("editing") : null}
                 </span>
               </div>
               <div className="as-actions">
-                {archived ? <button type="button" className="as-primary" disabled={busy || error === "stale"}
+                {archived ? <button type="button" className="as-primary button-with-icon" disabled={busy || error === "stale"}
                   onClick={() => void commit("restore")}><Icon name="restore" />{t("restore")}</button> :
                   <>
-                    {(!agent || dirty) && <button type="button" disabled={busy} onClick={() => {
+                    {(!agent || dirty) && <button className="secondary-button" type="button" disabled={busy} onClick={() => {
                       if (canLeave()) open(source ?? pool.find(item => !item.archived));
                     }}>{t(agent ? "discard" : "cancel")}</button>}
-                    <button type="submit" className="as-primary" disabled={busy || !dirty || error === "stale"}>
+                    <button type="submit" className="as-primary button-with-icon" disabled={busy || !dirty || error === "stale"}>
                       <Icon name="check" />{t("save")}
                     </button>
                   </>}
@@ -653,7 +655,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
           <span className="as-avatar"><Icon name={archived ? "archive" : "agent"} /></span>
           <h2>{t(archived ? "archiveGroup" : "drafts")}</h2>
           <p className="as-hint">{t(archived ? "emptyArchive" : "empty")}</p>
-          {(archived || canManage) && <button type="button" onClick={archived ? () => selectGroup(false) : create}>
+          {(archived || canManage) && <button className={archived ? "secondary-button" : "as-primary"} type="button" onClick={archived ? () => selectGroup(false) : create}>
             {archived ? t("drafts") : t("createFirst")}
           </button>}
         </div>}

@@ -1,8 +1,3 @@
-.agent-studio .studio-phone {
-  --sp-good: #11745b;
-  --sp-danger: #b42340;
-}
-.agent-studio[data-theme="dark"] .studio-phone { --sp-good: #6ddeba; --sp-danger: #ff9fae; }
 .studio-phone :is(.sp-setup, .sp-grid, .sp-panel, .sp-result, .sp-thread, .sp-buttons, .sp-pad) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -16,14 +11,14 @@
   text-align: center;
   gap: .6rem;
   padding: clamp(1.5rem, 4cqi, 3rem);
-  background: radial-gradient(ellipse at top, var(--blue-soft), transparent 72%), var(--sc-surface);
+  background: var(--surface);
 }
 .studio-phone .sp-cover p { max-width: 36ch; font-size: .9rem; color: var(--as-muted); }
 .studio-phone .sp-handset {
   display: grid;
   place-items: center;
-  background: var(--as-primary);
-  color: var(--as-inverse);
+  background: var(--blue-ink);
+  color: var(--panel);
   border-radius: 50%;
   height: 4.2rem;
   width: 4.2rem;
@@ -46,8 +41,8 @@
   gap: .28rem;
 }
 .studio-phone .sp-display[data-state="connected"] {
-  color: var(--sp-good);
-  background: color-mix(in srgb, var(--sp-good) 8%, var(--panel));
+  color: var(--green-ink);
+  background: var(--green-soft);
 }
 .studio-phone .sp-display[data-state="ended"] { background: var(--sc-surface); color: var(--ink); }
 .studio-phone .sp-direction { display: flex; align-items: center; gap: .28rem; font-size: .8rem; }
@@ -57,14 +52,11 @@
 .studio-phone .sp-buttons button { min-height: 42px; }
 .studio-phone .sp-confirm { display: flex; flex-wrap: wrap; gap: .5rem; }
 .studio-phone .sp-confirm button { flex: 1 1 5rem; padding-inline: .4rem; }
-.studio-phone button.sp-answer { color: white; background: #107254; border-color: transparent; }
-.studio-phone button.sp-answer:hover:not(:disabled) { background: #0b5941; }
-.studio-phone button.sp-end {
-  color: var(--sp-danger);
-  border-color: color-mix(in srgb, var(--sp-danger) 32%, transparent);
-  background: color-mix(in srgb, var(--sp-danger) 7%, var(--panel));
-}
-.studio-phone button.sp-end:hover:not(:disabled) { background: color-mix(in srgb, var(--sp-danger) 15%, var(--panel)); }
+.studio-phone button.sp-answer { color: var(--green-ink); background: var(--green-soft); border-color: transparent; }
+.studio-phone button.sp-end { color: var(--pink-ink); background: var(--pink-row); border-color: var(--pink-soft); }
+.studio-phone button.sp-end:hover:enabled { background: var(--pink-soft); }
+.agent-studio[data-theme="light"] .sp-answer { color: color-mix(in srgb, var(--green-ink) 88%, var(--ink)); }
+.agent-studio[data-theme="light"] .sp-end { color: color-mix(in srgb, var(--pink-ink) 88%, var(--ink)); }
 .studio-phone .sp-pad { gap: .55rem; }
 .studio-phone .sp-buffer {
   display: flex;

@@ -28,9 +28,10 @@
 .sk-knowledge .sk-label { flex: 1 1 13rem; }
 .sk-knowledge .sk-label strong { font-size: .92rem; }
 .sk-knowledge .sk-status { display: grid; justify-items: end; gap: .35rem; }
-.sk-knowledge .sk-pill { background: var(--surface-alt); color: var(--as-muted); font-size: .78rem; font-weight: 500; padding: .27rem .6rem; border-radius: 16px; }
-.sk-knowledge .sk-pill[data-status="approved"], .sk-knowledge .sk-score { color: var(--blue-ink); background: var(--blue-row); }
-.sk-knowledge .sk-pill[data-status="withdrawn"] { color: var(--pink-ink); background: var(--pink-row); }
+.sk-knowledge .sk-pill:not([data-status]) { background: var(--surface-alt); color: var(--as-muted); }
+.sk-knowledge .sk-pill[data-status="approved"] { color: var(--green-ink); background: var(--green-soft); }
+.sk-knowledge .sk-score { color: var(--blue-ink); background: var(--blue-row); }
+.sk-knowledge .sk-pill[data-status="withdrawn"] { color: var(--pink-ink); background: var(--pink-soft); }
 .sk-knowledge button.sk-withdraw { color: var(--pink-ink); margin-inline-start: auto; }
 .sk-knowledge .sk-text {
   color: var(--ink);

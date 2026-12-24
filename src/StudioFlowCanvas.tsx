@@ -13,9 +13,9 @@ import {
 import "@xyflow/react/dist/style.css";
 
 const colors: Record<FlowKind, string> = {
-  start: "#0b927f", send_message: "#3068c8", collect_data: "#3068c8", wait_for_input: "#3068c8",
-  condition: "#7950bd", switch: "#7950bd", set_variable: "#7950bd", confirmation: "#168266",
-  api_request: "#bd6c21", human_transfer: "#bd6c21", end: "#616f85",
+  start: "var(--green-ink)", send_message: "var(--blue-ink)", collect_data: "var(--blue-ink)", wait_for_input: "var(--blue-ink)",
+  condition: "var(--purple-ink)", switch: "var(--purple-ink)", set_variable: "var(--purple-ink)", confirmation: "var(--green-ink)",
+  api_request: "var(--warning)", human_transfer: "var(--warning)", end: "var(--ink-soft)",
 };
 const paths: Record<FlowKind, string> = {
   start: "M7 4l13 8-13 8z", end: "M6 6h12v12H6z",
@@ -110,7 +110,7 @@ export function StudioFlowCanvas({ doc, locale, selected, disabled, issues, step
   const edges = doc.edges.map(edge => {
     const id = edge.from + ":" + edge.port;
     const visited = steps.some(s => s.nodeId === edge.from && s.port === edge.port);
-    const stroke = id === line ? "var(--blue)" : visited ? "#0b9a83" : "#899ab5";
+    const stroke = id === line ? "var(--blue)" : visited ? "var(--green-ink)" : "var(--muted)";
     return { id, source: edge.from, sourceHandle: edge.port, target: edge.to, type: "route",
       style: { stroke, strokeWidth: visited || id === line ? 3 : 1.8 },
       markerEnd: { type: MarkerType.ArrowClosed, color: stroke }, animated: visited && last?.nodeId === edge.to };
@@ -154,7 +154,7 @@ export function StudioFlowCanvas({ doc, locale, selected, disabled, issues, step
         <Background gap={18} size={1.3} color="var(--line-strong)" />
         <Controls showInteractive={false} fitViewOptions={{padding: .14, maxZoom: 1}} />
         <MiniMap<Card> pannable zoomable nodeColor={n => colors[n.data.node.kind]}
-          style={{ width: 126, height: 76 }} maskColor="rgba(116,138,160,.18)" />
+          style={{ width: 126, height: 76 }} maskColor="color-mix(in srgb, var(--muted) 18%, transparent)" />
       </ReactFlow>
       {line && edges.some(e => e.id === line) && !disabled &&
         <button className="wf-disconnect" type="button" onClick={() => {

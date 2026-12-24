@@ -26,6 +26,8 @@
 .agent-studio .sg-description .as-secondary {
   padding: .1rem 0;
   min-height: 24px;
+  border-color: transparent;
+  background: transparent;
   color: var(--blue-ink);
 }
 .agent-studio .sg-description .as-notice { align-items: flex-start; font-weight: 400; }
