@@ -4,6 +4,5 @@
       "source": "/((?!api/|assets/|mediapipe/|.*\\..*).*)",
       "destination": "/index.html"
     }
-  ],
-  "buildCommand": "npm run build && npm test -- src/AlertIntelligence.test.tsx src/AlertsPage.test.tsx src/AlertLinks.test.tsx src/WorkflowAutomationsPage.test.tsx src/EmailWorkflow.test.tsx src/AlertWorkflow.test.tsx src/workflowDestinationModel.test.ts --pool=threads --maxWorkers=1 --testTimeout=30000"
+  ]
 }

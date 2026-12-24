@@ -1,0 +1,21 @@
+name: Phase 3 preview checks
+on:
+  push:
+    branches: [verify/alert-simulation-cb2b5c7e]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run build
+      - if: success() || failure()
+        run: npm test -- src/AlertIntelligence.test.tsx src/AlertsPage.test.tsx src/AlertLinks.test.tsx src/WorkflowAutomationsPage.test.tsx src/EmailWorkflow.test.tsx src/AlertWorkflow.test.tsx src/workflowDestinationModel.test.ts --pool=threads --maxWorkers=1 --testTimeout=30000
