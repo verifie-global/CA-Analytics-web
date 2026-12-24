@@ -2,8 +2,8 @@ import type { AppSettings } from "./types";
 import { callStudio, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
 import type { FlowKind } from "./studioFlowModel";
 
-export type ChatOptions = { agentRevision:number; workflowRevision:number; workflowValid:boolean; llmReady:boolean; model:string|null; external:boolean; provider:string|null; reason:string|null; };
-export type ChatStart = { agentRevision:number; workflowRevision:number; mode:"workflow"|"conversation"; language:StudioLanguage; useLlm:boolean; externalConsent:boolean };
+export type ChatOptions = { agentRevision:number; workflowRevision:number; workflowValid:boolean; llmReady:boolean; model:string|null; external:boolean; provider:string|null; reason:string|null; voiceReady?:boolean; voiceReason?:string|null; voiceEngine?:string|null; };
+export type ChatStart = { agentRevision:number; workflowRevision:number; mode:"workflow"|"conversation"; language:StudioLanguage; useLlm:boolean; externalConsent:boolean; voiceConsent?:boolean };
 export type ChatTurn = { sessionId:string; turn:number; text?:string; action?:string };
 export type ChatReply = { sessionId:string; turn:number; language:StudioLanguage; messages:string[]; status:"waiting"|"completed"|"cancelled"|"limit"; actions:string[]; intent:string; source:"local"|"llm"|"fallback"; variables:Record<string,string>; steps:ChatStep[]; elapsedMs:number; llmMs:number; inputTokens:number|null; outputTokens:number|null; costUsd:number|null; visitorEcho?:string|null };
 export type ChatStep = { nodeId:string; label:string; kind:FlowKind; port:string|null };
@@ -18,6 +18,20 @@ export function studioChatApi(settings: AppSettings, agent: StudioAgent) {
     options: (signal: AbortSignal) => callStudio<ChatOptions>(settings, agent.companyId, root, {signal}),
     start: (signal: AbortSignal, input: ChatStart) => post<ChatReply>("start", signal, input),
     turn: (signal: AbortSignal, input: ChatTurn) => post<ChatReply>("turn", signal, input),
+    transcribe: (signal: AbortSignal, reply: ChatReply, audio: Blob) =>
+      callStudio<{text: string}>(settings, agent.companyId,
+        root + "/transcribe?sessionId=" + encodeURIComponent(reply.sessionId) + "&turn=" + reply.turn,
+        { method: "POST", signal, headers: { "Content-Type": "audio/wav" }, body: audio }),
+    speak: (signal: AbortSignal, {sessionId, turn}: ChatReply) =>
+      callStudio<Blob | undefined>(settings, agent.companyId, root + "/speak", {
+        method: "POST", signal, headers: { "Content-Type": "application/json", Accept: "audio/wav" },
+        body: JSON.stringify({sessionId, turn}),
+      }, async response => {
+        if (response.headers.get("content-type")?.split(";")[0] !== "audio/wav") throw new Error("Unexpected audio");
+        const blob = await response.blob();
+        if (blob.size <= 44 || blob.size > 4320044) throw new Error("Invalid audio size");
+        return blob;
+      }),
     close: (signal: AbortSignal, sessionId: string) => post<void>("close", signal, { sessionId }),
   };
 }

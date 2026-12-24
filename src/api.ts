@@ -224,6 +224,7 @@ export async function request<T>(
   path: string,
   init?: RequestInit,
   query?: URLSearchParams,
+  readBody?: (response: Response) => Promise<T>,
 ): Promise<T> {
   const response = await fetch(buildUrl(settings, path, query), {
     ...init,
@@ -248,7 +249,7 @@ export async function request<T>(
     return undefined as T;
   }
 
-  return (await response.json()) as T;
+  return readBody ? readBody(response) : (await response.json()) as T;
 }
 
 // Dataset Studio is owned by company 1, independently of the selected company.

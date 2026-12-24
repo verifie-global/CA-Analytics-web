@@ -1,0 +1,227 @@
+import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { StudioError, type StudioLanguage } from "./agentStudioApi";
+import type { studioChatApi, ChatOptions, ChatReply } from "./studioChatApi";
+import { locales } from "./studioFlowModel";
+import { captureSpeech, QuietInput } from "./studioMicrophone";
+import { useI18n } from "./i18n";
+
+const labels = {
+  consent: ["Enable voice for this test", "Включить голос для этого теста", "Միացնել ձայնը այս փորձարկման համար"],
+  disclosure: [
+    "I agree to send microphone audio and agent replies to the company’s SatisfAI speech server. Use test data only. Choose a recording mode to start the microphone.",
+    "Я разрешаю отправлять звук с микрофона и ответы агента на речевой сервер SatisfAI компании. Используйте тестовые данные. Микрофон включится после выбора режима записи.",
+    "Համաձայն եմ, որ խոսափողի ձայնն ու գործակալի պատասխաններն ուղարկվեն ընկերության SatisfAI խոսքի սերվերին։ Օգտագործեք միայն փորձնական տվյալներ։ Խոսափողը կմիանա ձայնագրման ռեժիմն ընտրելիս։",
+  ],
+  local: ["Voice requires permission for external processing in the agent settings.", "Для голоса разрешите внешнюю обработку в настройках агента.", "Ձայնի համար գործակալի կարգավորումներում թույլատրեք արտաքին մշակում։"],
+  unavailable: ["Voice is unavailable for this company.", "Для этой компании голос недоступен.", "Այս ընկերության համար ձայնը հասանելի չէ։"],
+  dictate: ["Dictate", "Продиктовать", "Թելադրել"],
+  auto: ["Hands-free", "Без рук", "Առանց ձեռքերի"],
+  hint: ["Review dictation before sending. Hands-free sends each turn after a pause.", "Диктовку можно исправить. В режиме «Без рук» реплики отправляются после паузы.", "Թելադրածը կարող եք ուղղել։ «Առանց ձեռքերի» ռեժիմում խոսքն ուղարկվում է դադարից հետո։"],
+  replay: ["Play reply", "Прослушать ответ", "Լսել պատասխանը"],
+  mute: ["Read replies aloud", "Озвучивать ответы", "Հնչեցնել պատասխանները"],
+  stop: ["Stop", "Остановить", "Կանգնեցնել"],
+  opening: ["Opening microphone…", "Подключаю микрофон…", "Միացնում եմ խոսափողը…"],
+  listening: ["Listening", "Слушаю", "Լսում եմ"],
+  sending: ["Transcribing…", "Распознаю речь…", "Ճանաչում եմ խոսքը…"],
+  preparing: ["Preparing audio…", "Готовлю озвучку…", "Պատրաստում եմ ձայնը…"],
+  playing: ["Playing reply", "Агент говорит", "Գործակալը խոսում է"],
+  quiet: ["No speech detected. Try again.", "Речь не распознана. Повторите попытку.", "Խոսք չի հայտնաբերվել։ Փորձեք կրկին։"],
+  mic: ["Check microphone access or type a message.", "Проверьте доступ к микрофону или напишите сообщение.", "Ստուգեք խոսափողի թույլտվությունը կամ գրեք հաղորդագրություն։"],
+  retry: ["Voice is unavailable. Continue by typing.", "Голос недоступен. Можно продолжить текстом.", "Ձայնը հասանելի չէ։ Շարունակեք գրելով։"],
+  blocked: ["Press Play reply to hear the audio.", "Нажмите «Прослушать ответ», чтобы включить звук.", "Սեղմեք «Լսել պատասխանը» ձայնը միացնելու համար։"],
+  long: ["Long reply shown as text.", "Длинный ответ доступен в тексте.", "Երկար պատասխանը ներկայացված է տեքստով։"],
+  paused: ["Choose an action to continue.", "Для продолжения выберите действие.", "Շարունակելու համար ընտրեք գործողություն։"],
+} as const;
+type Label = keyof typeof labels;
+const translate = (locale: StudioLanguage) => (key: Label) => labels[key][locales[locale]];
+
+export function VoiceConsent({options, enabled, disabled, change}: {
+  options: ChatOptions; enabled: boolean; disabled: boolean; change: (enabled: boolean) => void;
+}) {
+  const t = translate(useI18n().locale);
+  if (!options.voiceReady) return options.voiceReason ?
+    <small>{t(options.voiceReason === "local_only" ? "local" : "unavailable")}</small> : null;
+  return <div className="sc-model">
+    <label className="as-check">
+      <input type="checkbox" checked={enabled} disabled={disabled} onChange={e => change(e.target.checked)}
+        aria-describedby="sc-voice-disclosure" />
+      {t("consent")} · {options.voiceEngine === "higgs" ? "Higgs" : "Pocket"}
+    </label>
+    <small id="sc-voice-disclosure">{t("disclosure")}</small>
+  </div>;
+}
+
+function play(blob: Blob, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const audio = new Audio();
+    const url = URL.createObjectURL(blob);
+    function end() {
+      audio.onended = audio.onerror = null;
+      signal.removeEventListener("abort", end);
+      audio.pause();
+      audio.removeAttribute("src");
+      URL.revokeObjectURL(url);
+      resolve();
+    }
+    function failed() { reject(new Error("Playback failed")); end(); }
+    signal.addEventListener("abort", end, { once: true });
+    audio.onended = end;
+    audio.onerror = failed;
+    audio.src = url;
+    audio.play().catch(failed);
+  });
+}
+
+export type VoiceControls = { stop: () => void };
+type Props = {
+  ref: Ref<VoiceControls>;
+  api: ReturnType<typeof studioChatApi>;
+  answer: ChatReply;
+  busy: boolean;
+  hasText: boolean;
+  seconds: number;
+  onTranscript: (text: string, send: boolean) => void;
+  onFailure: (reason: StudioError) => void;
+};
+export function StudioVoice({ref, api, answer, busy, hasText, seconds, onTranscript, onFailure}: Props) {
+  const t = translate(useI18n().locale);
+  const [status, setStatus] = useState<Label>();
+  const [read, setRead] = useState(true);
+  const [continuous, setContinuous] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  const handsFree = useRef(false);
+  const cached = useRef<Blob | undefined>(undefined);
+  const active = answer.status === "waiting";
+  const canRecord = active && !busy && !hasText;
+  const processing = status === "opening" || status === "listening" || status === "sending";
+  const speaking = status === "preparing" || status === "playing";
+
+  function stop(message?: Label) {
+    pending.current?.abort();
+    pending.current = null;
+    handsFree.current = false;
+    setContinuous(false);
+    setStatus(message);
+  }
+  useImperativeHandle(ref, () => ({stop: () => stop()}));
+  useEffect(() => {
+    const hide = () => { if (document.hidden) stop(); };
+    const leave = () => stop();
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", leave);
+    const timer = window.setTimeout(() => { stop(); setExpired(true); }, Math.min(1800, seconds) * 1000);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", leave);
+      pending.current?.abort();
+      pending.current = null;
+      cached.current = undefined;
+    };
+  }, [seconds]);
+
+  function failed(error: unknown, fallback: Label) {
+    if (error instanceof StudioError) {
+      if (error.status === 401 || ["expired", "configuration_changed", "stale_session", "archived"].includes(error.code)) {
+        stop(); onFailure(error); return;
+      }
+      if (error.code === "voice_too_long") return stop("long");
+      if (error.code === "no_speech") return stop("quiet");
+    }
+    stop(error instanceof QuietInput ? "quiet" : fallback);
+  }
+
+  async function record(auto: boolean) {
+    if (!canRecord || expired || document.hidden || (auto && answer.actions.length)) return;
+    stop();
+    handsFree.current = auto;
+    setContinuous(auto);
+    const request = new AbortController();
+    pending.current = request;
+    const {signal} = request;
+    setStatus("opening");
+    let captured = false;
+    try {
+      const blob = await captureSpeech(signal, () => { if (!signal.aborted) setStatus("listening"); });
+      if (signal.aborted) return;
+      captured = true;
+      setStatus("sending");
+      const { text } = await api.transcribe(signal, answer, blob);
+      if (signal.aborted) return;
+      if (!text?.trim() || text.length > 2048) return stop("quiet");
+      pending.current = null;
+      setStatus(undefined);
+      onTranscript(text.trim(), auto);
+    } catch (error) {
+      if (!signal.aborted) failed(error, captured ? "retry" : "mic");
+    }
+  }
+
+  async function speak(manual = false) {
+    if (document.hidden || expired) return stop();
+    pending.current?.abort();
+    const request = new AbortController();
+    pending.current = request;
+    const {signal} = request;
+    try {
+      if (answer.messages.length && (manual || read)) {
+        setStatus("preparing");
+        const blob = cached.current ?? await api.speak(signal, answer);
+        if (signal.aborted) return;
+        if (blob) {
+          cached.current = blob;
+          setStatus("playing");
+          await play(blob, signal);
+        }
+      }
+      if (signal.aborted) return;
+      pending.current = null;
+      setStatus(undefined);
+      if (handsFree.current) {
+        if (!active || answer.actions.length) return stop(active ? "paused" : undefined);
+        await record(true);
+      }
+    } catch (error) {
+      if (!signal.aborted) failed(error, cached.current ? "blocked" : "retry");
+    }
+  }
+
+  const onReply = useEffectEvent(() => {
+    cached.current = undefined;
+    void speak();
+  });
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) onReply(); });
+    return () => { cancelled = true; pending.current?.abort(); };
+  }, [answer]);
+
+  if (expired) return <small>{t("retry")}</small>;
+  return <div className="sc-voice">
+    <div className="as-actions">
+      {active && !processing && !continuous && <>
+        <button type="button" disabled={!canRecord} onClick={() => void record(false)}>
+          <svg viewBox="0 0 24 24" width="17" height="17" stroke="currentColor" fill="none" strokeWidth="1.8" aria-hidden="true">
+            <rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/>
+          </svg>{t("dictate")}
+        </button>
+        {!answer.actions.length && <button type="button" disabled={!canRecord} onClick={() => void record(true)}>{t("auto")}</button>}
+      </>}
+      {(continuous || processing || speaking) && <button className="sc-voice-stop" type="button" onClick={() => stop()}>
+        <span aria-hidden="true">■</span> {t("stop")}
+      </button>}
+      {!continuous && !processing && !speaking && !!answer.messages.length &&
+        <button type="button" disabled={busy} onClick={() => void speak(true)}>{t("replay")}</button>}
+      <label className="as-check">
+        <input type="checkbox" checked={read} onChange={e => {
+          setRead(e.target.checked);
+          if (speaking) stop();
+        }}/>{t("mute")}
+      </label>
+    </div>
+    <small role="status" data-live={status === "listening"}>
+      {status ? t(status) : active && !continuous && !answer.actions.length ? t("hint") : null}
+    </small>
+  </div>;
+}

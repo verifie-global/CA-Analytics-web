@@ -52,12 +52,13 @@ export class StudioError extends Error {
   }
 }
 
-async function call<T>(settings: AppSettings, companyId: number, suffix: string, options?: RequestInit) {
+async function call<T>(settings: AppSettings, companyId: number, suffix: string, options?: RequestInit,
+  readBody?: (response: Response) => Promise<T>) {
   if (!Number.isSafeInteger(companyId) || companyId < 1) throw new StudioError(400, "invalid_company");
   try {
     return await request<T>(settings, `/api/companies/${companyId}/agent-studio/${suffix}`, {
       cache: "no-store", credentials: "omit", redirect: "error", ...options,
-    });
+    }, undefined, readBody);
   } catch (error) {
     if (options?.signal?.aborted) throw error;
     const { status, code } = error as RequestError;

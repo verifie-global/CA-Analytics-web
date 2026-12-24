@@ -7,6 +7,7 @@ import { flowText } from "./studioFlowMessages";
 import { kindTitle, portTitle } from "./studioFlowModel";
 import { studioChatApi, type ChatOptions, type ChatReply, type ChatStart, type ChatStep } from "./studioChatApi";
 import { chatText, intentTitle, type ChatLabel } from "./studioChatMessages";
+import { VoiceConsent, StudioVoice, type VoiceControls } from "./StudioVoice";
 import "./studioChat.css";
 
 type Props = {
@@ -126,6 +127,8 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
   const [language, setLanguage] = useState(agent.draft.defaultLanguage);
   const [mode, setMode] = useState<Mode>("workflow");
   const [model, setModel] = useState(false);
+  const [voice, setVoice] = useState(false);
+  const voiceControls = useRef<VoiceControls>(null);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ChatLabel | null>(null);
@@ -171,11 +174,13 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
   const active = answer?.status === "waiting" ? answer.steps.at(-1) : undefined;
   const label = options && [options.provider, options.model].filter(Boolean).join(" · ");
 
-  async function submit(action?: Action) {
+  async function submit(action?: Action, transcript?: string) {
+    const message = (transcript ?? text).trim();
     if (!options || pending.current || blocked) return;
     if (answer) {
-      if (answer.status !== "waiting" || (action ? !choices.includes(action) : !text.trim())) return;
+      if (answer.status !== "waiting" || (action ? !choices.includes(action) : !message)) return;
     } else if (!canStart || action) return;
+    if (!transcript) voiceControls.current?.stop();
     const request = new AbortController();
     pending.current = request;
     setBusy(true);
@@ -183,11 +188,12 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
     try {
       const result = answer
         ? await api.turn(request.signal, {
-          sessionId: answer.sessionId, turn: answer.turn, ...(action ? { action } : { text: text.trim() }),
+          sessionId: answer.sessionId, turn: answer.turn, ...(action ? { action } : { text: message }),
         })
         : await api.start(request.signal, {
           agentRevision: options.agentRevision, workflowRevision: options.workflowRevision,
           language, mode, useLlm: model, externalConsent: external && consent,
+          ...(voice && options.voiceReady ? {voiceConsent: true} : {}),
         });
       if (!answer) {
         const release = () => { void api.close(new AbortController().signal, result.sessionId).catch(() => {}); };
@@ -208,7 +214,11 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
       setText("");
       if (answer && result.status === "waiting") composer.current?.focus({ preventScroll: true });
     } catch (reason) {
-      if (!request.signal.aborted) fail(reason);
+      if (!request.signal.aborted) {
+        voiceControls.current?.stop();
+        if (transcript) setText(transcript);
+        fail(reason);
+      }
     } finally {
       if (pending.current === request) pending.current = null;
       if (!request.signal.aborted) setBusy(false);
@@ -268,6 +278,7 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
             {t("consent")}
           </label>}
         </div>
+        <VoiceConsent options={options} enabled={voice} disabled={busy} change={setVoice} />
         {alert}
         <button type="button" className="as-primary" disabled={!canStart} onClick={() => void submit()}>
           {busy ? t("wait") : t("start")}
@@ -281,6 +292,12 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
         <Transcript lines={lines} busy={busy} />
         <div className="sc-compose">
           {alert}
+          {voice && !blocked && <StudioVoice ref={voiceControls} api={api} answer={answer} busy={busy}
+            hasText={!!text} seconds={agent.draft.maxDurationSeconds} onFailure={fail}
+            onTranscript={(message, send) => {
+              if (send) void submit(undefined, message);
+              else { setText(message); composer.current?.focus({preventScroll: true}); }
+            }} />}
           {answer.status === "waiting" && !blocked && <>
             {choices.length > 0 && <>
               <small>{choices.includes("accepted") || choices.includes("declined") ? t("confirmHint") : wf("mock")}</small>
@@ -292,7 +309,7 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
             <form autoComplete="off" onSubmit={event => { event.preventDefault(); void submit(); }}>
               <textarea ref={composer} aria-label={t("write")} placeholder={t("write")}
                 value={text} readOnly={busy} rows={2} maxLength={2048} autoComplete="off" spellCheck={false}
-                onChange={event => setText(event.target.value)}
+                onChange={event => { voiceControls.current?.stop(); setText(event.target.value); }}
                 onKeyDown={event => {
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault();
