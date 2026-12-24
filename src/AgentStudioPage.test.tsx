@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentStudioPage } from "./AgentStudioPage";
 import { newAgentDraft, type StudioAgent } from "./agentStudioApi";
@@ -23,6 +23,11 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 });
 const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => fireEvent.click(button(name));
+function answerDialog(name: string, choice = name) {
+  const dialog = screen.getByRole("dialog", { name });
+  fireEvent.click(within(dialog).getByRole("button", { name: choice }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+}
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 function mount(agents: (url: string, init: RequestInit) => Response | Promise<Response>, companies = [home],
@@ -118,7 +123,6 @@ describe("Agent Studio", () => {
   });
 
   it("keeps even an admin in the authenticated company and guards dirty edits when changing agents", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
     const next = { ...initial, id: "another-agent", draft: { ...initial.draft, name: "Sales" } };
     const { fetchMock, onDirtyChange } = mount(() => json([initial, next]), [home, other]);
     await screen.findByDisplayValue("Help desk");
@@ -127,11 +131,12 @@ describe("Agent Studio", () => {
     change("Agent name", "Unpublished changes");
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
     click("Sales");
+    answerDialog("Discard changes", "Cancel");
     expect(screen.getByDisplayValue("Unpublished changes")).toBeTruthy();
     click("Sales");
+    answerDialog("Discard changes");
     expect(screen.queryByDisplayValue("Unpublished changes")).toBeNull();
     expect(screen.getByDisplayValue("Sales")).toBeTruthy();
-    expect(confirm).toHaveBeenCalledTimes(2);
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/9/"))).toBe(false);
   });
@@ -196,17 +201,17 @@ describe("Agent Studio", () => {
     expect(condition).toBe('"3"');
     expect(screen.getByDisplayValue("My revision")).toBeTruthy();
     expect((button("Save draft") as HTMLButtonElement).disabled).toBe(true);
-    vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
     click("Reload");
+    answerDialog("Discard changes", "Cancel");
     expect(screen.getByDisplayValue("My revision")).toBeTruthy();
     click("Reload");
+    answerDialog("Discard changes");
     expect(await screen.findByDisplayValue("New revision")).toBeTruthy();
     expect(writes).toBe(1);
   });
 
   it("uses server revisions to archive and restore and retrieves the saved activity", async () => {
     const conditions: Array<string | null> = [];
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     mount((url, init) => {
       if (url.endsWith("/history")) return json([{ revision: 5, action: "restored", actorUserId: 23, occurredAt: stamp }]);
       if (init.method !== "POST") return json([initial]);
@@ -216,6 +221,13 @@ describe("Agent Studio", () => {
     });
     await screen.findByDisplayValue("Help desk");
     click("Archive agent");
+    const dialog = screen.getByRole("dialog", { name: "Archive agent" });
+    expect(dialog.textContent).toContain("You can restore it later.");
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(conditions).toHaveLength(0);
+    click("Archive agent");
+    answerDialog("Archive agent");
     await screen.findByText("Agent archived");
     expect((screen.getByLabelText("Agent name") as HTMLInputElement).disabled ||
       screen.getByLabelText("Agent name").matches(":disabled")).toBe(true);

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StudioApiBuilder } from "./StudioApiBuilder";
 import { newAgentDraft, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
@@ -173,8 +173,10 @@ describe("API Builder", () => {
     click("Save");
     await screen.findByRole("alert");
     expect(button("Save").disabled).toBe(true);
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     click("Reload");
+    const dialog = screen.getByRole("dialog", { name: "Discard changes" });
+    expect(calls.at(-1)?.method).toBe("PUT");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect((screen.getByLabelText("Tool description for the model") as HTMLTextAreaElement).value).toBe(""));
     expect(calls.at(-1)?.method).toBe("GET");
   });

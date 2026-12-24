@@ -1,3 +1,4 @@
+import { useStudioConfirm } from "./useStudioConfirm";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { permits } from "./permissions";
 import { useI18n } from "./i18n";
@@ -145,12 +146,13 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
     setNotice(message);
   }
 
-  function leave() {
-    return !pending.current && (!dirty || window.confirm(s("confirmDiscard")));
+  const { ask, discard, dialog } = useStudioConfirm();
+  function leave(proceed: () => void) {
+    if (!pending.current) discard(dirty, proceed);
   }
 
   function navigate(next: Page, id = baseId) {
-    if (leave()) show(next, id);
+    leave(() => show(next, id));
   }
 
   async function run(task: Task, write = false) {
@@ -232,27 +234,28 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
   }
 
   function review(action: "approve" | "withdraw") {
-    if (!canApprove || !base || page.mode !== "preview" || blocked ||
-        !window.confirm(t(action === "approve" ? "confirmApproval" : "confirmWithdrawal"))) return;
+    if (!canApprove || !base || page.mode !== "preview" || blocked || pending.current) return;
     const latest = page.versions[0];
-    void run(async signal => {
-      await api.review(base, latest, action, signal);
-      await refresh(signal, base.id, latest.id, action === "approve" ? "approvalSaved" : "withdrawalSaved");
-    }, true);
+    ask(t(action === "approve" ? "confirmApproval" : "confirmWithdrawal"), t(action), () => {
+      void run(async signal => {
+        await api.review(base, latest, action, signal);
+        await refresh(signal, base.id, latest.id, action === "approve" ? "approvalSaved" : "withdrawalSaved");
+      }, true);
+    });
   }
 
   function open(id: string, revision?: number) {
-    if (!base || !leave()) return;
-    void run(async signal => {
+    if (!base) return;
+    leave(() => void run(async signal => {
       const preview = await fetchPreview(base, id, signal, revision);
       if (!signal.aborted) show(preview);
-    });
+    }));
   }
 
   const alert = error && <div className="as-alert" role="alert">
     {error === "denied" ? s("noAccess") : error === "load" ? s("loadError") : t(error)}
     {(blocked || !bases || error === "load") && <button type="button" disabled={busy}
-      onClick={() => { if (leave()) void run(signal => refresh(signal)); }}>{s("reload")}</button>}
+      onClick={() => leave(() => void run(signal => refresh(signal)))}>{s("reload")}</button>}
   </div>;
   const editor = {
     dirty, busy, blocked, alert,
@@ -261,10 +264,12 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
   };
   const language = agent.draft.defaultLanguage;
   const creating = page.mode === "create";
+  const activeTab = page.mode === "edit" || page.mode === "preview" ? "sources" : page.mode;
   return <div className="sk-knowledge">
+    {dialog}
     <header className="as-row as-top">
       <div className="as-identity">
-        <button disabled={busy} onClick={() => { if (leave()) onExit(); }}>
+        <button disabled={busy} onClick={() => leave(onExit)}>
           <span aria-hidden="true">←</span>{t("back")}
         </button>
         <div className="as-truncate">
@@ -298,7 +303,7 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
           </header>
           {base && !creating && <div className="as-tabs" role="group" aria-label={base.name}>
             {(["sources", "search", "settings"] as const).filter(mode => canWrite || mode !== "settings").map(mode => <button key={mode}
-              disabled={busy} aria-pressed={page.mode === mode}
+              disabled={busy} aria-pressed={activeTab === mode}
               onClick={() => { if (page.mode !== mode) navigate({ mode }); }}>
               {mode === "settings" ? s("settings") : t(mode)}
             </button>)}

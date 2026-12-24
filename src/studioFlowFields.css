@@ -9,20 +9,20 @@
   border: 0;
 }
 .agent-studio .sf-fields { overflow-wrap: anywhere; }
-.agent-studio .sf-fields label { gap: .32rem; font-size: .8rem; }
+.agent-studio .sf-fields label { gap: .4rem; font-size: .86rem; }
 .agent-studio .sf-fields :is(input:not([type="checkbox"]), select, textarea) {
   width: 100%;
   padding: .55rem .66rem;
-  font-size: .84rem;
-  border-radius: 8px;
+  font-size: .9rem;
+  border-radius: var(--radius-sm);
   box-sizing: border-box;
 }
 .agent-studio .sf-fields select { text-overflow: ellipsis; }
 .agent-studio .sf-fields textarea { resize: vertical; }
-.agent-studio .sf-fields small { font-size: .76rem; line-height: 1.45; }
+.agent-studio .sf-fields small { font-size: .8rem; line-height: 1.5; }
 .agent-studio .sf-fields [role="alert"] { color: var(--pink-ink); }
 .agent-studio .sf-fields [aria-invalid="true"] { border-color: var(--pink-ink); }
-.agent-studio .sf-fields button { min-width: 0; padding: .5rem .65rem; font-size: .8rem; }
+.agent-studio .sf-fields button { min-height: 38px; padding: .5rem .75rem; font-size: .82rem; line-height: 1.4; border-radius: 10px; }
 .agent-studio .sf-fields .sf-danger { color: var(--pink-ink); }
 .agent-studio .sf-fields .sf-danger:hover:not(:disabled) { background: var(--pink-row); }
 .agent-studio .sf-fields .sf-field-link {
@@ -39,8 +39,8 @@
 .agent-studio .sf-field-row { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
 .agent-studio .sf-field-row code { color: var(--as-muted); font: .71rem/1.4 var(--font-mono); }
 .agent-studio .sf-field-row button { flex: 1 1 auto; }
-.agent-studio .sf-field-case { display: grid; grid-template-columns: minmax(0, 1fr) 36px; gap: .5rem; align-items: end; }
-.agent-studio .sf-fields .sf-field-case button { font-size: 1.1rem; min-height: 40px; }
+.agent-studio .sf-field-case { display: grid; grid-template-columns: minmax(0, 1fr) 40px; gap: .5rem; align-items: end; }
+.agent-studio .sf-fields .sf-field-case button { padding: 0; font-size: 1.15rem; min-height: 40px; }
 .agent-studio .sf-fields .sf-field-divider { border-top: 1px solid var(--line); padding-top: .85rem; margin-top: .15rem; }
 .agent-studio .sf-port span::before {
   content: "";

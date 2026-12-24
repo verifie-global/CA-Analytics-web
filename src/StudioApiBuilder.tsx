@@ -1,3 +1,4 @@
+import { useStudioConfirm } from "./useStudioConfirm";
 import { permits } from "./permissions";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useI18n } from "./i18n";
@@ -108,12 +109,16 @@ function Workspace({ agent, settings, onExit, onDirtyChange, onUnauthorized }: P
     return () => onDirtyChange(false);
   }, [dirty, busy, onDirtyChange]);
 
-  function leave() { return !busy && (!dirty || window.confirm(s("confirmDiscard"))); }
+  const { discard, dialog } = useStudioConfirm();
+  function leave(proceed: () => void) {
+    if (!busy) discard(dirty, proceed);
+  }
   function refresh() {
-    if (!leave()) return;
-    setError(undefined);
-    setTools(undefined);
-    setReload(n => n + 1);
+    leave(() => {
+      setError(undefined);
+      setTools(undefined);
+      setReload(n => n + 1);
+    });
   }
 
   function change(patch: Partial<ToolDraft>) {
@@ -164,18 +169,19 @@ function Workspace({ agent, settings, onExit, onDirtyChange, onUnauthorized }: P
     {(!tools || stale) && <button onClick={refresh}>{s("reload")}</button>}
   </div>;
   return <div className="sb-builder">
+    {dialog}
     <header className="as-row as-top">
       <div className="as-identity">
-        <button disabled={busy} onClick={() => { if (leave()) onExit(); }}>
+        <button disabled={busy} onClick={() => leave(onExit)}>
           <span aria-hidden="true">←</span>{t("back")}
         </button>
         <div className="as-truncate"><h1>API Builder</h1><small>{agent.draft.name}</small></div>
       </div>
       <div className="as-actions">
-        <button disabled={!canImport || !tools || busy} aria-pressed={!editor} onClick={() => { if (leave()) open(null); }}>
+        <button disabled={!canImport || !tools || busy} aria-pressed={!editor} onClick={() => leave(() => open(null))}>
           {t("importer")}{imports.length > 0 && <span aria-hidden="true">· {imports.length}</span>}
         </button>
-        <button className="as-primary" disabled={!canWrite || !tools || busy} onClick={() => { if (leave()) open(editorFor(null)); }}>
+        <button className="as-primary" disabled={!canWrite || !tools || busy} onClick={() => leave(() => open(editorFor(null)))}>
           <span aria-hidden="true">+</span>{t("addTool")}
         </button>
       </div>
@@ -186,7 +192,7 @@ function Workspace({ agent, settings, onExit, onDirtyChange, onUnauthorized }: P
           <h3>{t("catalog")} · {tools.length}</h3>
           <div className="as-list">
             {tools.map(item => <button key={item.id} disabled={busy} aria-current={item.id === original?.id}
-              onClick={() => { if (item.id !== original?.id && leave()) open(editorFor(item)); }}>
+              onClick={() => { if (item.id !== original?.id) leave(() => open(editorFor(item))); }}>
               <span className="sb-method" data-method={item.draft.method}>{item.draft.method}</span>
               <span className="as-truncate"><strong>{item.draft.alias}</strong><small>{item.draft.path}</small></span>
             </button>)}
@@ -230,9 +236,8 @@ function Workspace({ agent, settings, onExit, onDirtyChange, onUnauthorized }: P
               <span className="as-hint" role="status">{busy ? s("saving") : saved ? t("saved") :
                 dirty ? s("editing") : null}</span>
               <div className="as-actions">
-                {dirty && <button disabled={busy} onClick={() => {
-                  if (leave()) open(original ? editorFor(original) : null);
-                }}>{s("discard")}</button>}
+                {dirty && <button disabled={busy}
+                  onClick={() => leave(() => open(original ? editorFor(original) : null))}>{s("discard")}</button>}
                 <button className="as-primary" disabled={!canWrite || busy || !dirty || stale} onClick={() => void save()}>
                   {t("save")}
                 </button>

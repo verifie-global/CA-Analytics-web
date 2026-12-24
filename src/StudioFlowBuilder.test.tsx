@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { StudioFlowBuilder } from "./StudioFlowBuilder";
 import { newAgentDraft, type StudioAgent } from "./agentStudioApi";
@@ -59,6 +59,22 @@ it("can publish a saved revision without workflow editor access", async () => {
   await waitFor(() => expect(api.publish).toHaveBeenCalledOnce());
   expect(api.validate).not.toHaveBeenCalled();
   expect(api.save).not.toHaveBeenCalled();
+});
+
+it("blocks editor shortcuts during confirmation and restores only the requested version", async () => {
+  await mount({ studioWorkflows: "write", "studioWorkflows.publish": "write" });
+  fireEvent.click(getButton("Versions"));
+  fireEvent.click(getButton("Restore as draft"));
+  const dialog = screen.getByRole("dialog", { name: "Restore as draft" });
+  const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+  fireEvent.keyDown(cancel, { key: "s", ctrlKey: true });
+  fireEvent.click(cancel);
+  expect(api.save).not.toHaveBeenCalled();
+  expect(api.rollback).not.toHaveBeenCalled();
+  fireEvent.click(getButton("Restore as draft"));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Restore as draft" }));
+  await waitFor(() => expect(api.rollback).toHaveBeenCalledWith(expect.any(AbortSignal), 2, 1));
+  expect(api.rollback).toHaveBeenCalledOnce();
 });
 
 it("respects exceptions to editor rights and requires all sections for phrase status", async () => {

@@ -1,3 +1,4 @@
+import { useStudioConfirm } from "./useStudioConfirm";
 import { permits } from "./permissions";
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { AppSettings } from "./types";
@@ -379,25 +380,28 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   const filtered = pool.filter(item => item.archived === archived &&
     (displayDraft(item.draft, item.id).name + " " + (item.draft.description ?? "")).toLowerCase().includes(normalizedQuery));
 
-  function canLeave() {
-    return !pending.current && (!dirty || window.confirm(t("confirmDiscard")));
+  const { ask, discard, dialog } = useStudioConfirm();
+  function leave(proceed: () => void) {
+    if (!pending.current) discard(dirty, proceed);
   }
 
   function changeCompany(id: number) {
-    if (!canLeave()) return;
-    setAgents(null);
-    setQuery("");
-    setArchived(false);
-    open();
-    setLoadError(null);
-    setCompanyId(id);
+    leave(() => {
+      setAgents(null);
+      setQuery("");
+      setArchived(false);
+      open();
+      setLoadError(null);
+      setCompanyId(id);
+    });
   }
 
   function refresh() {
-    if (!canLeave()) return;
-    setLoadError(null);
-    setAgents(null);
-    setReload(count => count + 1);
+    leave(() => {
+      setLoadError(null);
+      setAgents(null);
+      setReload(count => count + 1);
+    });
   }
 
   function change(patch: Partial<AgentDraft>) {
@@ -408,17 +412,21 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   }
 
   function create() {
-    if (!canManage || !canLeave()) return;
-    setQuery("");
-    setArchived(false);
-    open(undefined, newAgentDraft(locale));
+    if (!canManage) return;
+    leave(() => {
+      setQuery("");
+      setArchived(false);
+      open(undefined, newAgentDraft(locale));
+    });
   }
 
   function selectGroup(group: boolean) {
-    if (group === archived || !canLeave()) return;
-    setQuery("");
-    setArchived(group);
-    open(pool.find(item => item.archived === group));
+    if (group === archived) return;
+    leave(() => {
+      setQuery("");
+      setArchived(group);
+      open(pool.find(item => item.archived === group));
+    });
   }
 
   async function commit(action: "save" | "archive" | "restore") {
@@ -433,7 +441,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
         setError(invalid[1]);
         return;
       }
-    } else if (!original || dirty || (action === "archive" && !window.confirm(t("confirmArchive")))) return;
+    } else if (!original || dirty) return;
 
     pending.current = true;
     setBusy(true);
@@ -510,6 +518,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
     </Suspense>
   </section>;
   return <section className="agent-studio" data-i18n-skip="true">
+    {dialog}
     <header className="as-row as-top as-page-heading">
       <div className="section-heading">
         <h1>Agent Studio</h1>
@@ -521,9 +530,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
           {companies.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
         </select> : currentCompany && <span className="as-company">{currentCompany.name}</span>}
         {canGenerate && (
-        <button className="secondary-button" type="button" disabled={busy || !agents} onClick={() => {
-          if (canLeave()) setGenerator("create");
-        }}>{generatorText(locale)("create")}</button>
+        <button className="secondary-button" type="button" disabled={busy || !agents} onClick={() => leave(() => setGenerator("create"))}>{generatorText(locale)("create")}</button>
         )}
         {canManage && <button className="as-primary button-with-icon" type="button" disabled={busy || !agents} onClick={create}>
           <Icon name="add" />{t("newAgent")}
@@ -551,7 +558,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
               const label = displayDraft(item.draft, item.id).name;
               return <button key={item.id} type="button" disabled={busy} aria-current={item.id === agent?.id}
                 aria-label={label} onClick={() => {
-                  if (item.id !== agent?.id && canLeave()) open(item);
+                  if (item.id !== agent?.id) leave(() => open(item));
                 }}>
                 <Avatar name={label} />
                 <span className="as-truncate">
@@ -621,7 +628,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
             <div className="as-row">
               <div className="as-actions">
                 {canManage && agent && !archived && !dirty && <button type="button" className="secondary-button button-with-icon" disabled={busy || error === "stale"}
-                  onClick={() => void commit("archive")}><Icon name="archive" />{t("archive")}</button>}
+                  onClick={() => ask(t("confirmArchive"), t("archive"), () => void commit("archive"))}><Icon name="archive" />{t("archive")}</button>}
                 <span className="as-hint" role="status">
                   {busy ? t("saving") : notice ? t(notice) : dirty ? t("editing") : null}
                 </span>
@@ -630,9 +637,8 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
                 {archived ? <button type="button" className="as-primary button-with-icon" disabled={busy || error === "stale"}
                   onClick={() => void commit("restore")}><Icon name="restore" />{t("restore")}</button> :
                   <>
-                    {(!agent || dirty) && <button className="secondary-button" type="button" disabled={busy} onClick={() => {
-                      if (canLeave()) open(source ?? pool.find(item => !item.archived));
-                    }}>{t(agent ? "discard" : "cancel")}</button>}
+                    {(!agent || dirty) && <button className="secondary-button" type="button" disabled={busy}
+                      onClick={() => leave(() => open(source ?? pool.find(item => !item.archived)))}>{t(agent ? "discard" : "cancel")}</button>}
                     <button type="submit" className="as-primary button-with-icon" disabled={busy || !dirty || error === "stale"}>
                       <Icon name="check" />{t("save")}
                     </button>

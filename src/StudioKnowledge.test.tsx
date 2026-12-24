@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StudioKnowledge from "./StudioKnowledge";
 import { newAgentDraft, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
@@ -27,6 +27,11 @@ const respond = (data: unknown, status = 200) => new Response(JSON.stringify(dat
 });
 const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
 const click = (name: string | RegExp) => fireEvent.click(button(name));
+function answerDialog(name: string, choice = name) {
+  const dialog = screen.getByRole("dialog", { name });
+  fireEvent.click(within(dialog).getByRole("button", { name: choice }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+}
 const fill = (name: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
 const findButton = (name: string | RegExp) => screen.findByRole("button", { name }, { timeout: 10000 });
 type Call = { path: string; body?: Record<string, unknown>; method: string; signal: AbortSignal };
@@ -63,8 +68,8 @@ describe("Agent Studio knowledge", () => {
     for (const name of ["Add source", "New revision", "Settings"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     click("Approve revision");
+    answerDialog("Approve revision");
     await waitFor(() => expect(calls.some(c => c.path.endsWith("/approve"))).toBe(true));
     expect(calls.filter(c => c.method !== "GET")).toHaveLength(1);
   });
@@ -91,8 +96,8 @@ describe("Agent Studio knowledge", () => {
     expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
     fill("Base name", base.name);
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     click("Back to agent");
+    answerDialog("Discard changes", "Cancel");
     expect(onExit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("checkbox"));
     click("Create base");
@@ -134,11 +139,11 @@ describe("Agent Studio knowledge", () => {
     expect(calls[1].body).toEqual({ title: faq.title, question: faq.question, text: faq.text,
       kind: "faq", language: "en", tag: "hours" });
     expect(screen.getByRole("region").textContent).toBe(faq.text);
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     click("Approve revision");
+    answerDialog("Approve revision", "Cancel");
     expect(calls.some(c => c.path.endsWith("/approve"))).toBe(false);
-    confirm.mockReturnValue(true);
     click("Approve revision");
+    answerDialog("Approve revision");
     await screen.findByText(/Revision approved/);
     expect(calls.find(c => c.path.endsWith("/approve"))?.body).toEqual({ revision: 1 });
     click("New revision");
@@ -152,6 +157,8 @@ describe("Agent Studio knowledge", () => {
     expect(screen.getByRole("region").textContent).toBe(faq.text);
     fill("History", "2");
     click("Withdraw source");
+    expect(calls.some(c => c.path.endsWith("/withdraw"))).toBe(false);
+    answerDialog("Withdraw source");
     await screen.findByText("Source withdrawn from search.");
     expect(calls.find(c => c.path.endsWith("/withdraw"))).toMatchObject({
       path: root + "/b1/documents/d1/withdraw", body: { revision: 2 },
@@ -234,11 +241,11 @@ describe("Agent Studio knowledge", () => {
     click("Сохранить настройки");
     await findButton("Загрузить заново");
     expect(button("Сохранить настройки").disabled).toBe(true);
-    const confirmation = vi.spyOn(window, "confirm").mockReturnValue(false);
     click("Загрузить заново");
+    answerDialog("Отменить изменения", "Отмена");
     expect(calls).toHaveLength(2);
-    confirmation.mockReturnValue(true);
     click("Загрузить заново");
+    answerDialog("Отменить изменения");
     await findButton("Добавить источник");
     expect(calls).toHaveLength(3);
   });

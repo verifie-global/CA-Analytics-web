@@ -1,3 +1,4 @@
+import { useStudioConfirm } from "./useStudioConfirm";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import { StudioError, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
@@ -72,6 +73,7 @@ function GeneratorSession({ settings, agent, companyId, onExit, onApplied, onUna
   const editing = !!agent && !!options?.workflowRevision;
   const sample = t(editing ? "sampleEdit" : "sample");
   const dirty = !!(name || prompt || materials.file || materials.spec || materials.bases.length || useModel || proposal);
+  const { discard, dialog } = useStudioConfirm();
   const reload = ["configuration_changed", "llm_unavailable"].includes(failure?.code ?? "");
   const blocked = reload || failure?.code === "denied";
   const needsConsent = useModel && options?.external;
@@ -182,9 +184,10 @@ function GeneratorSession({ settings, agent, companyId, onExit, onApplied, onUna
       <button disabled={!!busy} onClick={load}>{s("reload")}</button>}
   </div>;
   return <div className="sg-generator">
+    {dialog}
     <header className="as-row as-top">
       <div className="as-identity">
-        <button disabled={!!busy} onClick={() => { if (!dirty || window.confirm(s("confirmDiscard"))) onExit(); }}>
+        <button disabled={!!busy} onClick={() => discard(dirty, onExit)}>
           <span aria-hidden="true">←</span>{agent ? f("back") : t("back")}
         </button>
         <div>

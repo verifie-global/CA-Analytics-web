@@ -7,6 +7,25 @@
 .sk-knowledge :is(select,input:not([type="checkbox"]),textarea) { width: 100%; max-width: 100%; }
 .sk-knowledge textarea { resize: vertical; }
 .sk-knowledge input[type="number"] { max-width: 9rem; }
+.sk-knowledge input[type="file"] {
+  padding: .5rem;
+  background: var(--surface-alt);
+  border-style: dashed;
+  font-size: .85rem;
+}
+.sk-knowledge input::file-selector-button {
+  font: inherit;
+  font-weight: 600;
+  margin-inline-end: .75rem;
+  padding: .5rem .85rem;
+  min-height: 38px;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.sk-knowledge input:enabled::file-selector-button:hover { background: var(--blue-row); }
 .sk-knowledge .as-fields [aria-invalid="true"] { border-color: var(--pink-ink); }
 .sk-knowledge .as-pair { align-items: end; }
 .sk-knowledge .sk-count { margin-top: .4rem; }
@@ -23,6 +42,7 @@
   text-align: left;
 }
 .sk-knowledge .sk-rows > button:last-child { border-bottom: 0; }
+.sk-knowledge .sk-rows > button:hover:enabled { transform: none; background: var(--blue-row); }
 .sk-knowledge .sk-rows > button:hover strong { color: var(--blue-ink); }
 .sk-knowledge .sk-label, .sk-knowledge .sk-meta { display: grid; gap: .35rem; min-width: 0; }
 .sk-knowledge .sk-label { flex: 1 1 13rem; }
@@ -37,8 +57,9 @@
   color: var(--ink);
   background: var(--as-field);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   padding: 1rem;
+  font-family: var(--font-sans);
   max-height: min(50dvh,32rem);
   overflow: auto;
   line-height: 1.65;
@@ -48,6 +69,7 @@
 .sk-knowledge .sk-results:empty { display: none; }
 .sk-knowledge .sk-results article { display: grid; gap: .4rem; padding: .9rem 0; border-top: 1px solid var(--line); }
 .sk-knowledge .sk-results p { white-space: pre-wrap; }
+.sk-knowledge .sk-withdraw:hover:enabled { background: var(--pink-row); }
 .sk-knowledge .sk-score { font: 500 .82rem/1.5 var(--font-mono); padding: .2rem .5rem; border-radius: 7px; }
 .sk-knowledge a, .sk-knowledge button.sk-link { color: var(--blue-ink); text-decoration: underline; text-underline-offset: .18em; }
 .sk-knowledge button.sk-link { min-height: 32px; border: 0; padding: 0; text-align: left; font-size: .95rem; }

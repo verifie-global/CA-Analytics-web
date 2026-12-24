@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StudioGenerator from "./StudioGenerator";
 import { newAgentDraft, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
@@ -68,6 +68,21 @@ const upload = (title: string, file: File) => fireEvent.change(screen.getByLabel
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); ui.locale = "en"; });
 
 describe("Studio draft generation", () => {
+  it("preserves an edited brief on backdrop dismissal and exits only after confirmation", async () => {
+    const { calls, onExit } = mount();
+    await shown("Use this example");
+    fill("Agent name", "Local brief");
+    click("Back to agents");
+    fireEvent.click(screen.getByRole("dialog", { name: "Discard changes" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByDisplayValue("Local brief")).toBeTruthy();
+    expect(onExit).not.toHaveBeenCalled();
+    click("Back to agents");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Discard changes" }));
+    expect(onExit).toHaveBeenCalledOnce();
+    expect(calls.map(call => call.path)).toEqual([root + "/options"]);
+  });
+
   it("defaults to local rules and applies exactly the reviewed proposal once", async () => {
     const { calls, onApplied, onDirtyChange } = mount();
     await shown("Use this example");

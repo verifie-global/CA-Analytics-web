@@ -1,3 +1,4 @@
+import { useStudioConfirm } from "./useStudioConfirm";
 import { AccessGroupsPage, UserManagementTabs } from "./AccessGroupsPage";
 import { groupMessages } from "./groupMessages";
 import { permits, isCompanyAdmin } from "./permissions";
@@ -1812,7 +1813,7 @@ function App() {
   const [draftSettings, setDraftSettings] = useState<AppSettings>(settings);
   const datasetWorkspaceRef = useRef<DatasetWorkspace | null>(null);
   const studioDirty = useRef(false);
-  const confirmLeaveStudio = () => !studioDirty.current || window.confirm(t("Discard unsaved agent changes?"));
+  const { discard: leaveStudio, dialog: studioDialog, dismiss: dismissStudioDialog } = useStudioConfirm();
   useEffect(() => {
     const protectDatasetDrafts = (event: BeforeUnloadEvent) => {
       if (datasetWorkspaceRef.current?.drafts.size) {
@@ -1975,7 +1976,11 @@ function App() {
     );
 
   const navigateTo = (route: AppRoute) => {
-    if (currentRoute === "agent-studio" && (route === currentRoute || !confirmLeaveStudio())) return;
+    if (currentRoute !== "agent-studio") return changeRoute(route);
+    if (route !== currentRoute) leaveStudio(studioDirty.current, () => changeRoute(route));
+  };
+
+  const changeRoute = (route: AppRoute) => {
     const nextPath =
       route === "agent-studio"
         ? "/agent-studio"
@@ -2051,8 +2056,10 @@ function App() {
   useEffect(() => {
     const handlePopState = () => {
       const next = getRouteFromPath(window.location.pathname, window.location.hash);
-      if (currentRoute === "agent-studio" && next !== currentRoute && !confirmLeaveStudio()) {
-        window.history.pushState({}, "", "/agent-studio");
+      if (currentRoute === "agent-studio" && next !== currentRoute) {
+        leaveStudio(studioDirty.current, () => setCurrentRoute(next), () => {
+          window.history.pushState({}, "", "/agent-studio");
+        });
         return;
       }
       setCurrentRoute(next);
@@ -2060,7 +2067,7 @@ function App() {
 
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [currentRoute, t]);
+  }, [currentRoute, leaveStudio]);
 
   useEffect(() => {
     setDetailPortalTarget(null);
@@ -3395,8 +3402,9 @@ function App() {
     void audioRef.current.play().catch(() => undefined);
   };
 
-  const handleLogout = () => {
-    if (currentRoute === "agent-studio" && !confirmLeaveStudio()) return;
+  const handleLogout = () => leaveStudio(currentRoute === "agent-studio" && studioDirty.current, logOut);
+
+  const logOut = () => {
     datasetAccess.revoke();
     if (audioUrl) {
       URL.revokeObjectURL(audioUrl);
@@ -3449,6 +3457,7 @@ function App() {
   };
 
   const handleUnauthorizedSession = () => {
+    dismissStudioDialog();
     datasetAccess.revoke();
     if (audioUrl) {
       URL.revokeObjectURL(audioUrl);
@@ -4187,6 +4196,7 @@ function App() {
 
   return (
     <div className="app-shell" data-studio-active={currentRoute === "agent-studio" && canManageStudio ? "true" : undefined}>
+      {studioDialog}
       <aside className="sidebar">
         <div className="sidebar-brand">
           <EyeLogo />

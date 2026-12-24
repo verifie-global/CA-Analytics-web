@@ -1,3 +1,4 @@
+import { useStudioConfirm } from "./useStudioConfirm";
 import { permits } from "./permissions";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
@@ -47,6 +48,7 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
   const t = flowText(locale);
   const s = studioMessages(locale);
   const api = workflowApi(settings, agent);
+  const { ask, discard, dialog } = useStudioConfirm();
   const [aliases, setAliases] = useState<string[]>([]);
   const fetchAliases = useEffectEvent(async (signal: AbortSignal) => {
     try {
@@ -189,12 +191,13 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
     change(next, n.id, !point);
   }
   function remove() {
-    if (!locked && selectedNode && selectedNode.kind !== "start" && window.confirm(t("delete")))
-      change(removeNode(doc, selected), doc.start, true);
+    if (!locked && selectedNode && selectedNode.kind !== "start") {
+      ask(t("delete"), t("removeStep"), () => change(removeNode(doc, selected), doc.start, true));
+    }
   }
   const keyAction = useEffectEvent((e: KeyboardEvent) => {
-    if (locked || e.defaultPrevented || !(e.target instanceof Element) ||
-        e.target.closest("textarea,input,select,[contenteditable=true]")) return;
+    if (locked || dialog || e.defaultPrevented || !(e.target instanceof Element) ||
+        e.target.closest("textarea,input,select,dialog,[contenteditable=true]")) return;
     if (e.ctrlKey || e.metaKey) {
       const key = e.key.toLowerCase();
       if (key === "z" || key === "y") navigate(key === "y" || e.shiftKey);
@@ -214,7 +217,6 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
 
   function persist(action: "save" | "publish" | "rollback", source?: number) {
     if (!record || (action === "save" ? !canWrite : !canPublish || dirty || !record.revision)) return;
-    if (action === "rollback" && !window.confirm(t("restore"))) return;
     void run(async signal => {
       if (action === "publish" && canWrite) {
         const checked = await api.validate(signal, doc);
@@ -250,26 +252,28 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
       // Send the original input to the strict parser before JSON.parse can discard duplicate properties.
       const checked = await api.validate(signal, body);
       const imported: WorkflowDocument = JSON.parse(body);
-      return () => {
-        if (!window.confirm(t("replace"))) return;
+      return () => ask(t("replace"), t("replaceCanvas"), () => {
         change(imported, imported.start, true);
         setIssues(checked.issues);
         if (checked.issues.length) setPanel("checks");
-      };
+      });
     });
   }
   function replace(name: Template) {
-    if (!dirty && !record?.document || window.confirm(t("replace"))) {
+    const apply = () => {
       const next = template(name, locale);
       change(next, next.start, true);
-    }
+    };
+    if (dirty || record?.document) ask(t("replace"), t("replaceCanvas"), apply);
+    else apply();
   }
 
   const fields = { doc, locale, disabled: locked, onChange: change };
   return <section className="wf-builder" aria-label={t("workflow")}>
+    {dialog}
     <div className="as-row wf-heading">
       <div className="as-actions">
-        <button type="button" disabled={busy && !!record} onClick={() => { if (!dirty || window.confirm(s("confirmDiscard"))) onExit(); }}>
+        <button type="button" disabled={busy && !!record} onClick={() => discard(dirty, onExit)}>
           <span aria-hidden="true">←</span>{t("back")}
         </button>
         <div><h2>{agent.draft.name}</h2>
@@ -286,9 +290,7 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
       </div>}
     </div>
     {error && <div className="as-alert" role="alert">{error}
-      {(!record || stale) && <button type="button" onClick={() => {
-        if (!dirty || window.confirm(s("confirmDiscard"))) setReload(r => r + 1);
-      }}>{s("reload")}</button>}
+      {(!record || stale) && <button type="button" onClick={() => discard(dirty, () => setReload(r => r + 1))}>{s("reload")}</button>}
     </div>}
     {!record ? busy && <p role="status">{s("loading")}</p> : <>
       <div className="wf-tools">
@@ -318,7 +320,7 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
             onSelect={id => { setSelected(id); setPanel("edit"); }} />
         </ReactFlowProvider>
         <aside className="wf-side">
-          <div role="group" className="wf-tabs" aria-label={t("workflow")}>
+          <div role="group" className="as-tabs wf-tabs" aria-label={t("workflow")}>
             {panels.map(key => <button type="button" key={key} aria-pressed={panel === key} onClick={() => setPanel(key)}>
               {t(key)}{key === "checks" && !!issues?.length && " (" + issues.length + ")"}
             </button>)}
@@ -356,7 +358,7 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
                 <strong>v{v.revision} · {t(v.action)}</strong>
                 <small>{formatDate(v.occurredAt, { dateStyle: "medium", timeStyle: "short" })} · {s("user")} #{v.actorUserId}</small>
                 {v.revision === record.revision ? <small>{t("current")}</small> :
-                  <button type="button" disabled={!canPublish || dirty} onClick={() => persist("rollback", v.revision)}>{t("rollback")}</button>}
+                  <button type="button" disabled={!canPublish || dirty} onClick={() => ask(t("restore"), t("rollback"), () => persist("rollback", v.revision))}>{t("rollback")}</button>}
               </div>)}
             </div>}
           </div>

@@ -28,6 +28,8 @@ const messages = {
   reservation: ["Table request", "Заявка на столик", "Սեղանի հայտ"],
   appointment: ["Appointment", "Запись на приём", "Գրանցում ընդունելության"],
   order: ["Order lookup", "Поиск заказа", "Պատվերի որոնում"],
+  replaceCanvas: ["Replace canvas", "Заменить схему", "Փոխարինել սխեման"],
+  removeStep: ["Remove step", "Удалить шаг", "Հեռացնել քայլը"],
   replace: ["Replace the current canvas? You can undo this change.", "Заменить текущую схему? Изменение можно отменить.", "Փոխարինե՞լ ընթացիկ սխեման։ Կարող եք հետարկել այս քայլը։"],
   delete: ["Remove this step and its connections?", "Удалить шаг и его связи?", "Ջնջե՞լ այս քայլը և դրա կապերը։"],
   export: ["Export JSON", "Экспорт JSON", "Արտահանել JSON"],

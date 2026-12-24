@@ -6,7 +6,8 @@
   gap: 1rem;
 }
 .studio-chat .sc-head > .as-identity { min-width: 0; }
-.studio-chat .sc-head button:first-child { padding-inline: .58rem; }
+.studio-chat .sc-head .as-identity > button { flex: none; width: 42px; height: 42px; padding: 0; }
+.studio-chat .sc-head .as-identity > button:hover:enabled { background: var(--blue-row); color: var(--blue-ink); }
 .studio-chat .sc-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(280px, 30%, 370px);
@@ -25,10 +26,10 @@
   padding: var(--sc-inset);
   gap: 1.1rem;
 }
-.studio-chat .sc-setup .as-hint { margin-top: -.45rem; }
+.studio-chat .sc-setup > .as-hint { margin-top: -.45rem; }
 .studio-chat .sc-setup select { max-width: 100%; width: 100%; }
 .studio-chat .sc-setup .as-primary { justify-self: start; }
-.studio-chat .sc-model { gap: .6rem; background: var(--sc-surface); border: 1px solid var(--line); border-radius: 12px; }
+.studio-chat .sc-model { gap: .6rem; background: var(--sc-surface); border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .studio-chat .sc-model .as-check { align-items: flex-start; line-height: 1.5; }
 .studio-chat .sc-model input { margin-top: .12rem; }
 .studio-chat .sc-consent { border-top: 1px solid var(--line-strong); padding-top: .8rem; }
@@ -83,8 +84,9 @@
 }
 .studio-chat .sc-voice-timings { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .8rem; font-variant-numeric: tabular-nums; }
 .studio-chat .sc-voice-timings:empty { display: none; }
-.studio-chat .sc-voice-timings button { margin-inline-start: auto; padding: .32rem .58rem; font-size: .8rem; }
+.studio-chat .sc-voice-timings button { margin-inline-start: auto; padding: .5rem .85rem; font-size: .82rem; min-height: 38px; border-radius: 10px; }
 .studio-chat .sc-voice-stop { color: var(--pink-ink); }
+.studio-chat .sc-voice-stop:hover:enabled { background: var(--pink-row); }
 .studio-chat .sc-voice [data-live=true] { color: var(--blue-ink); font-weight: 650; }
 .studio-chat .sc-voice [data-live=true]::before {
   content: ""; display: inline-block; width: .6rem; height: .6rem; background: currentColor;
@@ -136,7 +138,8 @@
   .studio-chat .sc-shortcut { display: none; }
   .studio-chat .sc-line { max-width: 94%; }
   .studio-chat .sc-setup .as-primary { width: 100%; }
-  .studio-chat .sc-head .as-identity { flex-basis: 135px; }
+  .studio-chat .sc-head .as-identity { flex-basis: 100%; }
+  .studio-chat .sc-voice .as-actions button { flex: 1 1 auto; }
 }
 
 .studio-chat .sc-phone :is(label, [role="status"]) {

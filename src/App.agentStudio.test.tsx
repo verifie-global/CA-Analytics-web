@@ -44,13 +44,18 @@ describe("Agent Studio in CallAnalytics", () => {
     fireEvent.click(await nav.findByRole("button", { name: "Agent Studio" }));
     fireEvent.click(await screen.findByRole("button", { name: "Create first agent" }, { timeout: 10000 }));
     fireEvent.change(screen.getByLabelText("Agent name"), { target: { value: "Local draft" } });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    const discardDialog = () => within(screen.getByRole("dialog", { name: "Discard changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+    fireEvent.click(discardDialog().getByRole("button", { name: "Cancel" }));
+    expect(screen.getByDisplayValue("Local draft")).toBeTruthy();
     fireEvent.click(nav.getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(discardDialog().getByRole("button", { name: "Cancel" }));
     expect(window.location.pathname).toBe("/agent-studio");
     expect(screen.getByDisplayValue("Local draft")).toBeTruthy();
     fireEvent.click(nav.getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(discardDialog().getByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(window.location.pathname).toBe("/"));
-    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.mock.calls.some(([url]) => String(url).endsWith("/api/companies/42/agent-studio/agents"))).toBe(true);
   }, 20000);
 

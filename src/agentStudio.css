@@ -34,7 +34,7 @@
   color: var(--ink);
 }
 .agent-studio :where(button:not(.as-primary,.secondary-button,.react-flow__controls-button):hover:enabled) { background: var(--surface-alt); }
-.agent-studio button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.agent-studio :is(button,summary):focus-visible, .studio-confirm button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .agent-studio :is(input,select,textarea) { min-width: 0; max-width: 100%; font-weight: 400; }
 .agent-studio :is(input,select,textarea):disabled { opacity: .76; }
 .agent-studio :is(.as-row,.as-actions,.as-identity,.as-languages,.as-segment,.as-tabs,.as-alert) {
@@ -60,17 +60,25 @@
   min-width: 0;
 }
 .agent-studio .as-catalog { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; padding: 1rem; position: sticky; top: 1rem; }
-.agent-studio .as-segment { background: var(--surface); padding: .25rem; border-radius: var(--radius-md); gap: .2rem; }
+.agent-studio .as-segment {
+  background: var(--surface);
+  padding: .25rem;
+  border-radius: var(--radius-md);
+  gap: .2rem;
+  align-items: stretch;
+}
 .agent-studio .as-segment button {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   border-color: transparent;
   background: transparent;
   color: var(--ink-soft);
   font-size: .85rem;
   padding: .65rem .4rem;
+  line-height: 1.4;
+  text-wrap: balance;
 }
 .agent-studio .as-segment button span { font: 500 .72rem/1.4 var(--font-mono); }
-.agent-studio .as-segment button:hover:enabled { color: var(--blue-ink); }
+.agent-studio .as-segment button:not([aria-pressed="true"]):hover:enabled { color: var(--blue-ink); background: var(--blue-row); }
 .agent-studio .as-segment button[aria-pressed="true"] {
   background: var(--panel);
   box-shadow: 0 2px 6px rgb(20 28 48 / 10%);
@@ -107,9 +115,9 @@
   font: 500 .85rem/1 var(--font-mono);
   overflow: hidden;
 }
-.agent-studio .as-truncate { min-width: 0; }
+.agent-studio :is(.as-identity,.as-actions,.as-truncate) { min-width: 0; }
 .agent-studio .as-truncate :is(strong,h2) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.agent-studio .as-truncate small { margin-top: .25rem; font-size: .75rem; }
+.agent-studio .as-truncate small { display: block; margin-top: .25rem; font-size: .75rem; }
 .agent-studio .as-empty { padding: 3.6rem 1.3rem; display: grid; justify-items: center; gap: .65rem; text-align: center; }
 .agent-studio .as-empty button { margin-top: .5rem; }
 .agent-studio .as-empty .as-avatar, .agent-studio .as-identity .as-avatar { width: 46px; height: 46px; font-size: 1rem; }
@@ -134,7 +142,13 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-.agent-studio .as-tabs { padding: 0 var(--inset); border-bottom: 1px solid var(--line-strong); gap: .5rem; }
+.agent-studio .as-tabs {
+  padding-inline: var(--inset, 1rem);
+  border-bottom: 1px solid var(--line-strong);
+  align-items: stretch;
+  gap: 0 .5rem;
+}
+.agent-studio :is(.as-tabs,.as-segment) button:hover { transform: none; }
 .agent-studio .as-tabs button {
   padding: .75rem clamp(.5rem, 3cqi - 1.25rem, .95rem);
   background: transparent;
@@ -156,6 +170,8 @@
 .agent-studio .as-trio { grid-template-columns: repeat(3, minmax(0,1fr)); }
 .agent-studio .as-trio label { align-content: end; }
 .agent-studio .as-languages { margin-top: .7rem; }
+.agent-studio .as-languages label:hover:has(:enabled) { background: var(--blue-row); }
+.agent-studio .as-languages label:focus-within { box-shadow: 0 0 0 4px var(--blue-soft); }
 .agent-studio .as-check { display: flex; align-items: center; gap: .56rem; }
 .agent-studio .as-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--blue); flex-shrink: 0; }
 .agent-studio .as-languages label { border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: .6rem .85rem; }
@@ -172,20 +188,68 @@
   gap: .75rem;
 }
 .agent-studio .as-footer [role="status"]:empty { display: none; }
+.agent-studio .as-footer .as-row > .as-actions:last-child { margin-inline-start: auto; }
+.agent-studio .as-footer button { line-height: 1.45; }
 .agent-studio :is(input,textarea,select) { scroll-margin-bottom: 135px; }
 .agent-studio .as-alert, .agent-studio .as-notice { padding: .85rem 1rem; background: var(--pink-row); color: var(--pink-ink); border-radius: var(--radius-sm); font: 400 .87rem/1.55 var(--font-sans); }
 .agent-studio .as-notice { background: var(--blue-soft); color: var(--ink); }
 .agent-studio .as-history { list-style: none; margin: 0; padding: 0; }
 .agent-studio .as-history li { display: flex; align-items: center; flex-wrap: wrap; gap: .85rem; padding: .9rem 0; }
+.agent-studio .as-history li > div { display: grid; gap: .2rem; }
 .agent-studio .as-history li + li { border-top: 1px solid var(--line); }
 .agent-studio .as-history svg { color: var(--blue-ink); }
-.agent-studio .as-history time { margin-left: auto; }
+.agent-studio .as-history time { margin-inline-start: auto; }
+.agent-studio .as-check input:enabled, .agent-studio label.as-check:has(:enabled) { cursor: pointer; }
+.agent-studio :is(.as-phrase-row,.sb-pair,.sf-field-case) > button {
+  width: 40px;
+  min-height: 40px;
+  padding: 0;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+.agent-studio :is(.as-phrase-row,.sb-pair,.sf-field-case) > button:hover:enabled {
+  background: var(--pink-row);
+  color: var(--pink-ink);
+}
+.agent-studio details > summary {
+  color: var(--blue-ink);
+  font-size: .94rem;
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1.5;
+}
+
+/* Shared by editor confirmations and the console's Studio navigation guard. */
+.call-dialog.studio-confirm {
+  width: min(32rem, calc(100% - 2rem));
+  overflow-wrap: anywhere;
+}
+.studio-confirm .call-dialog-header { justify-content: space-between; margin-bottom: .75rem; }
+.studio-confirm .call-dialog-header h2 { margin: 0; font-size: 1.15rem; line-height: 1.4; }
+.studio-confirm .call-dialog-header .call-dialog-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+}
+.studio-confirm .call-dialog-close:hover:enabled { background: var(--surface); }
+.studio-confirm .modal-card > p {
+  margin: 0 0 1.4rem;
+  color: var(--ink-soft);
+  font: .95rem/1.6 var(--font-sans);
+}
+.studio-confirm .modal-actions button { max-width: 100%; line-height: 1.4; }
+@media (max-width: 480px) {
+  .studio-confirm .modal-actions button { flex: 1 1 100%; }
+}
 
 @container studio (max-width: 760px) {
   .agent-studio .as-layout { grid-template-columns: minmax(0, 1fr); }
   .agent-studio .as-catalog { position: static; }
   .agent-studio .as-list { max-height: 10rem; }
-  .agent-studio .as-tabs { gap: .2rem; }
+  .agent-studio .as-tabs { column-gap: .2rem; }
   .agent-studio .as-tabs button { padding-inline: .6rem; }
   .agent-studio .as-top .as-identity { flex-basis: 100%; flex-wrap: wrap; }
 }
@@ -196,10 +260,20 @@
   .agent-studio .as-footer { position: static; }
   .agent-studio .as-footer .as-actions { width: 100%; }
   .agent-studio .as-footer button { flex: 1 1 auto; }
-  .agent-studio .as-tabs button { font-size: .85rem; padding: .65rem .4rem; }
+  .agent-studio .as-tabs button { font-size: .85rem; padding: .65rem .4rem; flex: 1 1 auto; }
+  .agent-studio .as-row > .as-segment { flex: 1 1 100%; }
+  .agent-studio .as-segment:has(> :nth-child(3)) button { flex-basis: 5.5rem; }
+  .agent-studio .as-segment:has(> :nth-child(4)) button { flex-basis: 42%; }
+  .agent-studio .as-history li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .25rem .75rem; }
+  .agent-studio .as-history time { grid-column: 2; margin: 0; }
+  .agent-studio .as-languages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
+  .agent-studio .as-languages label { flex-direction: column; padding: .6rem .25rem; font-size: .84rem; text-align: center; }
   .agent-studio .as-tools:has(> :nth-child(6)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .agent-studio .as-tools button { flex: 1 1 42%; padding-inline: .45rem; }
-  .agent-studio .as-page-heading .as-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .agent-studio .as-top .as-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .agent-studio .as-top .as-identity > button { flex-shrink: 0; }
+  .agent-studio .as-top .as-identity > div { flex: 1 1 100%; min-width: 0; }
+  .agent-studio .as-body .as-actions > :is(button,select) { flex: 1 1 auto; }
 }
 
 /* Keep the existing navigation reachable without pushing the editor below the first screen. */
@@ -218,7 +292,7 @@
   .app-shell[data-studio-active] .nav-item { min-height: 40px; justify-content: center; padding: .5rem; }
 }
 
-.agent-studio .as-phrase-row { display: grid; grid-template-columns: minmax(7rem,auto) 1fr auto; align-items: center; gap: .55rem; }
+.agent-studio .as-phrase-row { display: grid; grid-template-columns: minmax(7rem,auto) minmax(0,1fr) 40px; align-items: center; gap: .55rem; }
 .agent-studio .as-phrase-row input, .agent-studio .as-phrase-row select { min-width: 0; }
 .agent-studio .as-actions > select { width: auto; }
 .agent-studio .as-phrase-status { border-top: 1px solid var(--line); padding-top: 1rem; display: grid; gap: .7rem; }

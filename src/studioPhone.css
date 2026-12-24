@@ -53,6 +53,7 @@
 .studio-phone .sp-confirm { display: flex; flex-wrap: wrap; gap: .5rem; }
 .studio-phone .sp-confirm button { flex: 1 1 5rem; padding-inline: .4rem; }
 .studio-phone button.sp-answer { color: color-mix(in srgb, var(--green-ink) 88%, var(--ink)); background: var(--green-soft); border-color: transparent; }
+.studio-phone button.sp-answer:hover:enabled { border-color: var(--green-ink); }
 .studio-phone button.sp-end { color: color-mix(in srgb, var(--pink-ink) 88%, var(--ink)); background: var(--pink-row); border-color: var(--pink-soft); }
 .studio-phone button.sp-end:hover:enabled { background: var(--pink-soft); }
 .studio-phone .sp-pad { gap: .55rem; }
@@ -108,6 +109,26 @@
 .studio-phone .sp-metrics dt, .studio-phone .sp-metrics small { font-size: .73rem; color: var(--as-muted); }
 .studio-phone .sp-metrics dd { margin: .12rem 0 0; font-weight: 600; font-size: .86rem; font-variant-numeric: tabular-nums; }
 .studio-phone .sp-metrics small { display: block; margin-top: .55rem; }
+.studio-phone .sp-check {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+  background: var(--surface-alt);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 1rem;
+}
+.studio-phone .sp-check > button { justify-self: start; }
+.studio-phone .sp-check [aria-live]:empty { display: none; }
+.studio-phone .sp-check [aria-live]:not(:empty) { display: grid; gap: .65rem; font-size: .9rem; }
+.studio-phone .sp-check [role="alert"] { color: var(--pink-ink); }
+.studio-phone .sp-check [role="status"] { color: var(--blue-ink); }
+.studio-phone .sp-check .sp-metrics {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.studio-phone .sp-check .sp-metrics dl { margin-top: .65rem; }
 .studio-phone .sc-setup .sc-model { overflow-wrap: anywhere; }
 .studio-phone .sc-setup select { max-width: 100%; min-width: 0; }
 @container studio (max-width: 710px) {
