@@ -14,6 +14,8 @@ const labels = {
   checking: ["Testing speech recognition without the microphone…", "Проверяю распознавание без микрофона…", "Ստուգում եմ խոսքի ճանաչումն առանց խոսափողի…"],
   checked: ["Streaming transcript", "Результат потокового распознавания", "Հոսքային ճանաչման արդյունքը"],
   explain: ["Send up to 10 seconds of the last reply back to the speech server. No message will be submitted.", "На речевой сервер уйдут до 10 секунд последней озвучки. Сообщение в чат не отправится.", "Վերջին պատասխանի մինչև 10 վայրկյանը կուղարկվի խոսքի սերվերին։ Զրույցում հաղորդագրություն չի ուղարկվի։"],
+  preparedVoice: ["Prepared phrase", "Готовая фраза", "Պատրաստի արտահայտություն"],
+  liveVoice: ["Live speech", "Синтез в реальном времени", "Ուղիղ ձայնարկում"],
   first: ["First audio", "Начало звука", "Ձայնի սկիզբ"],
   final: ["ASR finalization", "Завершение ASR", "ASR-ի ավարտ"],
   elapsed: ["Turn to audio", "От отправки до звука", "Ուղարկումից մինչև ձայն"],
@@ -105,7 +107,7 @@ export function StudioVoice({ref, api, answer, busy, hasText, seconds, onTranscr
   const handsFree = useRef(false);
   const [preview, setPreview] = useState("");
   const [checkResult, setCheckResult] = useState("");
-  const [timing, setTiming] = useState<{asr?:number; first?:number; elapsed?:number}>({});
+  const [timing, setTiming] = useState<{asr?:number; first?:number; elapsed?:number; source?:string | null}>({});
   const sentAt = useRef<number | undefined>(undefined);
   const mic = useRef<AbortController | null>(null);
   const vad = useRef<LiveVad | undefined>(undefined);
@@ -269,23 +271,25 @@ export function StudioVoice({ref, api, answer, busy, hasText, seconds, onTranscr
       if (answer.messages.length && (manual || read)) {
         setStatus("preparing");
         const began = performance.now();
+        let source: string | null = null;
+        const identify = (value: string | null) => { source = value; };
         const started = () => {
           if (signal.aborted) return;
           const now = performance.now();
           const elapsed = sentAt.current == null ? undefined : Math.round(now - sentAt.current);
-          if (!manual) setTiming(previous => ({...previous, first: Math.round(now - began), elapsed}));
+          if (!manual) setTiming(previous => ({...previous, first: Math.round(now - began), elapsed, source}));
           sentAt.current = undefined;
           setStatus("playing");
         };
         if (!cached.current && live) {
-          const stream = await api.pcm(signal, answer);
+          const stream = await api.pcm(signal, answer, identify);
           if (signal.aborted) return;
           if (stream) {
             const replay = await playPcm(stream, signal, started);
             if (!signal.aborted) cached.current = replay;
           }
         } else {
-          const blob = cached.current ?? await api.speak(signal, answer);
+          const blob = cached.current ?? await api.speak(signal, answer, identify);
           if (signal.aborted) return;
           if (blob) {
             cached.current = blob;
@@ -350,6 +354,8 @@ export function StudioVoice({ref, api, answer, busy, hasText, seconds, onTranscr
     {preview && <div className="sc-voice-preview" dir="auto">{preview}</div>}
     {checkResult && <div className="sc-voice-preview"><strong>{t("checked")}</strong> <span dir="auto">{checkResult}</span></div>}
     <div className="sc-voice-timings">
+      {(timing.source === "prepared" || timing.source === "live") &&
+        <small>{t(timing.source === "prepared" ? "preparedVoice" : "liveVoice")}</small>}
       {(["asr", "first", "elapsed"] as const).map(k => timing[k] != null &&
         <small key={k}>{t(k === "asr" ? "final" : k)} {timing[k]} {t("ms")}</small>)}
       {live && active && cached.current && !continuous && !processing && !speaking &&

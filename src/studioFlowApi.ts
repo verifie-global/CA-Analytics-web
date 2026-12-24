@@ -8,7 +8,8 @@ export function workflowApi(settings: AppSettings, agent: StudioAgent) {
   function call<T>(path: string, method: string, signal: AbortSignal, data?: unknown, revision?: number) {
     return request<T>(settings, root + path, {
       method, signal, cache: "no-store", credentials: "omit", redirect: "error",
-      headers: { "Content-Type": "application/json", ...(revision == null ? {} : { "If-Match": '"' + revision + '"' }) },
+      headers: { "Content-Type": "application/json",
+        ...(path === "/publish" ? { "X-Agent-Revision": String(agent.revision) } : {}), ...(revision == null ? {} : { "If-Match": '"' + revision + '"' }) },
       body: typeof data === "string" ? data : JSON.stringify(data),
     });
   }

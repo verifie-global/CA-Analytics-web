@@ -14,6 +14,7 @@ export type AgentDraft = {
   autoDetectLanguage: boolean;
   greeting: Record<StudioLanguage, string>;
   goodbye: Record<StudioLanguage, string>;
+  commonPhrases?: { language: StudioLanguage; text: string }[];
   temperature: number;
   maxTurns: number;
   maxDurationSeconds: number;

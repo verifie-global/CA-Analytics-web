@@ -167,3 +167,57 @@ describe("Agent Studio", () => {
     expect(button(label)).toBeTruthy();
   });
 });
+
+describe("Common phrases", () => {
+  it("saves fixed multilingual replies and publishes only the saved agent revision", async () => {
+    const edits: unknown[] = [];
+    const posted: string[] = [];
+    const draft = { ...initial.draft, processingMode: "approvedExternal", supportedLanguages: ["en", "hy"] };
+    mount((path, init) => {
+      if (init.method === "PUT") {
+        const value = JSON.parse(String(init.body));
+        edits.push(value.commonPhrases);
+        return json({ ...initial, draft: value, revision: 4 });
+      }
+      if (path.endsWith("/phrases/publish")) {
+        posted.push(path + " " + new Headers(init.headers).get("If-Match"));
+        return json({ agentRevision: 4, states: ["ready", "failed"] });
+      }
+      if (path.endsWith("/phrases")) return json({ agentRevision: 4, states: ["draft", "draft"] });
+      return json([{ ...initial, draft }]);
+    });
+    await screen.findByDisplayValue("Help desk");
+    click("Common phrases");
+    click("+ Add phrase");
+    change("Phrase 1", "Hello!");
+    click("+ Add phrase");
+    change("Phrase 2", "Hello!");
+    click("Save draft");
+    expect((await screen.findByRole("alert")).textContent).toContain("distinct");
+    expect(edits).toEqual([]);
+    change("Phrase 2", "Բարև ձեզ։");
+    const selects = screen.getAllByRole("combobox");
+    fireEvent.change(selects[selects.length - 1], { target: { value: "hy" } });
+    click("Save draft");
+    fireEvent.click(await screen.findByText("Publish phrases"));
+    expect(edits).toEqual([[{ language: "en", text: "Hello!" }, { language: "hy", text: "Բարև ձեզ։" }]]);
+    await screen.findByText("Retry failed phrases");
+    expect(posted).toEqual(['/api/companies/7/agent-studio/agents/' + initial.id + '/phrases/publish "4"']);
+    expect(screen.getByText("Live speech")).toBeTruthy();
+    expect(screen.getByText("Verified · 1/2")).toBeTruthy();
+    click("Remove phrase 2");
+    expect(screen.queryByText("Retry failed phrases")).toBeNull();
+  });
+
+  it("does not offer synthesis for local-only drafts or accept a template", async () => {
+    const { fetchMock } = mount(() => json([{ ...initial, draft: { ...initial.draft,
+      commonPhrases: [{ language: "en", text: "Hello!" }] } }]));
+    await screen.findByDisplayValue("Help desk");
+    click("Common phrases");
+    expect(screen.getByText(/requires company voice access/)).toBeTruthy();
+    change("Phrase 1", "Hello {customer}!");
+    click("Save draft");
+    expect((await screen.findByRole("alert")).textContent).toContain("variables");
+    expect(fetchMock.mock.calls.some(([url, init]) => String(url).includes("/phrases") || init?.method === "PUT")).toBe(false);
+  });
+});

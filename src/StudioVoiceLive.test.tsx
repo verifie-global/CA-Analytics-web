@@ -29,7 +29,7 @@ async function start() {
   vi.stubGlobal("fetch",vi.fn(async (url:string,init:RequestInit) => {
     if (url.endsWith("/chat")) return Response.json({agentRevision:2, workflowRevision:1,workflowValid:true,
       llmReady:false,voiceReady:true, voiceEngine:"pocket"});
-    if (url.endsWith("/speak")) return new Response(new Uint8Array(80),{headers:{"Content-Type":"application/octet-stream"}});
+    if (url.endsWith("/speak")) return new Response(new Uint8Array(80),{headers:{"Content-Type":"application/octet-stream","X-Studio-Speech":turns.length ? "live" : "prepared"}});
     if (url.endsWith("/turn")) turns.push(JSON.parse(String(init.body)));
     return Response.json({sessionId:"s",turn:turns.length, language:"en",status:"waiting",intent:"start",
       messages:["Welcome"], actions:[], steps:[],variables:{},source:"local",elapsedMs:1,llmMs:0});
@@ -57,6 +57,7 @@ afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.resetAllMocks();});
 
 it("ignores clicks, interrupts on sustained speech, streams before end and submits only final",async()=>{
   const {view,turns,push,frame} = await start();
+  expect(screen.getByText("Prepared phrase")).toBeTruthy();
   const output = play.mock.calls[0][1];
   act(()=>{frame(signal);for(let i=0;i<28;i++) frame(quiet);});
   expect(output.aborted).toBe(false);
@@ -67,6 +68,7 @@ it("ignores clicks, interrupts on sustained speech, streams before end and submi
   expect(turns).toHaveLength(0);
   await act(async()=>{for(let i=0;i<50;i++) frame(quiet);});
   await waitFor(()=>expect(play).toHaveBeenCalledTimes(2));
+  expect(await screen.findByText("Live speech")).toBeTruthy();
   expect(turns).toEqual([{sessionId:"s",turn:0,text:"final"}]);
   expect(mic).toHaveBeenCalledOnce();
   expect(mic.mock.calls[0][0].aborted).toBe(false);

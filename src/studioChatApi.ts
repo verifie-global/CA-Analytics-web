@@ -27,11 +27,12 @@ export function studioChatApi(settings: AppSettings, agent: StudioAgent) {
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       return url.href;
     },
-    pcm: (signal: AbortSignal, {sessionId,turn}: ChatReply) =>
+    pcm: (signal: AbortSignal, {sessionId,turn}: ChatReply, source?: (value: string | null) => void) =>
       callStudio<ReadableStream<Uint8Array> | undefined>(settings, agent.companyId, root + "/speak", {
         method: "POST", signal, headers: { "Content-Type": "application/json", Accept: "application/octet-stream" },
         body: JSON.stringify({sessionId, turn}),
       }, async response => {
+        source?.(response.headers.get("X-Studio-Speech"));
         if (response.headers.get("content-type")?.split(";")[0] !== "application/octet-stream" || !response.body)
           throw new Error("Expected PCM stream");
         return response.body;
@@ -40,11 +41,12 @@ export function studioChatApi(settings: AppSettings, agent: StudioAgent) {
       callStudio<{text: string}>(settings, agent.companyId,
         root + "/transcribe?sessionId=" + encodeURIComponent(reply.sessionId) + "&turn=" + reply.turn,
         { method: "POST", signal, headers: { "Content-Type": "audio/wav" }, body: audio }),
-    speak: (signal: AbortSignal, {sessionId, turn}: ChatReply) =>
+    speak: (signal: AbortSignal, {sessionId, turn}: ChatReply, source?: (value: string | null) => void) =>
       callStudio<Blob | undefined>(settings, agent.companyId, root + "/speak", {
         method: "POST", signal, headers: { "Content-Type": "application/json", Accept: "audio/wav" },
         body: JSON.stringify({sessionId, turn}),
       }, async response => {
+        source?.(response.headers.get("X-Studio-Speech"));
         if (response.headers.get("content-type")?.split(";")[0] !== "audio/wav") throw new Error("Unexpected audio");
         const blob = await response.blob();
         if (blob.size <= 44 || blob.size > 4320044) throw new Error("Invalid audio size");

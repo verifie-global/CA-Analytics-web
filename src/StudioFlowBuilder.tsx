@@ -5,6 +5,7 @@ import type { RequestError } from "./api";
 import type { AppSettings } from "./types";
 import type { StudioAgent } from "./agentStudioApi";
 import { studioMessages } from "./agentStudioMessages";
+import { PhraseStatus } from "./StudioPhrases";
 import { workflowApi } from "./studioFlowApi";
 import { studioToolsApi } from "./studioToolsApi";
 import { flowText, type FlowMessage } from "./studioFlowMessages";
@@ -337,6 +338,10 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
               <p className="as-hint">{t("internal")}</p>
               <button type="button" className="as-primary" disabled={locked || dirty || !record.revision || record.versions[0]?.action === "published"}
                 onClick={() => persist("publish")}>{t("publish")}</button>
+              {!!agent.draft.commonPhrases?.length && !agent.archived && <>
+                {agent.draft.processingMode === "approvedExternal" && <p className="as-hint">{s("phraseAuto")}</p>}
+                <PhraseStatus key={record.revision} settings={settings} agent={agent} onUnauthorized={onUnauthorized} compact />
+              </>}
               {!record.versions.length ? <p>{t("noVersions")}</p> : dirty && <p>{t("checkSaved")}</p>}
               {record.versions.map(v => <div className="wf-version" key={v.revision}>
                 <strong>v{v.revision} · {t(v.action)}</strong>

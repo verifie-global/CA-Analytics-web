@@ -8,6 +8,7 @@ import {
 } from "./agentStudioApi";
 import { studioMessages, type StudioMessage } from "./agentStudioMessages";
 import "./agentStudio.css";
+import { PhraseStatus, StudioPhrases, validPhrases } from "./StudioPhrases";
 import { flowText } from "./studioFlowMessages";
 import { chatText } from "./studioChatMessages";
 
@@ -22,7 +23,7 @@ type Props = {
 };
 
 const languages: StudioLanguage[] = ["hy", "ru", "en"];
-const sections = ["profile", "messages", "settings", "history"] as const;
+const sections = ["profile", "messages", "phrases", "settings", "history"] as const;
 type Section = typeof sections[number];
 type Editor = { original: StudioAgent | null; initial: AgentDraft; draft: AgentDraft };
 type FieldsProps = { draft: AgentDraft; change: (patch: Partial<AgentDraft>) => void };
@@ -65,6 +66,7 @@ function failure(error: unknown, onUnauthorized: Props["onUnauthorized"], fallba
 }
 
 function validate(draft: AgentDraft): [Section, StudioMessage] | undefined {
+  if (!validPhrases(draft)) return ["phrases", "phraseInvalid"];
   if (!draft.name.trim()) return ["profile", "requiredName"];
   if (draft.fallback === "transfer" && !draft.transferTarget.trim()) return ["settings", "requiredTarget"];
   if (!Number.isFinite(draft.temperature) || draft.temperature < 0 || draft.temperature > 2 ||
@@ -540,6 +542,10 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
             {archived && <p className="as-notice">{t("archivedHint")}</p>}
             {section === "profile" && <fieldset className="as-fields" disabled={locked}><ProfileFields {...fields} /></fieldset>}
             {section === "messages" && <MessageFields {...fields} disabled={locked} />}
+            {section === "phrases" && <>
+              <StudioPhrases {...fields} disabled={locked} />
+              {agent && !dirty && !locked && <PhraseStatus settings={settings} agent={agent} onUnauthorized={onUnauthorized} />}
+            </>}
             {section === "settings" && <fieldset className="as-fields" disabled={locked}><SettingsFields {...fields} /></fieldset>}
             {section === "history" && agent && <AgentHistory key={agent.revision}
               settings={settings} agent={agent} onUnauthorized={onUnauthorized} />}
