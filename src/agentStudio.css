@@ -46,7 +46,6 @@
 .agent-studio .as-row, .agent-studio .as-alert { justify-content: space-between; }
 .agent-studio .as-top { gap: 1rem; margin-bottom: 1.25rem; }
 .agent-studio .as-top select { width: auto; max-width: min(250px,100%); }
-.agent-studio .as-company { font-size: .83rem; color: var(--as-muted); }
 .agent-studio .as-layout {
   display: grid;
   grid-template-columns: clamp(240px, 28%, 330px) minmax(0, 1fr);

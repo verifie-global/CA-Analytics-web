@@ -312,7 +312,6 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   const dirty = Boolean(editor && JSON.stringify(editor.draft) !== JSON.stringify(editor.initial));
   const locked = !section || !writable(section) || busy || Boolean(agent?.archived);
   const loading = !agents && !loadError;
-  const currentCompany = companies.find(item => item.id === companyId);
 
   function open(next?: StudioAgent, initial?: AgentDraft) {
     const draft = next?.draft ?? initial;
@@ -525,10 +524,10 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
         <p>{t("subtitle")}</p>
       </div>
       <div className="as-actions">
-        {companies.length > 1 ? <select aria-label={t("company")} value={companyId ?? ""} disabled={busy}
+        {companies.length > 1 && <select aria-label={t("company")} value={companyId ?? ""} disabled={busy}
           onChange={event => changeCompany(Number(event.target.value))}>
           {companies.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
-        </select> : currentCompany && <span className="as-company">{currentCompany.name}</span>}
+        </select>}
         {canGenerate && (
         <button className="secondary-button" type="button" disabled={busy || !agents} onClick={() => leave(() => setGenerator("create"))}>{generatorText(locale)("create")}</button>
         )}

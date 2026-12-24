@@ -127,6 +127,7 @@ describe("Agent Studio", () => {
     const { fetchMock, onDirtyChange } = mount(() => json([initial, next]), [home, other]);
     await screen.findByDisplayValue("Help desk");
     expect(screen.queryByLabelText("Company")).toBeNull();
+    expect(screen.queryByText(home.name)).toBeNull();
     expect(screen.queryByText(other.name)).toBeNull();
     change("Agent name", "Unpublished changes");
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
