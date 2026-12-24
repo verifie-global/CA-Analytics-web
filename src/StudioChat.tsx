@@ -9,6 +9,7 @@ import { studioChatApi, type ChatOptions, type ChatReply, type ChatStart, type C
 import { chatText, intentTitle, type ChatLabel } from "./studioChatMessages";
 import { VoiceConsent, StudioVoice, type VoiceControls } from "./StudioVoice";
 import { useSessionPhrases } from "./studioPreload";
+import { StudioIncomingTest } from "./StudioIncomingTest";
 import "./studioChat.css";
 
 type Props = {
@@ -357,6 +358,9 @@ function ChatSession({ settings, agent, onExit, onUnauthorized, restart }: Props
           </dl>
           <p className="as-notice">{wf("safe")}</p>
         </section>
+        {!answer && voice && options.voiceReady && !blocked && !agent.archived &&
+          <StudioIncomingTest key={mode + language} api={api} options={options} mode={mode} language={language}
+            disabled={busy} onError={fail} />}
         {answer && <Diagnostics answer={answer} />}
       </aside>
     </div>}

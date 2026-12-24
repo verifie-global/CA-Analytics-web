@@ -117,3 +117,59 @@ it("never waits for a stalled preload to start the session and cancels on exit",
   view.unmount();
   expect(signal?.aborted).toBe(true);
 });
+
+it("runs a separate server phone test after consent and displays measured delays",async()=>{
+  const {calls} = mount();
+  expect(screen.queryByText("Simulate incoming call")).toBeNull();
+  const original = fetch;
+  const inputs: unknown[] = [];
+  vi.stubGlobal("fetch",(url:string,init:RequestInit)=>{
+    if (!url.endsWith("/incoming-test")) return original(url,init);
+    const body = JSON.parse(String(init.body));
+    inputs.push(body);
+    const canceled = body.scenario === "abandon";
+    return Promise.resolve(Response.json({
+      source:canceled ? "abandoned" : "preloaded",ringMs:750,setupMs:22.13,
+      firstPacketMs:canceled ? null : 13.06,firstSignalMs:canceled ? null : 33.7,
+      codec:"PCMU",sampleRate:8000,frameMs:20,packets:canceled ? 0 : 117,
+    }));
+  });
+  const consent = await screen.findByRole("checkbox",{name:/Enable voice/});
+  fireEvent.click(consent);
+  await screen.findByText(/Phrases ready in this session/);
+  click("Simulate incoming call");
+  await screen.findByText("Preloaded during ringing");
+  expect(screen.getByText("13.1 ms")).toBeTruthy();
+  expect(screen.getByText("33.7 ms")).toBeTruthy();
+  expect(inputs).toEqual([{scenario:"ring",agentRevision:2,workflowRevision:1,
+    language:"en",mode:"workflow",voiceConsent:true}]);
+  fireEvent.change(screen.getByRole("combobox",{name:/Call scenario/}),{target:{value:"abandon"}});
+  expect(screen.queryByText("33.7 ms")).toBeNull();
+  click("Simulate incoming call");
+  await screen.findByText("Ended before answer");
+  expect(screen.queryByText("Answer to first packet")).toBeNull();
+  expect(inputs[1]).toMatchObject({scenario:"abandon"});
+  expect(calls).toEqual(["","/preload"]);
+  fireEvent.click(consent);
+  expect(screen.queryByText("Incoming call test")).toBeNull();
+});
+
+it("stops an in-flight phone test on cancellation and clears it on exit",async()=>{
+  const {view} = mount();
+  const original = fetch;
+  const signals: AbortSignal[] = [];
+  vi.stubGlobal("fetch",(url:string,init:RequestInit)=>{
+    if (!url.endsWith("/incoming-test")) return original(url,init);
+    signals.push(init.signal!);
+    return new Promise((_,reject) => init.signal!.addEventListener("abort",()=>reject(new Error("cancelled"))));
+  });
+  fireEvent.click(await screen.findByRole("checkbox",{name:/Enable voice/}));
+  await screen.findByText(/Phrases ready in this session/);
+  click("Simulate incoming call");
+  click("Stop test");
+  expect(signals[0].aborted).toBe(true);
+  await screen.findByText("Simulate incoming call");
+  click("Simulate incoming call");
+  view.unmount();
+  expect(signals[1].aborted).toBe(true);
+});

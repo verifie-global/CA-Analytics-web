@@ -141,3 +141,14 @@
   .studio-chat .sc-setup .as-primary { width: 100%; }
   .studio-chat .sc-head .as-identity { flex-basis: 135px; }
 }
+
+.studio-chat .sc-phone :is(label, [role="status"]) {
+  display: grid;
+  gap: .55rem;
+  margin-top: .85rem;
+  font-size: .85rem;
+}
+.studio-chat .sc-phone select { min-width: 0; width: 100%; }
+.studio-chat .sc-phone button { margin-top: .85rem; width: 100%; }
+.studio-chat .sc-phone [role="status"]:empty { display: none; }
+.studio-chat .sc-phone dl { grid-template-columns: 1fr auto; }
