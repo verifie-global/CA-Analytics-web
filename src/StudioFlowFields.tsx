@@ -1,7 +1,8 @@
 import { useId, useRef, useState } from "react";
 import type { StudioLanguage } from "./agentStudioApi";
+import { studioMessages } from "./agentStudioMessages";
 import {
-  kindTitle, link, ports, portTitle, type FlowConfig, type FlowNode, type FlowVariable, type WorkflowDocument,
+  kindTitle, link, ports, portTitle, type FlowConfig, type FlowNode, type FlowTranslations, type FlowVariable, type WorkflowDocument,
 } from "./studioFlowModel";
 import "./studioFlowFields.css";
 
@@ -28,6 +29,19 @@ const copy = {
   message: ["Message", "Сообщение", "Հաղորդագրություն"],
   prompt: ["Question", "Вопрос", "Հարց"],
   closing: ["Closing message (optional)", "Прощание (необязательно)", "Հրաժեշտի խոսք (ըստ ցանկության)"],
+  texts: ["Message translations", "Переводы сообщения", "Հաղորդագրության թարգմանություններ"],
+  labels: ["Action names", "Названия действия", "Գործողության անվանումներ"],
+  displayValues: ["Display values", "Отображаемые значения", "Ցուցադրվող արժեքներ"],
+  fallback: ["Leave a field blank to use the original.", "Для исходного варианта оставьте поле пустым.", "Սկզբնական տարբերակն օգտագործելու համար դաշտը թողեք դատարկ։"],
+  translateHint: ["The agent uses the version in the customer’s language. Keep variable names unchanged.",
+    "Агент выбирает текст на языке клиента. Имена переменных оставляйте без изменений.",
+    "Գործակալն ընտրում է հաճախորդի լեզվով տեքստը։ Փոփոխականների անունները թողեք անփոփոխ։"],
+  labelHint: ["Customers see the name in their language. The alias stays the same.",
+    "Клиент видит название на своём языке. Имя инструмента или очереди не меняется.",
+    "Հաճախորդը տեսնում է անվանումն իր լեզվով։ Գործիքի կամ հերթի անունը չի փոխվում։"],
+  displayHint: ["Only messages use these translations. Conditions and API requests use the original value.",
+    "Переводы видны только в сообщениях. Условия и запросы к API используют исходное значение.",
+    "Թարգմանությունները միայն հաղորդագրությունների համար են։ Պայմաններն ու API հարցումները կիրառում են սկզբնական արժեքը։"],
   insert: ["Insert variable", "Вставить переменную", "Տեղադրել փոփոխական"],
   variables: ["Manage variables", "Управление переменными", "Կառավարել փոփոխականները"],
   variable: ["Variable", "Переменная", "Փոփոխական"],
@@ -94,15 +108,23 @@ const reserved = new Set(["prototype", "constructor", "tostring", "valueof", "ha
 const identifier = /^[A-Za-z][A-Za-z0-9_]{0,47}$/;
 const takesLiteral = (node: FlowNode) => ["set_variable", "condition", "switch"].includes(node.kind);
 const isContact = (type: FlowVariable["type"]) => type === "phone" || type === "email";
+const languages = ["en", "hy", "ru"] as const;
 
 function renameReferences(node: FlowNode, oldName: string, name: string) {
   const config = node.config;
-  const text = config.text?.replace(/\{\{(\s*)([a-zA-Z][a-zA-Z0-9_]*)(\s*)\}\}/g,
+  const rename = (value?: string) => value?.replace(/\{\{(\s*)([a-zA-Z][a-zA-Z0-9_]*)(\s*)\}\}/g,
     (match, left, key, right) => key === oldName ? "{{" + left + name + right + "}}" : match);
-  if (config.field !== oldName && text === config.text) return node;
+  const text = rename(config.text);
+  let texts = config.texts;
+  for (const language of languages) {
+    const value = rename(config.texts?.[language]);
+    if (value !== config.texts?.[language]) texts = { ...texts, [language]: value };
+  }
+  if (config.field !== oldName && text === config.text && texts === config.texts) return node;
   const next = { ...config };
   if (config.field === oldName) next.field = name;
   if (text !== undefined) next.text = text;
+  if (texts) next.texts = texts;
   return { ...node, config: next };
 }
 
@@ -121,7 +143,8 @@ function VariableForm({ doc, onChange, locale, original, close }: EditorProps & 
     nodes.some(node => takesLiteral(node) && node.config.field === name);
   const error = !identifier.test(name) ? "format" : reserved.has(name.toLowerCase()) ? "reserved"
     : doc.variables.some(item => item !== original && item.name === name) ? "conflict"
-    : protectedField ? "secure" : nodes.some(node => (node.config.text?.length ?? 0) > 2000) ? "limit" : null;
+    : protectedField ? "secure" : nodes.some(({ config }) => (config.text?.length ?? 0) > 2000 ||
+      languages.some(language => (config.texts?.[language]?.length ?? 0) > 2000)) ? "limit" : null;
 
   return <form className="sf-field-stack sf-variable-edit" noValidate autoComplete="off" onSubmit={event => {
     event.preventDefault();
@@ -200,10 +223,72 @@ function Literal({ label, value, type, t, change }: {
   </label>;
 }
 
+function MessageField({ label, value, variableOptions, insertLabel, language, onChange }: {
+  label: string; value: string; variableOptions: React.ReactNode[]; insertLabel: string;
+  language?: StudioLanguage; onChange: (text: string) => void;
+}) {
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  function insert(name: string) {
+    const input = textarea.current;
+    if (!input || !name) return;
+    const token = "{{" + name + "}}";
+    const start = input.selectionStart;
+    const text = input.value.slice(0, start) + token + input.value.slice(input.selectionEnd);
+    if (text.length > 2000) return;
+    onChange(text);
+    input.focus();
+    queueMicrotask(() => input.setSelectionRange(start + token.length, start + token.length));
+  }
+  return <>
+    <label>{label}
+      <textarea value={value} ref={textarea} maxLength={2000} rows={language ? 3 : 4} lang={language}
+        onChange={event => onChange(event.target.value)} />
+    </label>
+    {variableOptions.length > 0 && <select aria-label={insertLabel} value="" onChange={event => insert(event.target.value)}>
+      <option value="" disabled>{insertLabel}</option>
+      {variableOptions}
+    </select>}
+  </>;
+}
+
+function TranslationFields({ type, locale, values, variableOptions, onChange }: {
+  type: "texts" | "labels" | "displayValues"; locale: StudioLanguage; values?: FlowTranslations;
+  variableOptions: React.ReactNode[]; onChange: (values?: FlowTranslations) => void;
+}) {
+  const t = messages(locale);
+  const names = studioMessages(locale);
+  const translated = languages.filter(language => values?.[language]?.trim());
+  function edit(language: StudioLanguage, text: string) {
+    const next: FlowTranslations = {};
+    for (const key of languages) {
+      const value = key === language ? text : values?.[key];
+      if (value?.trim()) next[key] = value;
+    }
+    onChange(Object.keys(next).length ? next : undefined);
+  }
+  return <details className="sf-translations">
+    <summary>{t(type)} · {translated.length}/{languages.length}</summary>
+    <div className="sf-field-stack">
+      <small>{t(type === "texts" ? "translateHint" : type === "labels" ? "labelHint" : "displayHint")} {t("fallback")}</small>
+      {languages.map(language => {
+        const label = names(language);
+        const value = values?.[language] ?? "";
+        return type === "texts" ?
+          <MessageField key={language} language={language} value={value} label={label}
+            variableOptions={variableOptions} insertLabel={t("insert") + " · " + label}
+            onChange={text => edit(language, text)} /> :
+          <label key={language}>{label}
+            <input lang={language} value={value} maxLength={type === "labels" ? 120 : 256}
+              onChange={event => edit(language, event.target.value)} />
+          </label>;
+      })}
+    </div>
+  </details>;
+}
+
 export function FlowInspector({ doc, locale, disabled, node, onChange, onDelete, onDuplicate, onVariables, aliases = [] }: InspectorProps) {
   const toolList = useId();
   const t = messages(locale);
-  const textarea = useRef<HTMLTextAreaElement>(null);
   const { kind, config, id } = node;
   const title = kindTitle(kind, locale);
   const field = doc.variables.find(item => item.name === config.field);
@@ -224,17 +309,6 @@ export function FlowInspector({ doc, locale, disabled, node, onChange, onDelete,
   function change(patch: FlowConfig) {
     update({ ...node, config: { ...config, ...patch } });
   }
-  function insert(name: string) {
-    const input = textarea.current;
-    if (!input || !name) return;
-    const token = "{{" + name + "}}";
-    const start = input.selectionStart;
-    const text = input.value.slice(0, start) + token + input.value.slice(input.selectionEnd);
-    if (text.length > 2000) return;
-    change({ text });
-    input.focus();
-    queueMicrotask(() => input.setSelectionRange(start + token.length, start + token.length));
-  }
   function removeCase(index: number) {
     // Keep the destinations of the remaining cases when their port numbers shift.
     const next = { ...config, cases: cases.filter((_, i) => i !== index) };
@@ -248,6 +322,15 @@ export function FlowInspector({ doc, locale, disabled, node, onChange, onDelete,
   }
   const variableOptions = doc.variables.map(item =>
     <option key={item.name} value={item.name} disabled={restricted(item)}>{item.name} · {t(item.type)}</option>);
+  function translations(type: "texts" | "labels" | "displayValues") {
+    return <TranslationFields type={type} values={config[type]} locale={locale} variableOptions={variableOptions}
+      onChange={values => {
+        const next = { ...config };
+        if (values) next[type] = values;
+        else delete next[type];
+        update({ ...node, config: next });
+      }} />;
+  }
 
   return <fieldset className="sf-fields sf-field-stack" disabled={disabled}>
     <div className="sf-field-row">
@@ -258,14 +341,10 @@ export function FlowInspector({ doc, locale, disabled, node, onChange, onDelete,
     </label>
 
     {textField && <>
-      <label>{t(kind === "end" ? "closing" : kind === "send_message" ? "message" : "prompt")}
-        <textarea value={config.text ?? ""} ref={textarea} maxLength={2000} rows={4}
-          onChange={event => change({ text: event.target.value })} />
-      </label>
-      {doc.variables.length > 0 && <select aria-label={t("insert")} value="" onChange={event => insert(event.target.value)}>
-        <option value="" disabled>{t("insert")}</option>
-        {variableOptions}
-      </select>}
+      <MessageField label={t(kind === "end" ? "closing" : kind === "send_message" ? "message" : "prompt")}
+        value={config.text ?? ""} variableOptions={variableOptions} insertLabel={t("insert")}
+        onChange={text => change({ text })} />
+      {translations("texts")}
     </>}
 
     {(capture || literal) && <>
@@ -306,6 +385,7 @@ export function FlowInspector({ doc, locale, disabled, node, onChange, onDelete,
       </> : <Literal t={t} label={t("value")} value={config.value ?? ""} type={field?.type}
         change={value => change({ value })} />}
       <small>{t("privacy")}</small>
+      {kind === "set_variable" && translations("displayValues")}
     </>}
 
     {(kind === "api_request" || kind === "human_transfer") && <>
@@ -320,6 +400,7 @@ export function FlowInspector({ doc, locale, disabled, node, onChange, onDelete,
       </datalist>}
       {badAlias ? <small role="alert">{t("alias")}</small> :
         <small>{kind === "api_request" && aliases.includes(config.ref ?? "") ? t("boundTool") : t("simulated")}</small>}
+      {translations("labels")}
     </>}
 
     {!!exits.length && <div className="sf-field-stack sf-field-divider">

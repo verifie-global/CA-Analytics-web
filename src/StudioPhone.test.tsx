@@ -683,6 +683,21 @@ describe("Studio phone simulator", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
+  it("keeps each reply's language and reports the detected language after hangup", async () => {
+    mount(({ kind, sequence }) => kind === "answer" ? ok(answered)
+      : kind === "hangup" ? ok({ ...ring, sequence: sequence + 1, state: "ended", reason: "hangup", turns: 1 })
+      : ok({ ...answered, sequence: sequence + 1, turns: 1,
+          reply: { ...greeting, turn: 1, language: "hy", messages: ["Հաստատո՞ւմ եք։"] } }));
+    await connect();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "երկու" } });
+    click("Send");
+    expect((await screen.findByText("Հաստատո՞ւմ եք։")).lang).toBe("hy");
+    expect(screen.getByText("Choose a time").lang).toBe("en");
+    click("Hang up");
+    await appear("New call");
+    expect(screen.getByText("Armenian", { selector: "dd" })).toBeTruthy();
+  });
+
   it("never connects during ringing and records an unanswered outbound simulation", async () => {
     const { calls, onDirtyChange } = mount(() => ok({ ...ring, sequence: 1, direction: "outbound",
       state: "ended", reason: "noAnswer", ringMs: 5400, remainingMs: 0 }), options, { ...ring, direction: "outbound" });

@@ -12,7 +12,6 @@ vi.mock("./studioFlowApi", () => ({ workflowApi: () => api }));
 vi.mock("./i18n", () => ({ useI18n: () => ({ locale: "en", formatDate: () => "" }) }));
 vi.mock("./StudioFlowCanvas", () => ({ StudioFlowCanvas: () => null }));
 vi.mock("./StudioFlowFields", () => ({ FlowInspector: () => null, FlowVariables: () => null }));
-vi.mock("./StudioFlowTest", () => ({ FlowTest: () => null }));
 vi.mock("./StudioPhrases", () => ({ PhraseStatus: () => <span>Phrase availability</span> }));
 
 const agent: StudioAgent = {
@@ -28,7 +27,7 @@ async function mount(permissions: Permissions) {
   api.get.mockResolvedValue(record);
   api.publish.mockResolvedValue(record);
   api.rollback.mockResolvedValue(record);
-  api.simulate.mockResolvedValue({ steps: [] });
+  api.simulate.mockResolvedValue({ status: "completed", consumed: 0, steps: [{ nodeId: "end" }] });
   api.validate.mockResolvedValue({ issues: [] });
   const settings = { baseUrl: "https://studio.invalid", companyId: "7", userId: 8, userRole: "User",
     accessToken: "test-only", apiToken: "", permissions };
@@ -47,6 +46,17 @@ it("can simulate a workflow without editing or publishing it", async () => {
   expect(getButton("Publish to sandbox").disabled).toBe(true);
   expect(getButton("Restore as draft").disabled).toBe(true);
   expect(api.validate).not.toHaveBeenCalled();
+  expect(api.save).not.toHaveBeenCalled();
+});
+
+it("can preview a customer language independently of the editor language and saved draft", async () => {
+  await mount({ studioWorkflows: "read", "studioWorkflows.simulate": "write" });
+  fireEvent.click(getButton("Test run"));
+  const language = await screen.findByLabelText("Test language");
+  expect(api.simulate).toHaveBeenLastCalledWith(expect.any(AbortSignal), expect.any(Object), [], "en");
+  fireEvent.change(language, { target: { value: "hy" } });
+  fireEvent.click(screen.getAllByRole("button", { name: "Test run" })[0]);
+  await waitFor(() => expect(api.simulate).toHaveBeenLastCalledWith(expect.any(AbortSignal), expect.any(Object), [], "hy"));
   expect(api.save).not.toHaveBeenCalled();
 });
 

@@ -341,6 +341,8 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
       }
       const item = entry(result, event);
       if (result.reply) {
+        // A later hangup or transfer can carry no reply. Keep the last spoken language for the summary.
+        setLanguage(result.reply.language);
         const { turn, elapsedMs, llmMs, source } = result.reply;
         setMetrics(previous => ({ ...previous, reply: { turn, elapsedMs, llmMs, source },
           quickReply: source === "local" ? result.quickReply : undefined,

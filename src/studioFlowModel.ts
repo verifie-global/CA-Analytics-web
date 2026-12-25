@@ -5,8 +5,10 @@ export type FlowVariable = {
   type: "string" | "integer" | "boolean" | "date" | "time" | "phone" | "email";
   sensitive: boolean;
 };
+export type FlowTranslations = Partial<Record<StudioLanguage, string>>;
 export type FlowConfig = {
   text?: string; field?: string; value?: string; op?: string; ref?: string; cases?: string[];
+  texts?: FlowTranslations; labels?: FlowTranslations; displayValues?: FlowTranslations;
 };
 export type FlowNode = { id: string; kind: FlowKind; label: string; config: FlowConfig };
 export type FlowEdge = { from: string; port: string; to: string };

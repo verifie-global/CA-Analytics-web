@@ -76,6 +76,7 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
   const [error, setError] = useState("");
   const [issues, setIssues] = useState<FlowIssue[] | null>(null);
   const [result, setResult] = useState<FlowSimulation | null>(null);
+  const [testLanguage, setTestLanguage] = useState(agent.draft.defaultLanguage);
   const [cursor, setCursor] = useState(0);
   const [reload, setReload] = useState(0);
   const pending = useRef<AbortController | null>(null);
@@ -237,7 +238,7 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
           setIssues(checked.issues); setPanel("checks");
         };
       }
-      const trace = await api.simulate(signal, doc, replies);
+      const trace = await api.simulate(signal, doc, replies, testLanguage);
       return () => {
         setIssues([]); setPanel("trace"); setResult(trace); setCursor(trace.steps.length - 1);
         inputs.current = replies;
@@ -344,6 +345,7 @@ export function StudioFlowBuilder({ settings, agent, onExit, onDirtyChange, onUn
                 })}
             </div>}
             {panel === "trace" && <FlowTest doc={doc} locale={locale} result={result} cursor={cursor} disabled={!canSimulate}
+              key={testLanguage} language={testLanguage} onLanguage={language => { setTestLanguage(language); resetTest(); }}
               onCursor={setCursor} onReset={() => check(true)} onReply={value => check(true, [...inputs.current, value])} />}
             {panel === "versions" && <div className="wf-stack">
               <p className="as-hint">{t("internal")}</p>

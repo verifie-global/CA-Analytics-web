@@ -86,9 +86,65 @@ describe("Flow variable editor", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/Masked variables/);
     expect(current().variables[0].type).toBe("integer");
   });
+
+  it("protects references found only in translations and updates them on rename", () => {
+    const { current } = mount(workflow({
+      id: "n", kind: "send_message", label: "", config: {
+        text: "Hello", texts: { ru: "Гостей {{ count }}", hy: "Հյուրեր՝ {{count}}" },
+      },
+    }));
+    click("Edit count");
+    expect(screen.queryByRole("button", { name: "Remove count" })).toBeNull();
+    change("Variable name", "guests");
+    click("Apply");
+    expect(current().nodes[2].config).toEqual({
+      text: "Hello", texts: { ru: "Гостей {{ guests }}", hy: "Հյուրեր՝ {{guests}}" },
+    });
+  });
+
+  it("checks the length of translated messages when renaming a variable", () => {
+    const { current } = mount(workflow({
+      id: "n", kind: "send_message", label: "", config: {
+        text: "Hello", texts: { ru: "Я".repeat(1991) + "{{count}}" },
+      },
+    }));
+    click("Edit count");
+    change("Variable name", "numberOfGuests");
+    click("Apply");
+    expect(screen.getByRole("alert").textContent).toContain("2,000");
+    expect(current().variables[0].name).toBe("count");
+  });
 });
 
 describe("Flow node inspector", () => {
+  it.each(["send_message", "wait_for_input", "collect_data", "confirmation", "end"] as const)(
+    "edits and clears localized %s messages without changing the fallback", kind => {
+      const { current } = mount(workflow({ id: "n", kind, label: "", config: { text: "Original" } }), "n");
+      fireEvent.click(screen.getByText("Message translations · 0/3"));
+      change("Armenian", "Հյուրեր");
+      change("Russian", "Гостей");
+      change("Insert variable · Russian", "count");
+      expect(current().nodes[2].config).toEqual({ text: "Original", texts: { ru: "Гостей{{count}}", hy: "Հյուրեր" } });
+      change("Armenian", "  ");
+      expect(current().nodes[2].config.texts).toEqual({ ru: "Гостей{{count}}" });
+      change("Russian", "");
+      expect(current().nodes[2].config).toStrictEqual({ text: "Original" });
+    });
+
+  it.each(["api_request", "human_transfer"] as const)("keeps the %s alias and step label independent", kind => {
+    const { current } = mount(workflow({ id: "n", kind, label: "Service", config: { ref: "demo.ticket" } }), "n", "ru");
+    fireEvent.click(screen.getByText("Названия действия · 0/3"));
+    change("Армянский", "Հայտ");
+    expect(current().nodes[2]).toMatchObject({ label: "Service", config: { ref: "demo.ticket", labels: { hy: "Հայտ" } } });
+  });
+
+  it("keeps translated display values separate from raw values", () => {
+    const { current } = mount(workflow({ id: "n", kind: "set_variable", label: "", config: { field: "count", value: "2" } }), "n", "hy");
+    fireEvent.click(screen.getByText("Ցուցադրվող արժեքներ · 0/3"));
+    change("Ռուսերեն", "Два");
+    expect(current().nodes[2].config).toEqual({ field: "count", value: "2", displayValues: { ru: "Два" } });
+  });
+
   it("configures numeric branches and allows disconnecting one port without editing its sibling", () => {
     const { current, onDuplicate, onDelete, onVariables } = mount(workflow(
       { id: "n", kind: "condition", label: "", config: {} },

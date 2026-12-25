@@ -13,6 +13,13 @@ describe("Agent workflow authoring", () => {
       expect(ids.has(doc.start)).toBe(true);
       for (const node of doc.nodes) {
         expect(doc.positions[node.id]).toBeDefined();
+        if (node.config.text || node.kind === "api_request") {
+          const translations = node.kind === "api_request" ? node.config.labels : node.config.texts;
+          for (const language of ["en", "ru", "hy"] as const) {
+            if (language === locale) expect(translations?.[language]).toBeUndefined();
+            else expect(translations?.[language]).toBeTruthy();
+          }
+        }
         const outgoing = doc.edges.filter(edge => edge.from === node.id);
         expect(outgoing.map(e => e.port).sort()).toEqual(ports(node).sort());
         expect(outgoing.every(e => ids.has(e.to))).toBe(true);
@@ -73,4 +80,7 @@ it("scopes requests to the selected company and preserves the raw import body fo
     expect(options.headers).toHaveProperty("Authorization", "Bearer test");
     if (index) expect(options.headers).toHaveProperty("If-Match", '"' + (index - 1) + '"');
   }
+  const document = template("appointment", "en");
+  await api.simulate(signal, document, [], "hy");
+  expect(JSON.parse(String(fetchMock.mock.calls[4][1].body))).toEqual({ document, inputs: [], language: "hy" });
 });

@@ -1,5 +1,5 @@
 import { request } from "./api";
-import type { StudioAgent } from "./agentStudioApi";
+import type { StudioAgent, StudioLanguage } from "./agentStudioApi";
 import type { AppSettings } from "./types";
 import type { FlowRecord, FlowIssue, FlowSimulation, WorkflowDocument } from "./studioFlowModel";
 
@@ -23,7 +23,7 @@ export function workflowApi(settings: AppSettings, agent: StudioAgent) {
       call<FlowRecord>("/rollback", "POST", signal, { revision: source }, revision),
     validate: (signal: AbortSignal, doc: WorkflowDocument | string) =>
       call<{ issues: FlowIssue[] }>("/validate", "POST", signal, doc),
-    simulate: (signal: AbortSignal, document: WorkflowDocument, inputs: string[]) =>
-      call<FlowSimulation>("/simulate", "POST", signal, { document, inputs }),
+    simulate: (signal: AbortSignal, document: WorkflowDocument, inputs: string[], language?: StudioLanguage) =>
+      call<FlowSimulation>("/simulate", "POST", signal, { document, inputs, language }),
   };
 }

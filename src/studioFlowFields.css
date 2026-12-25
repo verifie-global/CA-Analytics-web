@@ -19,6 +19,19 @@
 }
 .agent-studio .sf-fields select { text-overflow: ellipsis; }
 .agent-studio .sf-fields textarea { resize: vertical; }
+.agent-studio .sf-translations {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.agent-studio .sf-translations summary {
+  cursor: pointer;
+  padding: .6rem .7rem;
+  color: var(--blue-ink);
+  font-size: .84rem;
+  font-weight: 600;
+}
+.agent-studio .sf-translations > .sf-field-stack { padding: 0 .7rem .7rem; gap: .6rem; }
 .agent-studio .sf-fields small { font-size: .8rem; line-height: 1.5; }
 .agent-studio .sf-fields [role="alert"] { color: var(--pink-ink); }
 .agent-studio .sf-fields [aria-invalid="true"] { border-color: var(--pink-ink); }

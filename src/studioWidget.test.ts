@@ -125,6 +125,22 @@ describe("embeddable Agent Studio chat", () => {
     expect(button("Start chat").disabled).toBe(true);
   });
 
+  it("follows the server language for confirmations, action warnings and the composer", async () => {
+    await start();
+    draft("Հեռախոսս չի միանում");
+    reply({ ...session, turn:1, language:"hy", messages:["Հաստատո՞ւմ եք։"], actions:["accepted","declined"] });
+    button("Send message").click();
+    await flush();
+    expect(find("textarea").getAttribute("placeholder")).toBe("Գրեք հաղորդագրություն");
+    expect(button("Մերժել")).toBeTruthy();
+    reply({ ...session, turn:2, language:"hy", messages:["Հա՞յտ"], actions:["execute","cancel"] });
+    button("Հաստատել").click();
+    await flush();
+    expect(body(3).action).toBe("accepted");
+    expect(button("Ուղարկել հարցումը")).toBeTruthy();
+    expect(find(".warning").textContent).toContain("Հաստատելուց առաջ");
+  });
+
   it("makes tool calls explicit, retries only with the same id and never retries uncertain actions", async () => {
     await start({actions:["accepted","declined","mockTool"]});
     expect(root.textContent).not.toContain("mockTool");
@@ -162,7 +178,7 @@ describe("embeddable Agent Studio chat", () => {
     await flush();
     expect(body(2).action).toBe("cancel");
     expect(find("[role=log] p:last-child").lang).toBe("hy");
-    expect(find("[role=status]").textContent).toBe("Chat ended");
+    expect(find("[role=status]").textContent).toBe("Զրույցն ավարտված է");
     expect(root.querySelector("textarea")).toBeNull();
     expect(request).toHaveBeenCalledTimes(3);
   });

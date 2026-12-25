@@ -22,6 +22,7 @@ const messages = {
   checkHint: ["Check connections, fields and paths to the end.", "Проверьте связи, поля и пути к завершению.", "Ստուգեք կապերը, դաշտերը և ելքի ուղիները։"],
   pass: ["All checks passed.", "Все проверки пройдены.", "Բոլոր ստուգումներն անցել են։"],
   trace: ["Test", "Тест", "Թեստ"],
+  testLanguage: ["Test language", "Язык теста", "Փորձարկման լեզու"],
   select: ["Select a step to edit its settings.", "Выберите шаг, чтобы его настроить.", "Ընտրեք քայլը՝ կարգավորելու համար։"],
   preset: ["Templates", "Шаблоны", "Ձևանմուշներ"],
   blank: ["Blank workflow", "Пустой сценарий", "Դատարկ սցենար"],

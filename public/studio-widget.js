@@ -357,7 +357,10 @@
           (op === "turn" && (data.sessionId !== session.id || data.turn <= session.turn)) ||
           !Array.isArray(data.messages) || data.messages.some(m => typeof m !== "string") ||
           !Array.isArray(data.actions)) throw new Error();
-      if (op === "turn") add(input.text ?? t(input.action), true);
+      // A typed or spoken turn may have changed the customer's language.
+      // Keep button history in the language seen when it was clicked.
+      if (op === "turn") add(input.text ?? t(input.action), true, input.text ? data.language : locale);
+      if (info.languages.includes(data.language)) locale = data.language;
       data.messages.forEach(message => add(message, false, data.language));
       draft = "";
       if (data.status !== "waiting") return finish();
