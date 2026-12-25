@@ -319,7 +319,8 @@ function Workspace({settings, onUnauthorized, onOpenCall, onChange, initialId, i
   if (seeRouting) tabs.push("notifications");
   if (seeHistory) tabs.push("history");
 
-  const [tab, setTab] = useState<Tab>(initialId || initialConversationId ? "inbox" : "overview");
+  const [tab, setTab] = useState<Tab>(initialId || initialConversationId ? "inbox" :
+    tabs.includes("churn") && new URLSearchParams(window.location.search).get("tab") === "churn" ? "churn" : "overview");
   const [filters, setFilters] = useState<AlertFilters>({conversationId: initialConversationId});
   const [directory, setDirectory] = useState<AlertDirectory>();
   const [data, setData] = useState<AlertPage>();

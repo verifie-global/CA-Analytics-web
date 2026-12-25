@@ -1,3 +1,4 @@
+import { DashboardPage } from "./DashboardPage";
 import { AlertsPage } from "./AlertsPage";
 import { AlertBell, AlertFilters, AlertMarkers, alertLabel, useAlertMarkers } from "./AlertLinks";
 import { useStudioConfirm } from "./useStudioConfirm";
@@ -82,7 +83,6 @@ import {
   DEFAULT_QA_SCORE_MAXIMUM,
   DEFAULT_QA_SCORING_MODE,
   formatQaScore,
-  formatQaScoreNumber,
 } from "./qaDisplay";
 import type {
   AppSettings,
@@ -106,14 +106,13 @@ import type {
 
 const AgentStudioPage = lazy(() => import("./AgentStudioPage").then(module => ({ default: module.AgentStudioPage })));
 const STORAGE_KEY = "ca-analytics-settings";
-const HEADER_GRAPHIC_STORAGE_KEY = "ca-analytics-header-graphic";
-const HEADER_GRAPHIC_COLLAPSED_STORAGE_KEY = "ca-analytics-header-graphic-collapsed";
 const SHOW_DEMO_CALL_MENU = false;
 const alertFromUrl = () => Number(new URLSearchParams(window.location.search).get("alertId")) || undefined;
 
 export type AppRoute =
   | "alerts"
   | "dashboard"
+  | "overview"
   | "agent-studio"
   | "reports"
   | "qa-profile"
@@ -142,33 +141,6 @@ type AppNavKey =
   | "text"
   | "dataset"
   | "logout";
-
-type HeaderMetric =
-  | "total_calls"
-  | "completed_calls"
-  | "failed_calls"
-  | "in_progress_calls"
-  | "positive_calls"
-  | "neutral_calls"
-  | "negative_calls"
-  | "avg_satisfaction"
-  | "avg_friendliness"
-  | "avg_qa";
-
-type HeaderGraphicConfig = {
-  bars: HeaderMetric[];
-  summaries: HeaderMetric[];
-};
-
-const SENTIMENT_TOTAL_KEYS = ["positive", "neutral", "negative"] as const;
-type SentimentTotalKey = (typeof SENTIMENT_TOTAL_KEYS)[number];
-type SentimentTotals = Record<SentimentTotalKey, number | null>;
-
-const emptySentimentTotals: SentimentTotals = {
-  positive: null,
-  neutral: null,
-  negative: null,
-};
 
 const emptyCallFilterOptions: CallFilterOptions = {
   agents: [],
@@ -508,6 +480,7 @@ const getDefaultFilters = (): CallFilters => {
 };
 
 export const getRouteFromPath = (pathName: string, hash = ""): AppRoute => {
+  if (pathName === "/dashboard" || pathName === "/dashboard/") return "overview";
   if (pathName === "/dataset-studio" || pathName === "/dataset-studio/") {
     return "dataset-studio";
   }
@@ -962,42 +935,6 @@ const renderRedactedTranscript = (value: string) =>
 const generateConversationId = () =>
   `conv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-const defaultHeaderGraphicConfig: HeaderGraphicConfig = {
-  bars: ["positive_calls", "neutral_calls", "negative_calls"],
-  summaries: ["avg_satisfaction", "avg_friendliness"],
-};
-
-const headerMetricOptions: Array<{ value: HeaderMetric; label: string }> = [
-  { value: "total_calls", label: "Total calls" },
-  { value: "completed_calls", label: "Completed calls" },
-  { value: "failed_calls", label: "Failed calls" },
-  { value: "in_progress_calls", label: "In-progress calls" },
-  { value: "positive_calls", label: "Positive sentiment calls" },
-  { value: "neutral_calls", label: "Neutral sentiment calls" },
-  { value: "negative_calls", label: "Negative sentiment calls" },
-  { value: "avg_satisfaction", label: "Average satisfaction" },
-  { value: "avg_friendliness", label: "Average friendliness" },
-  { value: "avg_qa", label: "Average QA score" },
-];
-
-const headerBarClassByMetric = (metric: HeaderMetric) => {
-  switch (metric) {
-    case "positive_calls":
-    case "completed_calls":
-    case "avg_friendliness":
-    case "avg_qa":
-      return "hero-bar-positive";
-    case "neutral_calls":
-    case "in_progress_calls":
-    case "avg_satisfaction":
-      return "hero-bar-neutral";
-    case "negative_calls":
-    case "failed_calls":
-      return "hero-bar-negative";
-    default:
-      return "hero-bar-default";
-  }
-};
 
 const CopyIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" className="icon-copy">
@@ -1025,17 +962,6 @@ const ConversationSummaryIcon = () => (
   </svg>
 );
 
-const BurgerIcon = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true" className="icon-burger">
-    <path
-      d="M4 7h16M4 12h16M4 17h16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-    />
-  </svg>
-);
 
 const PlayIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" className="icon-playback">
@@ -1417,18 +1343,6 @@ const ExternalArrowIcon = () => (
   </svg>
 );
 
-const TrendArrow = ({ className = "" }: { className?: string }) => (
-  <svg viewBox="0 0 24 24" aria-hidden="true" className={`icon-trend ${className}`}>
-    <path
-      d="M7 17 17 7M9 7h8v8"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
 
 const NavIcon = ({ name }: { name: AppNavKey }) => {
   const common = {
@@ -1805,7 +1719,6 @@ function App() {
   const [calls, setCalls] = useState<CallSummary[]>([]);
   const [callsTotal, setCallsTotal] = useState<number | null>(null);
   const [callScoreSummary, setCallScoreSummary] = useState<CallScoreSummary | null>(null);
-  const [sentimentTotals, setSentimentTotals] = useState<SentimentTotals>(emptySentimentTotals);
   const [callFilterOptions, setCallFilterOptions] = useState<CallFilterOptions>(
     emptyCallFilterOptions,
   );
@@ -1856,7 +1769,7 @@ function App() {
     calls.map(c => c.conversationId), alertRevision);
   const routeAllowed: Record<AppRoute, boolean> = {
     alerts: canSeeAlerts,
-    dashboard: canSeeCalls, reports: read("reports"), "qa-profile": canConfigureQa || canOpenKnowledge,
+    overview: canSeeCalls, dashboard: canSeeCalls, reports: read("reports"), "qa-profile": canConfigureQa || canOpenKnowledge,
     "workflow-automations": read("workflows"), "user-management": read("users"), "access-groups": admin || read("users.groups"),
     "voice-connectors": read("voiceConnectors"), "text-connector-poc": read("textConnectors"),
     "dataset-studio": canSeeCalls && read("audio") && read("annotations"), "agent-studio": canManageStudio,
@@ -1865,24 +1778,7 @@ function App() {
   const [isCallDialogOpen, setIsCallDialogOpen] = useState(false);
   const [uploadSubmitting, setUploadSubmitting] = useState(false);
   const [copiedSection, setCopiedSection] = useState<string>("");
-  const [isHeaderEditorOpen, setIsHeaderEditorOpen] = useState(false);
   const [isQaExportModalOpen, setIsQaExportModalOpen] = useState(false);
-  const [isHeaderGraphicCollapsed, setIsHeaderGraphicCollapsed] = useState<boolean>(() => {
-    const saved = localStorage.getItem(HEADER_GRAPHIC_COLLAPSED_STORAGE_KEY);
-    return saved == null ? true : saved === "true";
-  });
-  const [headerGraphicConfig, setHeaderGraphicConfig] = useState<HeaderGraphicConfig>(() => {
-    const saved = localStorage.getItem(HEADER_GRAPHIC_STORAGE_KEY);
-    if (!saved) {
-      return defaultHeaderGraphicConfig;
-    }
-
-    try {
-      return { ...defaultHeaderGraphicConfig, ...(JSON.parse(saved) as Partial<HeaderGraphicConfig>) };
-    } catch {
-      return defaultHeaderGraphicConfig;
-    }
-  });
   const [uploadValidationMessage, setUploadValidationMessage] = useState<string>("");
   const [uploadErrorMessage, setUploadErrorMessage] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState<string>("");
@@ -1957,6 +1853,8 @@ function App() {
 
   const changeRoute = (route: AppRoute) => {
     const nextPath =
+      route === "overview" ? "/dashboard" :
+      route === "dashboard" ? "/calls" :
       route === "alerts" ? "/alerts" :
       route === "agent-studio"
         ? "/agent-studio"
@@ -1985,10 +1883,6 @@ function App() {
             : "/";
     window.history.pushState({}, "", nextPath);
     setCurrentRoute(route);
-    // Pick up on-demand checks when the reviewer returns from the QA profile.
-    if (currentRoute === "qa-profile" && route === "dashboard" && canReviewKnowledge) {
-      void refreshCalls(settings);
-    }
   };
 
   useEffect(() => {
@@ -2010,16 +1904,6 @@ function App() {
     };
   }, [configureOptions, settings.baseUrl]);
 
-  useEffect(() => {
-    localStorage.setItem(HEADER_GRAPHIC_STORAGE_KEY, JSON.stringify(headerGraphicConfig));
-  }, [headerGraphicConfig]);
-
-  useEffect(() => {
-    localStorage.setItem(
-      HEADER_GRAPHIC_COLLAPSED_STORAGE_KEY,
-      String(isHeaderGraphicCollapsed),
-    );
-  }, [isHeaderGraphicCollapsed]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = "light";
@@ -2133,7 +2017,7 @@ function App() {
   }, [applyAuthenticatedLocale, settings]);
 
   useEffect(() => {
-    if (!isAuthorized || !canSeeCalls) {
+    if (!isAuthorized || !canSeeCalls || currentRoute !== "dashboard") {
       return;
     }
 
@@ -2150,10 +2034,10 @@ function App() {
     }
 
     void refreshCalls(settings, { silent: true });
-  }, [isAuthorized, canSeeCalls]);
+  }, [isAuthorized, canSeeCalls, currentRoute]);
 
   useEffect(() => {
-    if (!isAuthorized || !canSeeCalls) {
+    if (!isAuthorized || !canSeeCalls || currentRoute !== "dashboard") {
       setCallFilterOptions(emptyCallFilterOptions);
       return;
     }
@@ -2185,7 +2069,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthorized, settings]);
+  }, [isAuthorized, settings, currentRoute]);
 
   useEffect(() => {
     if (!isAuthorized || !showQaScoring) {
@@ -2495,29 +2379,6 @@ function App() {
       setCallsTotal(result.total);
       setCallScoreSummary(result.scoreSummary ?? null);
 
-      const sentimentTotalEntries = await Promise.allSettled(
-        SENTIMENT_TOTAL_KEYS.map(async (sentiment) => {
-          const sentimentResult = await fetchCalls(activeSettings, {
-            ...activeFilters,
-            page: 1,
-            pageSize: 1,
-            sentiment,
-          });
-          return [sentiment, sentimentResult.total] as const;
-        }),
-      );
-      if (superseded()) return;
-      const nextSentimentTotals = { ...emptySentimentTotals };
-
-      sentimentTotalEntries.forEach((entry) => {
-        if (entry.status === "fulfilled") {
-          const [sentiment, total] = entry.value;
-          nextSentimentTotals[sentiment] = total;
-        } else if (isUnauthorizedError(entry.reason)) {
-          throw entry.reason;
-        }
-      });
-      setSentimentTotals(nextSentimentTotals);
 
       setSelectedConversationIds((current) =>
         current.filter((conversationId) =>
@@ -2583,6 +2444,8 @@ function App() {
       setSettings(authorizedSettings);
       setLoginPassword("");
       setIsAuthorized(true);
+      if (authMode === "user" && permits(authorizedSettings, "calls") && window.location.pathname === "/" &&
+          !window.location.search && !window.location.hash) changeRoute("overview");
       setStatusMessage(
         authorizedSettings.companyName
           ? t("Authorization successful for {{company}}. Loading dashboard...", {
@@ -2782,7 +2645,6 @@ function App() {
     const url = "/?conversationId=" + encodeURIComponent(id);
     if (replace) window.history.replaceState({}, "", url);
     else window.history.pushState({}, "", url);
-    setIsHeaderGraphicCollapsed(true);
     loadedUrlConversationIdRef.current = id;
     setFilters(next);
     setCurrentRoute("dashboard");
@@ -2820,6 +2682,7 @@ function App() {
   }, [audioUrl, selectedId, detail, detailPortalTarget]);
 
   const handleOpenEvidenceCall = (conversationId: string) => {
+    if (currentRoute !== "dashboard") return openAlertCall(conversationId, null);
     const nextFilters = {
       ...filters,
       conversationId,
@@ -3365,7 +3228,6 @@ function App() {
     setFilters(current => ({ ...current, onlyKnowledgeIssues: false }));
     setCallsTotal(null);
     setCallScoreSummary(null);
-    setSentimentTotals(emptySentimentTotals);
     setCallFilterOptions(emptyCallFilterOptions);
     setSelectedId("");
     setSelectedConversationIds([]);
@@ -3418,7 +3280,6 @@ function App() {
     setFilters(current => ({ ...current, onlyKnowledgeIssues: false }));
     setCallsTotal(null);
     setCallScoreSummary(null);
-    setSentimentTotals(emptySentimentTotals);
     setCallFilterOptions(emptyCallFilterOptions);
     setSelectedId("");
     setSelectedConversationIds([]);
@@ -3435,7 +3296,6 @@ function App() {
     setLoginPassword("");
     setIsCallDialogOpen(false);
     setAlertId(undefined);
-    setIsHeaderEditorOpen(false);
     setIsQaExportModalOpen(false);
     setUploadSubmitting(false);
     setQaExportSubmitting(false);
@@ -3637,127 +3497,6 @@ function App() {
           shown: formatSummaryNumber(calls.length, 0),
           total: formatSummaryNumber(callsTotal, 0),
         });
-  const positiveCount = calls.filter((call) => call.sentiment?.toLowerCase() === "positive").length;
-  const neutralCount = calls.filter((call) => call.sentiment?.toLowerCase() === "neutral").length;
-  const negativeCount = calls.filter((call) => call.sentiment?.toLowerCase() === "negative").length;
-  const positiveSentimentCount = sentimentTotals.positive ?? positiveCount;
-  const neutralSentimentCount = sentimentTotals.neutral ?? neutralCount;
-  const negativeSentimentCount = sentimentTotals.negative ?? negativeCount;
-  const avgScore = (() => {
-    const scoredCalls = calls.filter((call) => typeof call.satisfactionScore === "number");
-    if (scoredCalls.length === 0) {
-      return null;
-    }
-
-    const total = scoredCalls.reduce((sum, call) => sum + (call.satisfactionScore ?? 0), 0);
-    return (total / scoredCalls.length).toFixed(1);
-  })();
-  const avgFriendliness = (() => {
-    const scoredCalls = calls.filter((call) => typeof call.friendlinessScore === "number");
-    if (scoredCalls.length === 0) {
-      return null;
-    }
-
-    const total = scoredCalls.reduce((sum, call) => sum + (call.friendlinessScore ?? 0), 0);
-    return (total / scoredCalls.length).toFixed(1);
-  })();
-  const averageSatisfactionScore =
-    callScoreSummary?.customerSatisfactionScore?.average ??
-    (avgScore ? Number(avgScore) : null);
-  const averageFriendlinessScore =
-    callScoreSummary?.agentFriendlinessScore?.average ??
-    (avgFriendliness ? Number(avgFriendliness) : null);
-  const averageQaScore =
-    callScoreSummary?.qaScore?.average ??
-    (() => {
-      const scoredCalls = calls.filter((call) => typeof call.qaScore === "number");
-      if (scoredCalls.length === 0) {
-        return null;
-      }
-
-      return (
-        scoredCalls.reduce((sum, call) => sum + (call.qaScore ?? 0), 0) /
-        scoredCalls.length
-      );
-    })();
-  const completedCount = calls.filter((call) => call.status?.toLowerCase() === "completed").length;
-  const failedCount = calls.filter((call) => call.status?.toLowerCase() === "failed").length;
-  const inProgressCount = calls.filter((call) => isInProgressStatus(call.status)).length;
-  const totalCallCount = callsTotal ?? callScoreSummary?.callCount ?? calls.length;
-  const metricValues: Record<
-    HeaderMetric,
-    { value: number | null; max: number; formatted: string; description: string }
-  > = {
-    total_calls: {
-      value: totalCallCount,
-      max: Math.max(totalCallCount, 1),
-      formatted: String(totalCallCount),
-      description: "Total calls matching the current filters",
-    },
-    completed_calls: {
-      value: completedCount,
-      max: Math.max(calls.length, 1),
-      formatted: String(completedCount),
-      description: "Calls with completed analysis",
-    },
-    failed_calls: {
-      value: failedCount,
-      max: Math.max(calls.length, 1),
-      formatted: String(failedCount),
-      description: "Calls that finished with an error",
-    },
-    in_progress_calls: {
-      value: inProgressCount,
-      max: Math.max(calls.length, 1),
-      formatted: String(inProgressCount),
-      description: "Calls still queued or processing",
-    },
-    positive_calls: {
-      value: positiveSentimentCount,
-      max: Math.max(totalCallCount, positiveSentimentCount, 1),
-      formatted: String(positiveSentimentCount),
-      description: "Calls matching the current filters with positive sentiment",
-    },
-    neutral_calls: {
-      value: neutralSentimentCount,
-      max: Math.max(totalCallCount, neutralSentimentCount, 1),
-      formatted: String(neutralSentimentCount),
-      description: "Calls matching the current filters with neutral sentiment",
-    },
-    negative_calls: {
-      value: negativeSentimentCount,
-      max: Math.max(totalCallCount, negativeSentimentCount, 1),
-      formatted: String(negativeSentimentCount),
-      description: "Calls matching the current filters with negative sentiment",
-    },
-    avg_satisfaction: {
-      value: averageSatisfactionScore,
-      max: 10,
-      formatted:
-        averageSatisfactionScore == null
-          ? "N/A"
-          : `${formatSummaryNumber(averageSatisfactionScore, 1)}/10`,
-      description: "Average satisfaction score across filtered calls",
-    },
-    avg_friendliness: {
-      value: averageFriendlinessScore,
-      max: 10,
-      formatted:
-        averageFriendlinessScore == null
-          ? "N/A"
-          : `${formatSummaryNumber(averageFriendlinessScore, 1)}/10`,
-      description: "Average friendliness score across filtered calls",
-    },
-    avg_qa: {
-      value: averageQaScore,
-      max: activeQaScoreMaximum,
-      formatted:
-        averageQaScore == null
-          ? "N/A"
-          : formatQaScore(averageQaScore, activeQaScoreMaximum),
-      description: "Average QA score across filtered calls",
-    },
-  };
   const activeSegmentIndex = detail?.segments.findIndex((segment) => {
     const start = (segment.startMs ?? 0) / 1000;
     const end = (segment.endMs ?? Number.MAX_SAFE_INTEGER) / 1000;
@@ -3859,36 +3598,6 @@ function App() {
       ? t("Unknown")
       : enumLabel("direction", detail.isInbound);
 
-  const addHeaderBar = () => {
-    setHeaderGraphicConfig((current) => ({
-      ...current,
-      bars: [...current.bars, "total_calls"],
-    }));
-  };
-
-  const removeHeaderBar = (index: number) => {
-    setHeaderGraphicConfig((current) => ({
-      ...current,
-      bars: current.bars.length > 1 ? current.bars.filter((_, currentIndex) => currentIndex !== index) : current.bars,
-    }));
-  };
-
-  const addHeaderSummary = () => {
-    setHeaderGraphicConfig((current) => ({
-      ...current,
-      summaries: [...current.summaries, "avg_satisfaction"],
-    }));
-  };
-
-  const removeHeaderSummary = (index: number) => {
-    setHeaderGraphicConfig((current) => ({
-      ...current,
-      summaries:
-        current.summaries.length > 1
-          ? current.summaries.filter((_, currentIndex) => currentIndex !== index)
-          : current.summaries,
-    }));
-  };
 
   useEffect(() => {
     if (activeSegmentIndex < 0 || !diarizationContainerRef.current) {
@@ -4007,11 +3716,8 @@ function App() {
     {
       key: "dashboard",
       label: "Dashboard",
-      active: currentRoute === "dashboard" && !isHeaderGraphicCollapsed,
-      onClick: () => {
-        navigateTo("dashboard");
-        setIsHeaderGraphicCollapsed(false);
-      },
+      active: currentRoute === "overview",
+      onClick: () => navigateTo("overview"),
     },
     {
       key: "record",
@@ -4022,11 +3728,8 @@ function App() {
     {
       key: "grid",
       label: "Calls Grid",
-      active: currentRoute === "dashboard" && isHeaderGraphicCollapsed,
-      onClick: () => {
-        navigateTo("dashboard");
-        setIsHeaderGraphicCollapsed(true);
-      },
+      active: currentRoute === "dashboard",
+      onClick: () => navigateTo("dashboard"),
     },
     {
       key: "reports",
@@ -4298,124 +4001,30 @@ function App() {
           </section>
         ) : null}
 
-          {canSeeCalls && currentRoute === "dashboard" ? (
-          <header className="dashboard-head">
-            <div className="dashboard-head-title">
-              <span className="dashboard-head-icon">
-                <NavIcon name="dashboard" />
-              </span>
-              <div>
-                <h1>Call Analytics Dashboard</h1>
-                <p className="hero-copy">
-                  Upload audio, monitor processing, and inspect transcripts, diarization,
-                  sentiment, and satisfaction scores from your backend.
-                </p>
-              </div>
-            </div>
-            <div className="dashboard-head-actions">
-              <button
-                type="button"
-                className="secondary-button small-button button-with-icon"
-                onClick={() => setIsHeaderEditorOpen(true)}
-              >
-                <BurgerIcon />
-                <span>Filter</span>
-              </button>
-            </div>
-          </header>
-        ) : null}
-
-        {canSeeCalls && currentRoute === "dashboard" && !isHeaderGraphicCollapsed ? (
-          <section className="hero-graphic" aria-label="Sentiment overview">
-            <div className="hero-bars">
-              {headerGraphicConfig.bars.map((metric) => {
-                const metricData = metricValues[metric];
-                const optionLabel =
-                  headerMetricOptions.find((option) => option.value === metric)?.label ?? metric;
-                const heightPercent =
-                  metricData.value == null || metricData.max <= 0
-                    ? 24
-                    : 24 +
-                      Math.max(0, Math.min(1, metricData.value / metricData.max)) *
-                        76;
-
-                return (
-                  <div key={metric} className="hero-bar-col">
-                    <label className="hero-bar-label">{optionLabel}</label>
-                    <div
-                      className={`hero-bar-group ${headerBarClassByMetric(metric)}`}
-                      style={{ height: `${heightPercent}%` }}
-                    >
-                      <strong>{metricData.formatted}</strong>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <div className="hero-strip">
-              <button
-                type="button"
-                className="secondary-button small-button button-with-icon hero-collapse"
-                onClick={() => setIsHeaderGraphicCollapsed(true)}
-              >
-                <BurgerIcon />
-                <span>Collapse</span>
-              </button>
-              {headerGraphicConfig.summaries.map((metric) => {
-                const metricData = metricValues[metric];
-                const optionLabel =
-                  headerMetricOptions.find((option) => option.value === metric)?.label ?? metric;
-                const showsMaximum =
-                  metric === "avg_satisfaction" ||
-                  metric === "avg_friendliness" ||
-                  metric === "avg_qa";
-                const maximumLabel =
-                  metric === "avg_qa"
-                    ? formatQaScoreNumber(activeQaScoreMaximum)
-                    : "10";
-                const arrowTone =
-                  metric === "avg_satisfaction"
-                    ? "trend-blue"
-                    : metric === "avg_friendliness"
-                      ? "trend-purple"
-                      : "trend-muted";
-
-                return (
-                  <div key={metric} className="hero-strip-stat">
-                    <div className="hero-strip-label">
-                      <span>{optionLabel}</span>
-                      {showsMaximum ? <small>overall</small> : null}
-                    </div>
-                    <div className="hero-strip-value">
-                      <strong>
-                        {showsMaximum
-                          ? formatQaScoreNumber(metricData.value)
-                          : metricData.formatted}
-                      </strong>
-                      <TrendArrow className={arrowTone} />
-                      {showsMaximum ? <small>{maximumLabel}</small> : null}
-                    </div>
-                  </div>
-                );
-              })}
-              <div className="hero-strip-stat hero-strip-visible">
-                <div className="hero-strip-label">
-                  <span>Visible calls</span>
-                </div>
-                <div className="hero-strip-value">
-                  <strong>{calls.length}</strong>
-                </div>
-              </div>
-            </div>
-          </section>
-        ) : null}
 
       <main className="layout">
         {!routeAllowed[currentRoute] ? (
           <section className="panel permission-denied" role="alert">
             <h1>{t("Permission denied")}</h1>
-            {canSeeCalls && <button type="button" onClick={() => navigateTo("dashboard")}>{t("Return to dashboard")}</button>}
+            {canSeeCalls && <button type="button" onClick={() => navigateTo("overview")}>{t("Return to dashboard")}</button>}
           </section>
+        ) : currentRoute === "overview" ? (
+          <DashboardPage key={JSON.stringify([settings.baseUrl, settings.companyId, settings.userId, settings.permissions])}
+            settings={settings} onUnauthorized={handleUnauthorizedSession}
+            onChurn={() => {
+              window.history.pushState({}, "", "/alerts?tab=churn");
+              setAlertId(undefined);
+              setCurrentRoute("alerts");
+            }}
+            onExplore={partial => {
+              handleCloseDetail();
+              setCalls([]);
+              setCallsTotal(null);
+              setCallScoreSummary(null);
+              setErrorMessage("");
+              setFilters({ ...getDefaultFilters(), conversationId: "", ...partial });
+              navigateTo("dashboard");
+            }} />
         ) : currentRoute === "access-groups" || currentRoute === "user-management" ? (
           <UserManagementTabs active={currentRoute} onSelect={navigateTo}
             users={routeAllowed["user-management"]} groups={routeAllowed["access-groups"]}>
@@ -4500,6 +4109,18 @@ function App() {
               <h2>Call explorer</h2>
               <p>Filter your company calls, then open one to inspect the full analysis.</p>
             </div>
+            {filters.dashboardLabel && (
+              <div className="explorer-actions">
+                <button type="button" className="secondary-button small-button"
+                  onClick={() => navigateTo("overview")}>← {t("Dashboard")}</button>
+                <button type="button" className="secondary-button small-button"
+                  onClick={() => {
+                    const next = { ...getDefaultFilters(), conversationId: "" };
+                    setFilters(next);
+                    void refreshCalls(settings, { filtersOverride: next });
+                  }}>{filters.dashboardLabel} ×</button>
+              </div>
+            )}
 
             <div className="explorer-actions">
               {canReviewKnowledge && (
@@ -5726,117 +5347,6 @@ function App() {
         </div>
       ) : null}
 
-      {isHeaderEditorOpen ? (
-        <div className="modal-backdrop" onClick={() => setIsHeaderEditorOpen(false)}>
-          <section className="modal-card" onClick={(event) => event.stopPropagation()}>
-            <div className="section-heading">
-              <h2>Edit header graphic</h2>
-              <p>Choose which metrics appear in the built-in dashboard graphic. Changes are saved in this browser.</p>
-            </div>
-
-            <div className="header-editor-grid">
-              <div className="editor-group">
-                <div className="editor-group-head">
-                  <h3>Bars</h3>
-                  <button type="button" className="secondary-button small-button" onClick={addHeaderBar}>
-                    Add bar
-                  </button>
-                </div>
-
-                <div className="editor-list">
-                  {headerGraphicConfig.bars.map((metric, index) => (
-                    <div key={`bar-${index}`} className="editor-row">
-                      <label>
-                        Bar {index + 1}
-                        <select
-                          value={metric}
-                          onChange={(event) =>
-                            setHeaderGraphicConfig((current) => {
-                              const nextBars = [...current.bars];
-                              nextBars[index] = event.target.value as HeaderMetric;
-                              return { ...current, bars: nextBars };
-                            })
-                          }
-                        >
-                          {headerMetricOptions.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <button
-                        type="button"
-                        className="secondary-button small-button"
-                        onClick={() => removeHeaderBar(index)}
-                        disabled={headerGraphicConfig.bars.length <= 1}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="editor-group">
-                <div className="editor-group-head">
-                  <h3>Summaries</h3>
-                  <button type="button" className="secondary-button small-button" onClick={addHeaderSummary}>
-                    Add summary
-                  </button>
-                </div>
-
-                <div className="editor-list">
-                  {headerGraphicConfig.summaries.map((metric, index) => (
-                    <div key={`summary-${index}`} className="editor-row">
-                      <label>
-                        Summary {index + 1}
-                        <select
-                          value={metric}
-                          onChange={(event) =>
-                            setHeaderGraphicConfig((current) => {
-                              const nextSummaries = [...current.summaries];
-                              nextSummaries[index] = event.target.value as HeaderMetric;
-                              return { ...current, summaries: nextSummaries };
-                            })
-                          }
-                        >
-                          {headerMetricOptions.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <button
-                        type="button"
-                        className="secondary-button small-button"
-                        onClick={() => removeHeaderSummary(index)}
-                        disabled={headerGraphicConfig.summaries.length <= 1}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="modal-actions full-width">
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={() => setHeaderGraphicConfig(defaultHeaderGraphicConfig)}
-              >
-                Reset defaults
-              </button>
-              <button type="button" onClick={() => setIsHeaderEditorOpen(false)}>
-                Done
-              </button>
-            </div>
-          </section>
-        </div>
-      ) : null}
       </div>
     </div>
   );
