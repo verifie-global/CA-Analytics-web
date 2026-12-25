@@ -9,6 +9,7 @@ import type { Day, Layouts, Metric, Report, Scope, Tile } from "./dashboardModel
 import { dashboardText } from "./dashboardText";
 import { DashboardInsights } from "./DashboardInsights";
 import { DashboardChart, ChartBuilder } from "./DashboardChart";
+import { DashboardOperations, GoalStrip, sharedId, useOperations } from "./DashboardOperations";
 import "./dashboard.css";
 
 type Props={settings:AppSettings; onUnauthorized:()=>void; onExplore:(filters:Partial<CallFilters>)=>void; onChurn:()=>void};
@@ -71,6 +72,13 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
   const [scope,setScope]=useState(()=>readScope(settings));
   const [custom,setCustom]=useState(()=>![1,7,30,90].some(n=>range(n).from===scope.from&&range(n).to===scope.to));
   const [rev,setRev]=useState(0);
+  const [tv,setTv]=useState(false);
+  const [paused,setPaused]=useState(false);
+  const [tick,setTick]=useState(0);
+  const screenRef=useRef<HTMLElement>(null);
+  const operations=useOperations(settings,personal,rev+tick,onUnauthorized);
+  const ops=operations.ops;
+
   const [result,setResult]=useState<{key:string;data?:Report}>();
   const [prefs,setPrefs]=useState<Layouts>({version:0,selected:"",boards:[]});
   const [loaded,setLoaded]=useState(!personal);
@@ -92,7 +100,9 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
   const data=result?.key===key?result.data:undefined;
   const days=lengthOf(scope),valid=days>=1&&days<=90;
   const templates=Object.keys(presets).filter(id=>id==="@retention"?allowed(settings,"churn"):id==="@quality"?allowed(settings,"qa"):id==="@compliance"?allowed(settings,"attention"):true);
-  const tiles=editing??visibleTiles(settings,prefs,selected);
+  const shared=ops?.shared.find(x=>sharedId(x)===selected);
+  const sharedView=selected.startsWith("@shared-");
+  const tiles=editing??(sharedView?(shared?visibleTiles(settings,{...prefs,boards:[{name:selected,tiles:shared.tiles}]},selected):[]):visibleTiles(settings,prefs,selected));
   const showRisk=tiles.some(x=>x.kind==="churn");
   const board=fresh?undefined:prefs.boards.find(b=>b.name===selected);
   const metricOptions=measures.filter(k=>allowed(settings,k));
@@ -109,7 +119,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
         const back=JSON.parse(sessionStorage.getItem(storage(settings))||"null");
         if(back?.expires>Date.now() && back.selected)choice=back.selected;
       } catch { /* Storage disabled. */ }
-      if(choice&&(templates.includes(choice)||v.boards.some(b=>b.name===choice)))setSelected(choice);
+      if(typeof choice==="string"&&(choice.startsWith("@shared-")||templates.includes(choice)||v.boards.some(b=>b.name===choice)))setSelected(choice);
       setLoaded(true);
     }).catch(e=>{
       if(controller.signal.aborted)return;
@@ -133,7 +143,51 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
       if(code(e)===401)unauthorized.current();else setResult({key});
     });
     return ()=>controller.abort();
-  },[settings,path,key,scope,valid]);
+  },[settings,path,key,scope,valid,tick]);
+
+  function enterTv(){
+    setPaused(false);setTv(true);
+    const node=screenRef.current;
+    if(node?.requestFullscreen)void node.requestFullscreen().catch(()=>{ /* fixed viewport fallback */ });
+  }
+  function exitTv(){
+    setTv(false);
+    if(document.fullscreenElement===screenRef.current&&document.exitFullscreen)
+      void document.exitFullscreen().catch(()=>{});
+  }
+  useEffect(()=>{
+    if(!tv)return;
+    const keyDown=(e:KeyboardEvent)=>{if(e.key==="Escape")exitTv()};
+    const fullChange=()=>{if(!document.fullscreenElement)setTv(false)};
+    const timer=window.setInterval(()=>{
+      if(!custom)setScope(old=>({...old,...range(lengthOf(old)),agent:old.agent,department:old.department}));
+      setTick(n=>n+1);
+    },60000);
+    document.addEventListener("keydown",keyDown);
+    document.addEventListener("fullscreenchange",fullChange);
+    return ()=>{
+      window.clearInterval(timer);
+      document.removeEventListener("keydown",keyDown);
+      document.removeEventListener("fullscreenchange",fullChange);
+    };
+  },[tv,custom]);
+  useEffect(()=>{
+    if(!tv||paused)return;
+    const step=window.setInterval(()=>{
+      const el=screenRef.current;
+      if(!el||el.scrollHeight<=el.clientHeight)return;
+      const end=el.scrollTop+el.clientHeight>=el.scrollHeight-2;
+      el.scrollTo({top:end?0:el.scrollTop+el.clientHeight*.72,
+        behavior:window.matchMedia?.("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
+    },15000);
+    return ()=>window.clearInterval(step);
+  },[tv,paused]);
+  useEffect(()=>{
+    if(sharedView&&!shared&&(ops||operations.error)){
+      if(tv)exitTv();
+      setSelected("@supervisor");setTrends({});
+    }
+  },[sharedView,shared,ops,operations.error,tv]);
 
   useEffect(()=>{
     if(!showRisk)return;
@@ -144,7 +198,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
       .then(v=>{if(!controller.signal.aborted)setRisk(v)})
       .catch(e=>{if(!controller.signal.aborted){if(code(e)===401)unauthorized.current();else setRisk(null)}});
     return ()=>controller.abort();
-  },[showRisk,settings,endpoint,rev]);
+  },[showRisk,settings,endpoint,rev,tick]);
 
   const period=data&&valid?periods(data,scope):null;
   const current=sum(period?.now??[]),previous=sum(period?.before??[]);
@@ -184,7 +238,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
     const tone=delta&& !["minutes","calls","completed","neutral"].includes(k)?
       (["negative","unresolved","pending","failed"].includes(k)?delta<0:delta>0)?"good":"bad":"";
     const count=k==="qa"?current.qaN:k==="satisfaction"?current.satisfactionN:k==="friendliness"?current.friendlinessN:null;
-    return <button className="db-kpi" type="button" disabled={!!editing||n===null}
+    const card=<button className="db-kpi" type="button" disabled={!!editing||n===null}
       onClick={()=>explore(t(k),drill(k))}>
       <span>{t(k)}</span>
       <strong>{fmt(n)}{k==="coverage"&&n!=null?"%":""}
@@ -194,12 +248,23 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
         {count!=null?<span>{fmt(count)} {t("scored")}</span>:prior!=null&&previous.calls>0?<span>vs {fmt(prior)}{k==="coverage"?"%":""}</span>:null}
       </span>
     </button>;
+    if(k!=="completed")return card;
+    return <div className="db-completed">
+      {card}
+      <button type="button" className="db-minutes" disabled={!!editing||!current.timed}
+        aria-label={t("processedMinutes")+" "+durationText+" · "+timedText} title={timedText}
+        onClick={()=>explore(t("processedMinutes"),drill("processedMinutes"))}>
+        <span>{t("processedMinutes")}</span>
+        <strong>{durationText}</strong>
+        {current.timed!==current.completed&&<small>{timedText}</small>}
+      </button>
+    </div>;
   }
   function panel(item:Tile,i:number){
     const k=item.kind;
     if(!data||!period)return null;
     if(isMetric(k))return metricCard(k);
-    if(k==="customChart")return item.chart?<DashboardChart key={JSON.stringify([key,item.chart])}
+    if(k==="customChart")return item.chart?<DashboardChart key={JSON.stringify([key,item.chart,tick])}
       chart={item.chart} settings={settings} scope={scope} onUnauthorized={onUnauthorized}
       explore={editing?undefined:explore}/>:null;
     if(k==="briefing"||k==="emerging"||k==="anomalies")
@@ -259,7 +324,17 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
   const durationText=processed==null?"—":formatNumber(processed,{maximumFractionDigits:2});
   const timedText=t("timedCalls")+" · "+fmt(current.timed)+"/"+fmt(current.completed);
   const canBuild=allowed(settings,"customChart");
-  return <section className="layout db-page" data-i18n-skip>
+  const title=shared?.name??board?.name??t(selected);
+  const goals=shared?.targets??ops?.targets??[];
+  return <section ref={screenRef} className={"layout db-page"+(tv?" db-tv":"")} data-i18n-skip>
+    {tv?<div className="db-tv-bar">
+      <div><h3>{title}</h3><p>{[scope.from+" – "+scope.to+" UTC",scope.department,scope.agent,
+        data&&t("updated")+" "+new Date(data.asOf).toLocaleTimeString(locale)].filter(Boolean).join(" · ")}</p></div>
+      <div className="db-controls">
+        <button className="secondary-button small-button" onClick={()=>setPaused(!paused)}>{t(paused?"resumeTv":"pauseTv")}</button>
+        <button className="small-button" onClick={exitTv}>{t("exitTv")}</button>
+      </div>
+    </div>:<>
     <header className="dashboard-head">
       <div className="dashboard-head-title">
         <span className="dashboard-head-icon" aria-hidden="true">
@@ -269,19 +344,13 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
           </svg>
         </span>
         <h1>{t("dashboard")}</h1>
-        {valid&&<button type="button" className="db-minutes" disabled={!!editing||!current.timed}
-          aria-label={t("processedMinutes")+" "+durationText+" · "+timedText}
-          onClick={()=>explore(t("processedMinutes"),drill("processedMinutes"))}>
-          <span>{t("processedMinutes")}</span>
-          <strong>{durationText}</strong>
-          <small>{timedText}</small>
-        </button>}
+
       </div>
       <div className="db-controls">
-        {canBuild&&<button className="secondary-button small-button" aria-expanded={building}
+        {canBuild&&!sharedView&&<button className="secondary-button small-button" aria-expanded={building}
           disabled={!loaded||busy||!data} onClick={()=>setBuilding(!building)}>{t("createChart")}</button>}
         <button className="secondary-button small-button" onClick={()=>setRev(rev+1)} disabled={!valid||result?.key!==key}>{t("refresh")}</button>
-        {!editing&&<button className="small-button" disabled={!loaded} onClick={()=>{
+        {!editing&&!sharedView&&<button className="small-button" disabled={!loaded} onClick={()=>{
           setBuilding(false);setEditing(viewTiles);setName(board?.name??t(selected));setLayoutError("");setLibrary(true);
         }}>{t("customize")}</button>}
       </div>
@@ -289,9 +358,11 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
     <div className="report-range db-filters">
       <label>{t("preset")}
         <select aria-label={t("preset")} disabled={!!editing||busy||(!loaded&&!layoutError)} value={selected} onChange={e=>{
-          setSelected(e.target.value);setTrends({});setDeleting(false);if(loaded)setLayoutError("");
+          setBuilding(false);setSelected(e.target.value);setTrends({});setDeleting(false);if(loaded)setLayoutError("");
         }}>{templates.map(id=><option key={id} value={id}>{t(id)}</option>)}
-          {prefs.boards.map(b=><option key={b.name} value={b.name}>{b.name}</option>)}</select>
+          {prefs.boards.map(b=><option key={b.name} value={b.name}>{b.name}</option>)}
+          {!!ops?.shared.length&&<optgroup label={t("shared")}>{ops.shared.map(item=>
+            <option key={item.token} value={sharedId(item)}>{t("shared")} · {item.name}</option>)}</optgroup>}</select>
       </label>
       <label>{t("period")}
         <select aria-label={t("period")} value={custom?"custom":days} onChange={e=>{
@@ -309,7 +380,16 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
       {valid?<div className="db-sub"><span>{scope.from} – {scope.to} UTC · {t("previous")} {shift(scope.from,-days)} – {shift(scope.from,-1)}</span>
         {data&&<span>{t("updated")} {new Date(data.asOf).toLocaleTimeString(locale)}</span>}</div>:<p role="alert">{t("rangeError")}</p>}
     </div>
-    {canBuild&&building&&valid&&data&&<ChartBuilder key={JSON.stringify([key,selected])} settings={settings}
+    </>}
+    {!tv&&!editing&&!building&&ops&&<DashboardOperations key={selected} settings={settings} ops={ops}
+      shared={shared} board={{name:title,tiles:viewTiles}} current={data?current:null}
+      onUnauthorized={onUnauthorized} refresh={operations.refresh} enter={enterTv}/>}
+    {!tv&&!editing&&!building&&!ops&&<div className="db-controls">
+      {operations.error&&<p role="status">{t("unavailable")}</p>}
+      <button className="secondary-button small-button" disabled={!data} onClick={enterTv}>{t("tv")}</button>
+    </div>}
+    {tv&&data&&goals.length>0&&<GoalStrip goals={goals} current={current} format={v=>formatNumber(v,{maximumFractionDigits:2})}/>}
+    {canBuild&&!sharedView&&building&&valid&&data&&<ChartBuilder key={JSON.stringify([key,selected])} settings={settings}
       scope={scope} onUnauthorized={onUnauthorized} editing={!!editing} onClose={()=>setBuilding(false)}
       limit={tiles.length>=24||tiles.filter(x=>x.kind==="customChart").length>=6}
       onAdd={(chart,create)=>{
@@ -340,7 +420,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
     {layoutError&&<p role="alert">{t(layoutError)}</p>}
     {valid&&!data&&<p role="status">{t(result?.key===key?"unavailable":"loading")}</p>}
     {valid&&data&&current.calls===0&&<p role="status">{t("noData")}</p>}
-    <div className="db-grid">
+    <div className="db-grid" inert={tv}>
       {(editing||data?viewTiles:[]).map((item,i)=><article key={i+"-"+item.kind} className={"report-card db-tile"+(isMetric(item.kind)?" db-small":"")+(item.width===12?" db-full":"")+(drag===i?" db-moving":"")}
         style={{gridColumn:"span "+item.width}} onDragOver={e=>{if(editing)e.preventDefault()}}
         onDrop={e=>{e.preventDefault();if(editing&&drag!==null)setEditing(reorder(tiles,drag,i));setDrag(null)}}>
