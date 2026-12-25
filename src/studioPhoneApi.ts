@@ -16,6 +16,32 @@ export type PhoneStart = {
   { mode: "conversation"; workflowRevision: 0; useLlm: boolean; externalConsent: boolean; consentRoute?: string;
     earlyModel?: true; quickProbe?: ConversationProbe });
 
+export type ServerCheckResult = {
+  totalMs: number; pauseMs: number; asrMs: number; replyMs: number; audioMs: number; fullMs: number;
+  modelMs: number | null; cacheHits: number | null; contextMs: number | null; stopToFinalMs: number | null;
+  transcript: string; reply: string; reused: boolean; early: string; source: string;
+};
+
+// One fixed synthetic phrase per request. Audio, ASR and the timing clock stay on the server.
+export async function checkOnServer(settings: AppSettings, agent: StudioAgent, signal: AbortSignal,
+    language: "hy" | "ru", workflowRevision: number, quickProbe: "deviceIssue" | "detailedIssue") {
+  const body: PhoneStart = {
+    agentRevision: agent.revision, workflowRevision, direction: "inbound", language, voiceConsent: true,
+    mode: "hybrid", useLlm: true, externalConsent: true, consentRoute: geminiRoute, earlyModel: true,
+    prepareWorkflow: true, quickProbe,
+  };
+  const result = await callStudio<ServerCheckResult>(settings, agent.companyId,
+    "agents/" + encodeURIComponent(agent.id) + "/chat/phone/server-check", {
+      method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+  const valid = (n: number) => Number.isSafeInteger(n) && n >= 0;
+  if (!result || ![result.totalMs, result.pauseMs, result.asrMs, result.replyMs, result.audioMs, result.fullMs].every(valid) ||
+    ![result.modelMs, result.cacheHits, result.contextMs, result.stopToFinalMs].every(n => n == null || valid(n)) ||
+    typeof result.reused !== "boolean" || typeof result.transcript !== "string" || typeof result.reply !== "string")
+    throw new StudioError(502, "invalid_check");
+  return result;
+}
+
 const outcomes = [
   "busy", "noAnswer", "abandoned", "hangup", "completed", "declined", "cancelled", "limit", "transferred", "timeout",
 ] as const;

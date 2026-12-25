@@ -5,7 +5,7 @@ import { useI18n } from "./i18n";
 import { isCompanyAdmin, permits } from "./permissions";
 import { allowed, drill, isMetric, kinds, lengthOf, measures, periods, presets, range, reorder,
   shift, sum, tile, value, visibleTiles } from "./dashboardModel";
-import type { Day, Kind, Layouts, Metric, Report, Scope, Tile } from "./dashboardModel";
+import type { Day, Layouts, Metric, Report, Scope, Tile } from "./dashboardModel";
 import { dashboardText } from "./dashboardText";
 import "./dashboard.css";
 
@@ -87,7 +87,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
   const key=JSON.stringify([scope,rev]);
   const data=result?.key===key?result.data:undefined;
   const days=lengthOf(scope),valid=days>=1&&days<=90;
-  const templates=Object.keys(presets).filter(id=>id!=="@retention"||allowed(settings,"churn"));
+  const templates=Object.keys(presets).filter(id=>id==="@retention"?allowed(settings,"churn"):id==="@quality"?allowed(settings,"qa"):id==="@compliance"?allowed(settings,"attention"):true);
   const tiles=editing??visibleTiles(settings,prefs,selected);
   const showRisk=tiles.some(x=>x.kind==="churn");
   const board=prefs.boards.find(b=>b.name===selected);
@@ -98,8 +98,14 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
     const controller=new AbortController();
     request<Layouts>(settings,path+"/layouts",{signal:controller.signal}).then(v=>{
       if(controller.signal.aborted)return;
+      if (!Array.isArray(v.boards)) throw new Error("Invalid layouts");
       setPrefs(v);
-      if(v.selected&&(templates.includes(v.selected)||v.boards.some(b=>b.name===v.selected)))setSelected(v.selected);
+      let choice=v.selected;
+      try {
+        const back=JSON.parse(sessionStorage.getItem(storage(settings))||"null");
+        if(back?.expires>Date.now() && back.selected)choice=back.selected;
+      } catch { /* Storage disabled. */ }
+      if(choice&&(templates.includes(choice)||v.boards.some(b=>b.name===choice)))setSelected(choice);
       setLoaded(true);
     }).catch(e=>{
       if(controller.signal.aborted)return;
@@ -116,7 +122,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
     if(scope.agent)params.set("agent",scope.agent);
     request<Report>(settings,path,{signal:controller.signal,cache:"no-store"},params).then(data=>{
       if(controller.signal.aborted)return;
-      if(!Array.isArray(data.days))throw new Error("No report");
+      if(!Array.isArray(data.days)||!Array.isArray(data.unresolved)||!Array.isArray(data.agents))throw new Error("No report");
       setResult({key,data});
     }).catch(e=>{
       if(controller.signal.aborted)return;
@@ -139,17 +145,18 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
   const period=data&&valid?periods(data,scope):null;
   const current=sum(period?.now??[]),previous=sum(period?.before??[]);
   function explore(label:string,extra:Partial<CallFilters>={}){
-    try{if(personal)sessionStorage.setItem(storage(settings),JSON.stringify({scope,expires:Date.now()+1800000}))}catch{/* optional */}
+    try{if(personal)sessionStorage.setItem(storage(settings),JSON.stringify({scope,selected,expires:Date.now()+1800000}))}catch{/* optional */}
     onExplore({createdFromUtc:scope.from,createdToUtc:scope.to,dashboardDepartment:scope.department,
       dashboardAgent:scope.agent,...extra,dashboardLabel:[label,scope.department,scope.agent].filter(Boolean).join(" · ")});
   }
   async function persist(next:Layouts){
     if(busy||!loaded||!personal)return;
     setBusy(true);setLayoutError("");
+    try { sessionStorage.removeItem(storage(settings)) } catch { /* optional */ }
     try {
       const saved=await request<Layouts>(settings,path+"/layouts",{method:"PUT",
         headers:{"Content-Type":"application/json"},body:JSON.stringify(next)});
-      setPrefs(saved);setSelected(saved.selected);setEditing(null);setLibrary(false);setDeleting(false);
+      setPrefs(saved);setSelected(saved.selected);setTrends({});setEditing(null);setLibrary(false);setDeleting(false);
     } catch(e){
       if(code(e)===401)unauthorized.current();
       else setLayoutError(code(e)===409?"conflict":code(e)===400?"invalid":"saveError");
@@ -173,7 +180,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
     const tone=delta&& !["minutes","calls","completed","neutral"].includes(k)?
       (["negative","unresolved","pending","failed"].includes(k)?delta<0:delta>0)?"good":"bad":"";
     const count=k==="qa"?current.qaN:k==="satisfaction"?current.satisfactionN:k==="friendliness"?current.friendlinessN:null;
-    return <button className="db-kpi" type="button" disabled={!!editing||!n&&n!==0}
+    return <button className="db-kpi" type="button" disabled={!!editing||n===null}
       onClick={()=>explore(t(k),drill(k))}>
       <span>{t(k)}</span>
       <strong>{fmt(n)}{k==="coverage"&&n!=null?"%":""}
@@ -240,7 +247,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
   return <section className="db-page">
     <div className="db-top">
       <h1>{t("dashboard")}</h1>
-      <select aria-label={t("preset")} disabled={!!editing||busy} value={selected} onChange={e=>{
+      <select aria-label={t("preset")} disabled={!!editing||busy||(!loaded&&!layoutError)} value={selected} onChange={e=>{
         setSelected(e.target.value);setTrends({});setDeleting(false);if(loaded)setLayoutError("");
       }}>{templates.map(id=><option key={id} value={id}>{t(id)}</option>)}
         {prefs.boards.map(b=><option key={b.name} value={b.name}>{b.name}</option>)}</select>

@@ -4044,7 +4044,7 @@ function App() {
             <section className="panel permission-denied" role="alert">
               <h1>Account unavailable</h1>
               <p>API-token credentials cannot change a user password.</p>
-              <button type="button" onClick={() => navigateTo("dashboard")}>Return to dashboard</button>
+              <button type="button" onClick={() => navigateTo("overview")}>Return to dashboard</button>
             </section>
           ) : (
             <AccountPage settings={settings} onUnauthorized={handleUnauthorizedSession} />

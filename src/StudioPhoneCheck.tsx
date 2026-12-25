@@ -6,7 +6,8 @@ import { studioMessages } from "./agentStudioMessages";
 import { studioChatApi, type SpeechTiming } from "./studioChatApi";
 import { phoneText } from "./studioPhoneMessages";
 import type { AsrRelayTiming } from "./studioAsr";
-import { earlyModelTiming, geminiRoute, studioPhoneApi, type EarlyModelTiming, type QuickProbe } from "./studioPhoneApi";
+import { checkOnServer, earlyModelTiming, geminiRoute, studioPhoneApi, type EarlyModelTiming,
+  type QuickProbe, type ServerCheckResult } from "./studioPhoneApi";
 import { locales } from "./studioFlowModel";
 import { samplesOf } from "./studioSpeechCheck";
 import { preparePhoneReplay, replayPhoneSpeech } from "./studioPhoneReplay";
@@ -15,6 +16,7 @@ import { hasPhonePcm, PhoneAudioTimeout } from "./studioPhonePcm";
 
 type WorkflowOptions = { hybrid?: boolean; prepareWorkflow?: boolean };
 type Props = WorkflowOptions & {
+  serverCheck?: boolean;
   workflowRevision?: number;
   settings: AppSettings; agent: StudioAgent; language: StudioLanguage; enabled: boolean; externalConsent: boolean; consentRoute?: string;
   streamSpeech: boolean; earlyModel: boolean; onBusy: (busy: boolean) => void; onUnauthorized: () => void;
@@ -30,6 +32,14 @@ const samples = {
 } as const satisfies Record<StudioLanguage, Record<QuickProbe, string>>;
 
 const strings = {
+  onServer: ["Check on server", "Проверить на сервере", "Ստուգել սերվերում"],
+  server: ["Server check", "Серверная проверка", "Ստուգում սերվերում"],
+  serverHint: ["The server measures one phrase without sending audio through this device.",
+    "Сервер измеряет задержку на одной фразе. Звук не проходит через это устройство.",
+    "Սերվերը չափում է մեկ արտահայտության ուշացումը։ Ձայնը չի անցնում այս սարքով։"],
+  serverTurn: ["Reply preparation", "Подготовка ответа", "Պատասխանի պատրաստում"],
+  serverRepeat: ["Reused test audio", "Повтор той же записи", "Նույն ձայնագրության կրկնություն"],
+  serverNew: ["New test audio", "Новая запись", "Նոր ձայնագրություն"],
   phrase: ["Test phrase", "Тестовая фраза", "Փորձնական արտահայտություն"],
   original: ["Agent greeting", "Приветствие агента", "Օգնականի ողջույնը"],
   workflow: ["This check sends a synthesized phrase through speech recognition and the saved workflow without a microphone or language model. Speech charges may apply.",
@@ -399,25 +409,29 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
 }
 
 export function StudioPhoneCheck({ settings, agent, language, enabled, externalConsent, consentRoute, streamSpeech, earlyModel,
-    workflowRevision, hybrid = false, prepareWorkflow = false, onBusy, onUnauthorized }: Props) {
+    workflowRevision, hybrid = false, prepareWorkflow = false, serverCheck, onBusy, onUnauthorized }: Props) {
   const { locale } = useI18n();
   const phoneLabel = phoneText(locale);
   const guided = workflowRevision !== undefined;
   const workflowOnly = guided && !hybrid;
   const t = (key: keyof typeof strings) => strings[key][locales[locale]];
   const active = useRef<AbortController | null>(null);
-  const [step, setStep] = useState<Step>();
-  const [failed, setFailed] = useState<Step | "audioTimeout">();
+  const [step, setStep] = useState<Step | "server">();
+  const [failed, setFailed] = useState<Step | "server" | "audioTimeout">();
+  const [serverReport, setServerReport] = useState<ServerCheckResult>();
   const [report, setReport] = useState<Report>();
   const [choice, setProbe] = useState<QuickProbe | "">("");
   const probes: QuickProbe[] = !guided ? ["greeting", "soundCheck", "deviceIssue"]
     : hybrid ? ["deviceIssue", "detailedIssue"] : ["deviceIssue"];
   const probe = choice && probes.includes(choice) ? choice : guided ? "deviceIssue" : "";
+  const canCheckServer = enabled && serverCheck === true && hybrid && prepareWorkflow && earlyModel && streamSpeech &&
+    externalConsent && consentRoute === geminiRoute && (language === "ru" || language === "hy") &&
+    workflowRevision !== undefined && workflowRevision > 0 && (probe === "deviceIssue" || probe === "detailedIssue");
   const [history, setHistory] = useState<boolean[]>([]);
   const [runNumber, setRunNumber] = useState(0);
   const cache = useRef<ProbeCache>({});
   useEffect(() => {
-    setFailed(undefined); setReport(undefined); setStep(undefined); setHistory([]);
+    setFailed(undefined); setReport(undefined); setServerReport(undefined); setStep(undefined); setHistory([]);
     return () => {
       cache.current = {};
       if (active.current) {
@@ -428,16 +442,22 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
     };
   }, [agent.id, agent.companyId, agent.revision, settings.baseUrl, settings.companyId, settings.userId, settings.accessToken,
     settings.apiToken, language, enabled, externalConsent, consentRoute, streamSpeech, earlyModel, onBusy, probe, workflowRevision,
-    hybrid, prepareWorkflow]);
-  async function run() {
-    if (!enabled || active.current) return;
+    hybrid, prepareWorkflow, serverCheck]);
+  async function run(server = false) {
+    if (!enabled || active.current || (server && !canCheckServer)) return;
     const ctl = new AbortController();
-    setRunNumber(n => n + 1);
+    if (!server) setRunNumber(n => n + 1);
     active.current = ctl;
-    let current: Step = "opening";
+    let current: Step | "server" = server ? "server" : "opening";
     const timer = window.setTimeout(() => ctl.abort(new Error("Timeout")), 110000);
-    onBusy(true); setFailed(undefined); setReport(undefined);
+    onBusy(true); setFailed(undefined); setReport(undefined); setServerReport(undefined);
     try {
+      if (server && canCheckServer) {
+        setStep("server");
+        const result = await checkOnServer(settings, agent, ctl.signal, language, workflowRevision, probe);
+        if (active.current === ctl && !ctl.signal.aborted) setServerReport(result);
+        return;
+      }
       const out = await checkPhone(studioPhoneApi(settings, agent), studioChatApi(settings, agent),
         agent.revision, language, externalConsent, ctl.signal, s => { current = s; if (active.current === ctl) setStep(s); },
         consentRoute, streamSpeech, earlyModel, probe || undefined, cache.current, workflowRevision, { hybrid, prepareWorkflow });
@@ -447,7 +467,7 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
       }
     } catch (e) {
       if (active.current !== ctl || (ctl.signal.aborted && ctl.signal.reason?.name === "AbortError")) return;
-      setHistory(previous => recentChecks(previous));
+      if (!server) setHistory(previous => recentChecks(previous));
       if (e instanceof StudioError && e.status === 401) onUnauthorized();
       else if (e instanceof PhoneAudioTimeout && !ctl.signal.aborted) setFailed("audioTimeout");
       else setFailed(current);
@@ -459,7 +479,9 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
     }
   }
   if (!enabled && !step) return null;
-  const stepLabel = (s: Step) => t(s === "opening" && probe ? "preparing" : s);
+  const stepLabel = (s: Step | "server") => t(s === "opening" && probe ? "preparing" : s);
+  const serverView = !!serverReport || step === "server" || failed === "server";
+  const [status, trigger] = typeof serverReport?.early === "string" ? serverReport.early.split(":") : [];
   return <div className="sp-check">
     <label>{t("phrase")}
       <select disabled={!!step || workflowOnly} value={probe} onChange={e => setProbe(e.target.value as QuickProbe | "")}>
@@ -468,15 +490,47 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
           <option key={key} value={key} lang={language}>{samples[language][key]}</option>)}
       </select>
     </label>
-    <button className="as-secondary" type="button" onClick={() => step ? active.current?.abort() : void run()}>
-      {t(step ? "cancel" : "start")}
-    </button>
+    <div className="as-actions">
+      <button className="as-secondary" type="button" onClick={() => step ? active.current?.abort() : void run()}>
+        {t(step ? "cancel" : "start")}
+      </button>
+      {canCheckServer && !step && <button className="as-secondary" type="button" aria-describedby="sp-server-hint"
+        onClick={() => void run(true)}>{t("onServer")}</button>}
+    </div>
+    {canCheckServer && <small id="sp-server-hint">{t("serverHint")}</small>}
     <p className="as-hint">{t(hybrid ? "hybrid" : guided ? "workflow" : probe ? "synthetic" : "note")}</p>
     <div aria-live="polite">
-      {!!history.length && <small>{t("recent")} · {history.filter(Boolean).length}/{history.length}</small>}
-      {(step || failed || report) && <small>{t("check").replace("{n}", String(runNumber))}</small>}
+      {!serverView && !!history.length && <small>{t("recent")} · {history.filter(Boolean).length}/{history.length}</small>}
+      {!serverView && (step || failed || report) && <small>{t("check").replace("{n}", String(runNumber))}</small>}
       {step && <p role="status">{stepLabel(step)}…</p>}
       {failed && <p role="alert">{failed === "audioTimeout" ? t(failed) : <>{t("failed")} · {stepLabel(failed)}</>}</p>}
+      {serverReport && <>
+        <strong>{t("server")}</strong>
+        <section className="sp-metrics" aria-label={t("server")}>
+          <p>{t("first")} <strong>{serverReport.totalMs} {t("ms")}</strong> · {t("target")}</p>
+          <dl>
+            <div><dt>{t("pause")}</dt><dd>{serverReport.pauseMs} {t("ms")}</dd></div>
+            <div><dt>{t("stt")}</dt><dd>{serverReport.asrMs} {t("ms")}</dd></div>
+            <div><dt>{t("serverTurn")}</dt><dd>{serverReport.replyMs} {t("ms")}</dd></div>
+            <div><dt>{t("wait")}</dt><dd>{serverReport.audioMs} {t("ms")}</dd></div>
+          </dl>
+          <small>LLM {serverReport.modelMs == null ? "—" : serverReport.modelMs + " " + t("ms")}
+            {" · "}{t("full")} {serverReport.fullMs} {t("ms")}</small>
+          {serverReport.contextMs != null && <small>{t("lookahead")} {serverReport.contextMs} {t("ms")}</small>}
+          {serverReport.stopToFinalMs != null && <small>{t("stopFinal")} {serverReport.stopToFinalMs} {t("ms")}</small>}
+          <small>{t(serverReport.reused ? "serverRepeat" : "serverNew")}
+            {serverReport.cacheHits != null && <> · {phoneLabel("hits")} {serverReport.cacheHits}</>}
+            {serverReport.source === "prepared" && <> · {t("cached")}</>}
+            {serverReport.source === "live" && <> · {t("live")}</>}
+          </small>
+          <EarlyModelNote timing={{
+            earlyModelStatus: status as EarlyModelTiming["earlyModelStatus"],
+            earlyModelTrigger: trigger as EarlyModelTiming["earlyModelTrigger"],
+          }} />
+        </section>
+        <p dir="auto">«{serverReport.transcript}»</p>
+        <p dir="auto">{serverReport.reply}</p>
+      </>}
       {report && <>
         <strong>{t(workflowOnly ? "workflowComplete" : report.localParse ? "localParse" :
           report.quickReply ? "quickComplete" : report.usedModel ? "complete" : "partial")}</strong>
