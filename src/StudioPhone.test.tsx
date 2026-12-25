@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import StudioPhone from "./StudioPhone";
 import { AsrRelayNote, EarlyModelNote, QuickReplyNote } from "./StudioPhoneCheck";
 import { newAgentDraft, type QuickReply, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
-import type { ChatOptions, ChatReply } from "./studioChatApi";
+import { readSpeechTiming, type ChatOptions, type ChatReply } from "./studioChatApi";
+import { phoneText } from "./studioPhoneMessages";
 import type { EarlyModelTiming, PhoneCall, PhoneEvent } from "./studioPhoneApi";
 import * as speechCheck from "./studioSpeechCheck";
 import * as phoneReplay from "./studioPhoneReplay";
@@ -396,6 +397,15 @@ describe("Studio phone simulator", () => {
     expect(container.textContent).toBe("");
   });
 
+  it("keeps only bounded numeric speech diagnostics and accepts cached audio without upstream times", () => {
+    expect(readSpeechTiming("voiced=0;lead=231; parts=2;hits=2")).toEqual({ voiced: 0, lead: 231, parts: 2, hits: 2 });
+    for (const bad of [null, "", "parts=1;hits=2", "parts=0", "lead=-2", "headers=1.5", "pcm=23456789",
+      "start=5;start=10", "voiced=300;issue=customer text", "__proto__=2", "a".repeat(257)])
+      expect(readSpeechTiming(bad)).toBeUndefined();
+    expect((["en", "ru", "hy"] as const).map(locale => phoneText(locale)("speechTiming")))
+      .toEqual(["Speech timing", "Время озвучки", "Ձայնարկման ժամանակը"]);
+  });
+
   it("warms output only on Answer and uses one device through the final reply", async () => {
     const opened = vi.fn();
     const played = vi.fn();
@@ -417,10 +427,15 @@ describe("Studio phone simulator", () => {
         };
       }
     });
-    const { calls, unmount } = mount(({ kind }) => kind === "answer" ? ok(answered)
+    let playedTurns = 0;
+    const { calls, unmount, events } = mount(({ kind }) => kind === "answer" ? ok(answered)
       : ok({ ...answered, sequence: 2, state: "ended", reason: "completed", remainingMs: 0, turns: 1,
         reply: { ...greeting, turn: 1, status: "completed", messages: ["Thank you"] } }),
-      options, ring, () => new Response(new Uint8Array(960), { headers: { "Content-Type": "application/octet-stream" } }));
+      gemini, ring, () => new Response(new Int16Array(480).fill(2048), { headers: {
+        "Content-Type": "application/octet-stream",
+        "X-Studio-Timing": ++playedTurns === 1 ? "start=0;headers=23;pcm=33;voiced=50;lead=8;parts=2;hits=1"
+          : "start=16;unknown=customer text",
+      } }));
     fireEvent.click(await screen.findByRole("checkbox", { name: /Enable voice/ }));
     click("Simulate call");
     await appear("Answer");
@@ -428,10 +443,26 @@ describe("Studio phone simulator", () => {
     click("Answer");
     expect(opened).toHaveBeenCalledWith({ latencyHint: "interactive" });
     await waitFor(() => expect(played).toHaveBeenCalledOnce());
+    expect(events()[0]).toMatchObject({ kind: "answer", preSpeak: true });
+    const summary = await screen.findByText("Speech timing");
+    const timing = summary.closest("details")!;
+    expect(timing.open).toBe(false);
+    fireEvent.click(summary);
+    const details = within(timing);
+    await details.findByText("Request to sound");
+    for (const label of ["Send to text", "Request to headers", "Request to first PCM block", "Request to sound"])
+      expect(details.getByText(label).nextElementSibling?.textContent).toMatch(/^\d+ ms$/);
+    expect(details.getByText("Pocket headers").nextElementSibling?.textContent).toBe("23 ms");
+    expect(details.getByText("First speech frame").nextElementSibling?.textContent).toBe("50 ms");
+    expect(details.getByText("Cache hits").nextElementSibling?.textContent).toBe("1");
     expect(closed).not.toHaveBeenCalled();
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "noon" } });
     click("Send");
     await waitFor(() => expect(played).toHaveBeenCalledTimes(2));
+    expect(events()[1]).toMatchObject({ kind: "speech", preSpeak: true });
+    expect(screen.getByText("Send to audio")).toBeTruthy();
+    expect(details.queryByText("Cache hits")).toBeNull();
+    expect(timing.textContent).not.toContain("customer text");
     expect(calls.find(c => c.data?.kind === "speech")?.data).not.toHaveProperty("streamSpeech");
     await waitFor(() => expect(closed).toHaveBeenCalledOnce());
     expect(opened).toHaveBeenCalledOnce();
@@ -439,6 +470,33 @@ describe("Studio phone simulator", () => {
     unmount();
     expect(closed).toHaveBeenCalledOnce();
   });
+
+  it.each(["enabled", "muted", "no voice", "hidden", "WAV", "higgs"])(
+    "only pre-synthesizes spoken Pocket workflow steps with active playback (%s)", async mode => {
+      vi.stubGlobal("AudioContext", mode === "WAV" ? undefined : class extends EventTarget {
+        state = "running";
+        close = vi.fn().mockResolvedValue(undefined);
+      });
+      if (mode === "hidden") vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+      const { events } = mount(({ kind, sequence }) => kind === "answer" ? ok(answered) :
+        kind === "hangup" ? ok({ ...ring, sequence: sequence + 1, state: "ended", reason: "hangup" }) :
+        ok({ ...answered, sequence: sequence + 1, turns: sequence, reply: { ...greeting, turn: sequence,
+          actions: kind === "dtmf" ? ["success"] : [], messages: ["Response " + sequence] } }),
+        mode === "higgs" ? { ...gemini, voiceEngine: "higgs" } : gemini);
+      if (mode !== "no voice") fireEvent.click(await screen.findByRole("checkbox", { name: /Enable voice/ }));
+      await connect();
+      if (mode === "muted") fireEvent.click(screen.getByRole("checkbox", { name: "Read replies aloud" }));
+      click("2");
+      click("# · Send digits");
+      fireEvent.click(await appear("API success"));
+      await screen.findByText("Response 2");
+      click("Hang up");
+      await appear("New call");
+      expect(events().map(e => e?.preSpeak)).toEqual([
+        mode === "enabled" || mode === "muted" ? true : undefined,
+        mode === "enabled" ? true : undefined, mode === "enabled" ? true : undefined, undefined,
+      ]);
+    });
 
   it("closes suspended output on a scope change even if resume finishes later", async () => {
     const resume = Promise.withResolvers<void>();
@@ -535,6 +593,8 @@ describe("Studio phone simulator", () => {
     await screen.findByText("Test reply");
     expect(calls.find(c => c.url.endsWith("/phone/start"))?.data).not.toHaveProperty("streamSpeech");
     expect(events()[0]).not.toHaveProperty("streamSpeech");
+    expect(events().every(e => !e?.preSpeak)).toBe(true);
+    expect(screen.queryByText("Speech timing")).toBeNull();
     expect(events()[1]).toEqual({ sessionId: "s1", sequence: 1, kind: "speech", value: "How are you?",
       ...(enabled ? { streamSpeech: true } : {}) });
     if (enabled) await waitFor(() => expect(calls.filter(c => c.url.endsWith("/speak") && c.data?.turn === 1)).toHaveLength(1));

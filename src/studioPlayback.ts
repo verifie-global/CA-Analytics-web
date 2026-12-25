@@ -26,7 +26,8 @@ function replay(pcm: Uint8Array<ArrayBuffer>) {
 // Input is mono signed little-endian PCM16. Keep one bounded copy for replay
 // and schedule only a short window of decoded buffers on the device clock.
 export function playPcm(stream: ReadableStream<Uint8Array>, signal: AbortSignal, onStart: () => void,
-  sessionContext?: AudioContext, onAudible?: (at: number) => void, onTail?: () => void): Promise<Blob> {
+  sessionContext?: AudioContext, onAudible?: (at: number) => void, onTail?: () => void,
+  onFirstBlock?: () => void): Promise<Blob> {
   return new Promise((resolve, reject) => {
     const reader = stream.getReader();
     const sources = new Set<AudioBufferSourceNode>();
@@ -147,6 +148,7 @@ export function playPcm(stream: ReadableStream<Uint8Array>, signal: AbortSignal,
         }
         const size = received + value.byteLength;
         if (size > maxBytes) throw new Error("Speech exceeds 90 seconds");
+        if (!received && size) onFirstBlock?.();
         if (size > pcm.length) {
           const grown = new Uint8Array(Math.min(maxBytes, Math.max(size, pcm.length * 2)));
           grown.set(pcm);

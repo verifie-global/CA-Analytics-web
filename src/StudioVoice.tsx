@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { StudioError, type StudioLanguage } from "./agentStudioApi";
-import type { studioChatApi, ChatOptions, ChatReply } from "./studioChatApi";
+import type { studioChatApi, ChatOptions, ChatReply, SpeechTiming } from "./studioChatApi";
 import { locales } from "./studioFlowModel";
 import { openAsr } from "./studioAsr";
 import { playPcm } from "./studioPlayback";
@@ -94,9 +94,16 @@ function play(blob: Blob, signal: AbortSignal, onPlaying?: () => void) {
 }
 
 export type VoiceControls = { stop: () => void; autoPcm: boolean };
+export type SpeechMetrics = {
+  headersMs: number;
+  firstBlockMs?: number;
+  audibleMs?: number;
+  server?: SpeechTiming;
+};
 export type VoiceMetric =
   | { kind: "interrupt" }
   | { kind: "asr"; ms: number; pause?: number }
+  | { kind: "synthesis"; turn: number; timing: SpeechMetrics }
   | { kind: "audio"; turn: number; elapsed: number; speech?: number };
 type Props = {
   ref: Ref<VoiceControls>;
@@ -109,11 +116,12 @@ type Props = {
   hasText: boolean;
   seconds: number;
   onMetric?: (event: VoiceMetric) => void;
+  measureSpeech?: boolean;
   onServerFinal?: (listenId: string, signal: AbortSignal, final: Promise<void>) => void;
   onTranscript: (text: string, send: boolean) => void;
   onFailure: (reason: StudioError) => void;
 };
-export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, busy, hasText, seconds, onTranscript, onServerFinal, onFailure, onMetric}: Props) {
+export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, busy, hasText, seconds, onTranscript, onServerFinal, onFailure, onMetric, measureSpeech}: Props) {
   const t = translate(useI18n().locale);
   const [status, setStatus] = useState<Label>();
   const [read, setRead] = useState(true);
@@ -348,10 +356,17 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
         const began = performance.now();
         const endpoint = speechEnd.current;
         speechEnd.current = undefined;
+        let timing: SpeechMetrics | undefined;
+        const report = (next: SpeechMetrics) => {
+          if (signal.aborted || request !== pending.current || current.current.answer !== answer) return;
+          timing = next;
+          onMetric?.({ kind: "synthesis", turn: answer.turn, timing: next });
+        };
         const audible = (at: number) => {
           if (signal.aborted || request !== pending.current || audibleRequest.current === request) return;
           audibleRequest.current = request;
           if (!manual && submitted != null) {
+            if (timing) report({ ...timing, audibleMs: Math.round(at - began) });
             onMetric?.({ kind: "audio", turn: answer.turn, elapsed: Math.round(at - submitted),
               speech: endpoint == null ? undefined : Math.round(at - endpoint) });
           }
@@ -370,7 +385,10 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
         if (!cached.current && live) {
           const clip = !manual && !answer.citation ? getClip?.() : undefined;
           if (clip) identify("preloaded");
-          const stream = clip?.stream ?? await api.pcm(signal, answer, identify);
+          // Only /speak has its own timing origin. Replays and preloaded clips skip it.
+          const headers = measureSpeech && !manual ? (server?: SpeechTiming) =>
+            report({ headersMs: Math.round(performance.now() - began), server }) : undefined;
+          const stream = clip?.stream ?? await api.pcm(signal, answer, identify, headers);
           if (signal.aborted) return;
           if (stream) {
             const tail = () => {
@@ -379,7 +397,9 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
               preparePhoneInput();
             };
             const replay = onMetric && phoneOutput
-              ? await playPcm(stream, signal, started, clip?.context ?? phoneOutput.running(), audible, tail)
+              ? await playPcm(stream, signal, started, clip?.context ?? phoneOutput.running(), audible, tail, () => {
+                if (timing) report({ ...timing, firstBlockMs: Math.round(performance.now() - began) });
+              })
               : onMetric ? await playPcm(stream, signal, started, clip?.context, audible)
               : clip?.context ? await playPcm(stream, signal, started, clip.context) : await playPcm(stream, signal, started);
             if (!signal.aborted && !answer.citation) cached.current = replay;

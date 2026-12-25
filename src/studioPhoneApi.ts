@@ -17,12 +17,13 @@ const outcomes = [
 ] as const;
 export const mockActions = ["mockTool", "success", "error"] as const;
 export type MockAction = typeof mockActions[number];
-export type PhoneEvent =
+export type PhoneEvent = (
   | { kind: "answer" | "busy" | "noAnswer" | "hangup" | "transfer" | "transferred" | "unavailable" }
   | { kind: "speech"; value: string; streamSpeech?: boolean }
   | { kind: "speech"; listenId: string; streamSpeech: true; value?: never }
   | { kind: "dtmf"; value: string }
-  | { kind: "action"; value: MockAction };
+  | { kind: "action"; value: MockAction }
+) & { preSpeak?: true };
 
 export type EarlyModelTiming = {
   serverFinal?: boolean | null;

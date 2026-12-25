@@ -16,6 +16,23 @@ export type KnowledgeCitation = { baseId:string; documentId:string; revision:num
 export type ChatReply = { clipId?:string; sessionId:string; turn:number; language:StudioLanguage; messages:string[]; status:"waiting"|"completed"|"cancelled"|"limit"; actions:string[]; intent:string; source:"local"|"llm"|"fallback"|"knowledge"; citation?:KnowledgeCitation|null; variables:Record<string,string>; steps:ChatStep[]; elapsedMs:number; llmMs:number; inputTokens:number|null; outputTokens:number|null; costUsd:number|null; visitorEcho?:string|null };
 export type ChatStep = { nodeId:string; label:string; kind:FlowKind; port:string|null };
 
+export type SpeechTiming = Partial<Record<"start" | "headers" | "pcm" | "voiced" | "lead" | "parts" | "hits", number>>;
+
+// Only keep numeric counters. Never surface raw response headers in call history.
+export function readSpeechTiming(value: string | null): SpeechTiming | undefined {
+  if (!value || value.length > 256) return;
+  const result: SpeechTiming = {};
+  for (const field of value.split(";")) {
+    const match = /^(start|headers|pcm|voiced|lead|parts|hits)=(\d{1,7})$/.exec(field.trim());
+    if (!match) return;
+    const key = match[1] as keyof SpeechTiming;
+    if (result[key] != null) return;
+    result[key] = Number(match[2]);
+  }
+  if (result.parts === 0 || (result.hits ?? 0) > (result.parts ?? 0)) return;
+  return result;
+}
+
 export function studioChatApi(settings: AppSettings, agent: StudioAgent) {
   const root = "agents/" + encodeURIComponent(agent.id) + "/chat";
   const post = <T>(path: string, signal: AbortSignal, input: unknown) =>
@@ -46,7 +63,8 @@ export function studioChatApi(settings: AppSettings, agent: StudioAgent) {
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       return url.href;
     },
-    pcm: async (signal: AbortSignal, reply: ChatReply, source?: (value: string | null) => void) => {
+    pcm: async (signal: AbortSignal, reply: ChatReply, source?: (value: string | null) => void,
+      onHeaders?: (timing?: SpeechTiming) => void) => {
       if (hasPhonePcm(reply)) return claimPhonePcm(reply, signal, phoneScope(settings, agent), source);
       const {sessionId,turn} = reply;
       return callStudio<ReadableStream<Uint8Array> | undefined>(settings, agent.companyId, root + "/speak", {
@@ -56,6 +74,7 @@ export function studioChatApi(settings: AppSettings, agent: StudioAgent) {
         source?.(response.headers.get("X-Studio-Speech"));
         if (response.headers.get("content-type")?.split(";")[0] !== "application/octet-stream" || !response.body)
           throw new Error("Expected PCM stream");
+        onHeaders?.(readSpeechTiming(response.headers.get("X-Studio-Timing")));
         return response.body;
       });
     },

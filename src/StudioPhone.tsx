@@ -8,7 +8,7 @@ import { kindTitle } from "./studioFlowModel";
 import { flowText } from "./studioFlowMessages";
 import { chatText } from "./studioChatMessages";
 import { studioChatApi, type ChatOptions, type ChatReply } from "./studioChatApi";
-import { StudioVoice, VoiceConsent, type VoiceControls, type VoiceMetric } from "./StudioVoice";
+import { StudioVoice, VoiceConsent, type SpeechMetrics, type VoiceControls, type VoiceMetric } from "./StudioVoice";
 import { EarlyModelNote, QuickReplyNote, StudioPhoneCheck } from "./StudioPhoneCheck";
 import { earlyModelTiming, studioPhoneApi, type CallDirection, type EarlyModelTiming, type PhoneCall, type PhoneEvent } from "./studioPhoneApi";
 import { phoneText, type PhoneLabel } from "./studioPhoneMessages";
@@ -32,6 +32,8 @@ type Snapshot = { call: PhoneCall; received: number; submitted: number };
 type Metrics = EarlyModelTiming & {
   reply?: Pick<ChatReply, "turn" | "elapsedMs" | "llmMs" | "source">;
   quickReply?: PhoneCall["quickReply"];
+  textMs?: number;
+  synthesis?: SpeechMetrics;
   interruptions: number; greeting?: number; pause?: number; asr?: number; elapsed?: number; speech?: number;
 };
 
@@ -39,7 +41,8 @@ function CallMetrics({ values, voice }: { values: Metrics; voice: boolean }) {
   const { locale } = useI18n();
   const c = chatText(locale);
   const t = phoneText(locale);
-  const { reply, interruptions, greeting, pause, asr, elapsed, speech } = values;
+  const { reply, interruptions, greeting, pause, asr, elapsed, speech, textMs, synthesis } = values;
+  const server = synthesis?.server;
   if (!reply) return null;
   const ms = (title: string, value?: number) => value == null ? null :
     <div><dt>{title}</dt><dd>{value} {c("ms")}</dd></div>;
@@ -57,6 +60,27 @@ function CallMetrics({ values, voice }: { values: Metrics; voice: boolean }) {
     </dl>
     <QuickReplyNote kind={values.quickReply} />
     <EarlyModelNote timing={values} />
+    {voice && textMs != null && <details className="sp-timing">
+      <summary>{t("speechTiming")}</summary>
+      <dl>
+        {ms(t("sendText"), textMs)}
+        {ms(t("requestHeaders"), synthesis?.headersMs)}
+        {ms(t("requestBlock"), synthesis?.firstBlockMs)}
+        {ms(t("requestSound"), synthesis?.audibleMs)}
+      </dl>
+      {server && <>
+        <small>{t("synthesisClock")}</small>
+        <dl>
+          {ms(t("synthesisStart"), server.start)}
+          {ms(t("pocketHeaders"), server.headers)}
+          {ms(t("pocketPcm"), server.pcm)}
+          {ms(t("pocketVoiced"), server.voiced)}
+          {ms(t("speechLead"), server.lead)}
+          {server.parts != null && <div><dt>{t("parts")}</dt><dd>{server.parts}</dd></div>}
+          {server.hits != null && <div><dt>{t("hits")}</dt><dd>{server.hits}</dd></div>}
+        </dl>
+      </>}
+    </details>}
     {voice && <small>{t("timingHint")}</small>}
   </section>;
 }
@@ -181,6 +205,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
       if (event.kind === "interrupt") return { ...old, interruptions: old.interruptions + 1 };
       if (event.kind === "asr") return { ...old, asr: event.ms, pause: event.pause };
       if (old.reply?.turn !== event.turn) return old;
+      if (event.kind === "synthesis") return { ...old, synthesis: event.timing };
       return event.turn === 0 ? { ...old, greeting: event.elapsed }
         : { ...old, elapsed: event.elapsed, speech: event.speech };
     });
@@ -302,6 +327,11 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
     // Avoid starting server synthesis for a muted call or a browser using WAV playback.
     if (event?.kind === "speech" && streamSpeech && !document.hidden && voiceControls.current?.autoPcm)
       event = { ...event, streamSpeech: true };
+    // The read-aloud controls mount only once the call is answered.
+    if (event && !conversation && withVoice && options.voiceEngine === "pocket" && !document.hidden &&
+      (event.kind === "answer" ? typeof AudioContext !== "undefined" && typeof WebSocket !== "undefined"
+        : (event.kind === "speech" || event.kind === "dtmf" || event.kind === "action") && voiceControls.current?.autoPcm))
+      event = { ...event, preSpeak: true };
     if (!handsFree) stopVoice();
     const submitted = performance.now();
     if (withVoice && (event?.kind === "answer" || event?.kind === "unavailable")) output.prime();
@@ -326,6 +356,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
       // Buffer an early HTTP result until local ASR timing is captured. An
       // error on either transport must close the other without resubmission.
       const [result] = await Promise.all([response, recognition?.final]);
+      const received = performance.now();
       recognition?.signal.removeEventListener("abort", cancel);
       if (!event) {
         const close = () => { void phone.close(result.sessionId).catch(() => {}); };
@@ -345,6 +376,8 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
         setLanguage(result.reply.language);
         const { turn, elapsedMs, llmMs, source } = result.reply;
         setMetrics(previous => ({ ...previous, reply: { turn, elapsedMs, llmMs, source },
+          textMs: !conversation && withVoice && result.reply?.messages.length ? Math.round(received - submitted) : undefined,
+          synthesis: undefined,
           quickReply: source === "local" ? result.quickReply : undefined,
           ...earlyModelTiming(result, earlyModel),
           elapsed: undefined, speech: undefined, asr: handsFree ? previous.asr : undefined,
@@ -352,7 +385,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
       }
       setEntries(current => [...current, item]);
       setMessage("");
-      setSnapshot({ call: result, submitted, received: performance.now() });
+      setSnapshot({ call: result, submitted, received });
       if (result.state === "connected" && event?.kind === "speech" && !handsFree) {
         input.current?.focus({ preventScroll: true });
       }
@@ -506,7 +539,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
           {closing && audioFailed && <small>{t("audioFailed")}</small>}
           {withVoice && !audioFailed &&
             <StudioVoice ref={voiceControls} api={chat} answer={answer} busy={busy} submitted={snapshot.submitted}
-              onMetric={metric} phoneOutput={output}
+              onMetric={metric} phoneOutput={output} measureSpeech={!conversation}
               onServerFinal={active && earlyModel && !busy ? (listenId, signal, final) =>
                 void send({ kind: "speech", listenId, streamSpeech: true }, true, { signal, final }) : undefined}
               hasText={!!message} seconds={closing ? 60 : agent.draft.maxDurationSeconds}

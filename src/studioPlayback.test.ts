@@ -10,7 +10,7 @@ class Source {
   onended: (() => void) | null = null;
 }
 
-function setup(suspended = false, onAudible?: (at: number) => void, onTail?: () => void) {
+function setup(suspended = false, onAudible?: (at: number) => void, onTail?: () => void, onFirstBlock?: () => void) {
   let controller!: ReadableStreamDefaultController<Uint8Array>;
   const cancel = vi.fn();
   const stream = new ReadableStream<Uint8Array>({start(c) { controller = c; }, cancel});
@@ -38,13 +38,28 @@ function setup(suspended = false, onAudible?: (at: number) => void, onTail?: () 
   });
   const start = vi.fn();
   const ctrl = new AbortController();
-  const result = playPcm(stream, ctrl.signal, start, undefined, onAudible, onTail);
+  const result = playPcm(stream, ctrl.signal, start, undefined, onAudible, onTail, onFirstBlock);
   return {controller, stream, cancel, close, clock, sources, start, ctrl, result};
 }
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("streaming speech playback", () => {
+  it("reports the first nonempty block before scheduling a split PCM sample", async () => {
+    const block = vi.fn();
+    const { controller, sources, start, result } = setup(false, undefined, undefined, block);
+    controller.enqueue(new Uint8Array());
+    controller.enqueue(new Uint8Array([1]));
+    await vi.waitFor(() => expect(block).toHaveBeenCalledOnce());
+    expect(start).not.toHaveBeenCalled();
+    controller.enqueue(new Uint8Array([8]));
+    controller.close();
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    sources.forEach(s => s.onended!());
+    await result;
+    expect(block).toHaveBeenCalledOnce();
+  });
+
   it("signals a short playback tail once, only after the complete stream arrives", async () => {
     const tail = vi.fn();
     const {controller, start, sources, result, close} = setup(false, undefined, tail);
