@@ -108,6 +108,11 @@ export class LiveVad {
   private done = false;
   private pending: Uint8Array[] = [];
 
+  // Same segment as the pause decision, excluding pre-roll and trailing silence.
+  get segmentMs() {
+    return Math.max(0, this.sent + this.pending.length - this.onset - this.gap) * 20;
+  }
+
   // The recognizer may repeat the same hypothesis. Track stability in captured
   // frames, independent of network jitter or the browser's wall clock.
   partial(text: string): void {
@@ -206,14 +211,19 @@ export class LiveVad {
     const repeated = this.partialAt >= lastVoice + 3 && this.partialAt - this.partialSince >= 5;
     const confirmed = fast && !playing && length >= 60 && this.partialSince >= lastVoice - 8 &&
       repeated && completePartial(this.partialText);
-    // A fresh short phrase confirmed again during silence needs 260 ms.
-    // With just one observation wait 320 ms. A late or stale draft cannot
-    // qualify by repeating it, and a renewed voice frame always takes priority.
-    const short = this.phone && !playing && !this.playbackOnset && this.gap >= 13 &&
+    // A fresh whole phrase needs 260 ms with confirmation or 320 ms alone,
+    // including fluent 400–460 ms turns that would otherwise wait 680 ms.
+    const phrase = this.phone && !playing && !this.playbackOnset && this.gap >= 13 &&
       length >= 20 && length <= 100 && this.longestPause < 7 &&
-      this.partialSince >= lastVoice - 6 && this.partialSince <= lastVoice + 9 &&
       total - this.partialSince >= 7 && shortPhonePhrase(this.partialText);
-    const normal = confirmed || (short && repeated) ? 13 : length < 24 ? 34 : short ? 16 : fast ? 17 : 24;
+    const draftDelay = this.partialSince - lastVoice;
+    const fresh = phrase && draftDelay >= -6 && draftDelay <= 9;
+    // ASR may still be connecting when a very short utterance ends. Allow
+    // 200–400 ms delivery delay, still requiring 140 ms of unchanged text
+    // and 400 ms of silence. Repeats cannot move a stale draft into range.
+    const delayed = phrase && length < 24 && draftDelay >= 10 && draftDelay <= 20;
+    const normal = confirmed || (fresh && repeated) ? 13 : fresh ? 16 : delayed ? 20 :
+      length < 24 ? 34 : fast ? 17 : 24;
     // A single old hesitation need not extend the final pause indefinitely.
     // Require 1.2 s of resumed fluent speech and a sentence ending updated
     // near the last voice frame, stable for 300 ms. Repeats cannot refresh it.

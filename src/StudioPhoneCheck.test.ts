@@ -24,6 +24,7 @@ function setup(source = "prepared", speechLeadMs?: number) {
   const start = vi.fn().mockResolvedValue({ sessionId: "lab", state: "ringing" });
   const close = vi.fn().mockResolvedValue(undefined);
   const speak = vi.fn().mockResolvedValue(new Blob(["fixture"]));
+  const listen = vi.fn().mockResolvedValue({ticket:"probe-token"});
   const transcribe = vi.fn();
   const push = vi.fn();
   const finish = vi.fn().mockImplementation(async () => {
@@ -41,14 +42,15 @@ function setup(source = "prepared", speechLeadMs?: number) {
   });
   const stage = vi.fn();
   vi.mocked(samplesOf).mockReset().mockResolvedValue(Float32Array.from({length: 3200}, (_, i) => .1 * Math.sin(i * .18)));
-  const run = async (route?: string, streamSpeech = false, earlyModel = false) => {
-    const pending = checkPhone({ start, event, close }, { speak, transcribe, pcm } as unknown as Parameters<typeof checkPhone>[1],
-      2, "en", !!route, signal.signal, stage, route, streamSpeech, earlyModel);
+  const run = async (route?: string, streamSpeech = false, earlyModel = false,
+      probe?: Parameters<typeof checkPhone>[10], cache?: Parameters<typeof checkPhone>[11]) => {
+    const pending = checkPhone({ start, event, close }, { speak, transcribe, pcm, listen } as unknown as Parameters<typeof checkPhone>[1],
+      2, "en", !!route, signal.signal, stage, route, streamSpeech, earlyModel, probe, cache);
     void pending.catch(() => {});
     await vi.runAllTimersAsync();
     return pending;
   };
-  return { run, signal, start, event, close, speak, transcribe, stage, pcm, push, finish };
+  return { run, signal, start, event, close, speak, listen, transcribe, stage, pcm, push, finish };
 }
 
 describe("phone service check", () => {
@@ -56,6 +58,66 @@ describe("phone service check", () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
   const route = "openrouter/google/gemini-3.5-flash-lite";
   const listenId = "af2d5acf-54bc-4409-b258-e758cd11d57e";
+  it("only requests the ticket during synthesis and redeems once the clip is local", async () => {
+    const test = setup();
+    const grant = Promise.resolve({ ticket: "prepared" });
+    test.listen.mockReturnValueOnce(grant);
+    test.speak.mockImplementationOnce(async () => {
+      expect(test.listen).toHaveBeenCalledOnce();
+      expect(openAsr).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(500);
+      return new Blob(["fixture"]);
+    });
+    const report = await test.run();
+    const options = vi.mocked(openAsr).mock.calls[0][7]!;
+    expect(options.prefetch?.grant).toBe(grant);
+    expect(test.listen).toHaveBeenCalledOnce();
+    expect(report.segmentMs).toBe(200);
+    expect(report.draftMs).toBeUndefined();
+    expect(report.pause).toBe(680);
+  });
+  it("aborts a pending listen ticket if synthesis fails and never opens a socket", async () => {
+    const test = setup();
+    test.listen.mockImplementationOnce((s: AbortSignal) => new Promise((_, reject) => {
+      s.addEventListener("abort", () => reject(s.reason));
+    }));
+    test.speak.mockRejectedValueOnce(new Error("No opening audio"));
+    await expect(test.run()).rejects.toThrow("No opening audio");
+    expect(test.listen.mock.calls[0][0].aborted).toBe(true);
+    expect(openAsr).not.toHaveBeenCalled();
+    expect(test.close).toHaveBeenCalledOnce();
+  });
+  it.each(["repeat", "expired", "other probe", "agent greeting"])(
+    "replays identical PCM only for a recent fixed test phrase (%s)", async mode => {
+      const cache = {};
+      const first = setup();
+      const source = await first.run(route, true, false, "greeting", cache);
+      expect(source.reusedInput).toBe(false);
+      expect(source.mismatch).toBe(false);
+      if (mode === "expired") await vi.advanceTimersByTimeAsync(120001);
+      const second = setup();
+      second.finish.mockResolvedValueOnce("Hello, av");
+      const probe = mode === "other probe" ? "soundCheck" : mode === "agent greeting" ? undefined : "greeting";
+      const result = await second.run(route, true, false, probe, cache);
+      expect(result.mismatch).toBe(mode !== "agent greeting");
+      expect(result.reusedInput).toBe(mode === "repeat");
+      expect(second.speak).toHaveBeenCalledTimes(mode === "repeat" ? 0 : 1);
+      expect(second.listen).toHaveBeenCalledOnce();
+      expect(second.event.mock.calls[1][2].value).toBe("Hello, av");
+      if (mode === "repeat") expect(second.push.mock.calls).toEqual(first.push.mock.calls);
+    });
+  it("accepts the Armenian ew spelling, reports extra words and keeps the actual transcript", async () => {
+    for (const text of ["Բարեւ ձեզ։", "Բարև ձեզ", "Բարեւ ձեզ, ավ"]) {
+      const test = setup();
+      test.finish.mockResolvedValueOnce(text);
+      const pending = checkPhone({start:test.start, event:test.event, close:test.close},
+        {listen:test.listen, speak:test.speak, pcm:test.pcm} as unknown as Parameters<typeof checkPhone>[1],
+        2, "hy", true, test.signal.signal, test.stage, route, true, false, "greeting");
+      await vi.runAllTimersAsync();
+      expect((await pending).mismatch).toBe(text.endsWith("ավ"));
+      expect(test.event.mock.calls[1][2].value).toBe(text);
+    }
+  });
   it("starts connecting before replay, without pausing speech for a slow handshake", async () => {
     const test = setup();
     let startAt = 0;
@@ -152,7 +214,7 @@ describe("phone service check", () => {
     vi.stubGlobal("fetch", fetch);
     test.event.mockReset().mockResolvedValueOnce(before).mockImplementationOnce(studioPhoneApi(settings, agent).event);
     const pending = checkPhone({ start: test.start, event: test.event, close: test.close },
-      { ...studioChatApi(settings, agent), speak: test.speak }, 2, "en", true, test.signal.signal,
+      { ...studioChatApi(settings, agent), speak: test.speak, listen: test.listen }, 2, "en", true, test.signal.signal,
       test.stage, "openrouter/google/gemini-3.5-flash-lite", true, true);
     await vi.runAllTimersAsync();
     const report = await pending;

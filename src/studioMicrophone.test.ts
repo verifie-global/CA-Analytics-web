@@ -344,6 +344,47 @@ describe("short phone pauses", () => {
     expectPause(vad, phone ? 16 : 24, 9);
   });
 
+  it.each([
+    [20, 0, 16], [23, 9, 16], // Fresh, single observation
+    [20, 10, 20], [23, 13, 20], [21, 14, 21], [22, 20, 27], // Wait for silence and stability
+    [20, 21, 34], [19, 10, 34], [24, 10, 24], // Outside the delayed draft window
+  ])("handles a %i-frame phone greeting with the first draft after %i silent frames", (length, delay, pause) => {
+    const vad = new LiveVad(true);
+    for (let i = 0; i < length; i++) vad.push(voice, false);
+    for (let i = 0; i < delay; i++) vad.push(silence, false);
+    vad.partial("Բարեւ ձեզ։");
+    expectPause(vad, pause, delay);
+  });
+
+  it.each(["chat", "playback", "internal gap", "stale", "missing", "mixed", "revised", "unknown"])(
+    "keeps 680 ms for a brief turn with %s", reason => {
+      const vad = new LiveVad(reason !== "chat");
+      const greeting = "Բարեւ ձեզ։";
+      for (let i = 0; i < 22; i++) {
+        if (reason === "stale" && i === 14) vad.partial(greeting);
+        vad.push(reason === "internal gap" && i >= 8 && i < 14 ? silence : voice, reason === "playback");
+      }
+      for (let i = 0; i < 19; i++) {
+        if (i === 10 && reason !== "missing")
+          vad.partial(reason === "mixed" ? "Բարեւ ձեզ, ավ" : reason === "unknown" ? "Հարց ունեմ" : greeting);
+        if (i === 18 && reason === "revised") vad.partial("Բարեւ ձեզ։ Ես ուզում եմ");
+        expect(vad.push(silence, false).event).toBe("speech");
+      }
+      expectPause(vad, 34, 19);
+    });
+
+  it("keeps a delayed greeting and its continuation together when speech resumes at 400 ms", () => {
+    const vad = new LiveVad(true);
+    for (let i = 0; i < 22; i++) vad.push(voice, false);
+    for (let i = 0; i < 19; i++) {
+      if (i === 10 || i === 15) vad.partial("Բարև ձեզ։");
+      expect(vad.push(silence, false).event).toBe("speech");
+    }
+    for (let i = 0; i < 25; i++) expect(vad.push(voice, false).event).toBe("speech");
+    vad.partial("Բարև ձեզ։ Ես ուզում եմ");
+    expectPause(vad, 40);
+  });
+
   it.each(["Բարև ձեզ։ Ես ուզում եմ", "Hello,", "Привет...", "Can you hear", "Thank you for", "Hello:", ""])(
     "retains the regular budget for incomplete, mixed or missing text (%s)", text => {
       const vad = new LiveVad(true);

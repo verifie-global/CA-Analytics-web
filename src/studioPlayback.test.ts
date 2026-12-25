@@ -10,7 +10,7 @@ class Source {
   onended: (() => void) | null = null;
 }
 
-function setup(suspended = false, onAudible?: (at: number) => void) {
+function setup(suspended = false, onAudible?: (at: number) => void, onTail?: () => void) {
   let controller!: ReadableStreamDefaultController<Uint8Array>;
   const cancel = vi.fn();
   const stream = new ReadableStream<Uint8Array>({start(c) { controller = c; }, cancel});
@@ -38,13 +38,63 @@ function setup(suspended = false, onAudible?: (at: number) => void) {
   });
   const start = vi.fn();
   const ctrl = new AbortController();
-  const result = playPcm(stream, ctrl.signal, start, undefined, onAudible);
+  const result = playPcm(stream, ctrl.signal, start, undefined, onAudible, onTail);
   return {controller, stream, cancel, close, clock, sources, start, ctrl, result};
 }
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("streaming speech playback", () => {
+  it("signals a short playback tail once, only after the complete stream arrives", async () => {
+    const tail = vi.fn();
+    const {controller, start, sources, result, close} = setup(false, undefined, tail);
+    controller.enqueue(new Uint8Array(3840));
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(tail).not.toHaveBeenCalled();
+    controller.close();
+    await vi.waitFor(() => expect(tail).toHaveBeenCalledOnce());
+    expect(close).not.toHaveBeenCalled();
+    sources.forEach(source => source.onended!());
+    await result;
+    expect(tail).toHaveBeenCalledOnce();
+  });
+
+  it("counts unscheduled PCM and the device queue before signalling the last 900 ms", async () => {
+    vi.useFakeTimers();
+    const tail = vi.fn();
+    const {controller, sources, clock, result} = setup(false, undefined, tail);
+    controller.enqueue(new Uint8Array(96000)); // 2 s in 50 buffers of 40 ms.
+    controller.close();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sources).toHaveLength(12);
+    const finish = (index: number) => {
+      clock.time = sources[index].start.mock.calls[0][0] + .040;
+      sources[index].onended!();
+    };
+    for (let i = 0; i < 27; i++) finish(i);
+    expect(tail).not.toHaveBeenCalled(); // 920 ms left.
+    finish(27);
+    expect(tail).toHaveBeenCalledOnce(); // 880 ms left.
+    for (let i = 28; i < 50; i++) finish(i);
+    await result;
+    expect(tail).toHaveBeenCalledOnce();
+  });
+
+  it("ignores a queued playback event after cancelling a fully downloaded reply", async () => {
+    vi.useFakeTimers();
+    const tail = vi.fn();
+    const {controller, sources, clock, ctrl, result} = setup(false, undefined, tail);
+    controller.enqueue(new Uint8Array(96000));
+    controller.close();
+    await vi.advanceTimersByTimeAsync(1);
+    const ended = sources[0].onended!;
+    ctrl.abort();
+    await expect(result).rejects.toMatchObject({name: "AbortError"});
+    clock.time += 2;
+    ended();
+    expect(tail).not.toHaveBeenCalled();
+  });
+
   it("distinguishes scheduled silence from the first signal, including the audio queue", async () => {
     const audible = vi.fn();
     const {controller, sources, start, result} = setup(false, audible);
@@ -138,10 +188,12 @@ describe("streaming speech playback", () => {
   });
 
   it.each([0, 3, 4320001])("rejects unusable streams of %i bytes without caching them", async bytes => {
-    const {controller, result, sources, close} = setup();
+    const tail = vi.fn();
+    const {controller, result, sources, close} = setup(false, undefined, tail);
     controller.enqueue(new Uint8Array(bytes));
     controller.close();
     await expect(result).rejects.toThrow(/incomplete|90 seconds/);
+    expect(tail).not.toHaveBeenCalled();
     for (const source of sources) expect(source.stop).toHaveBeenCalledOnce();
     expect(close).toHaveBeenCalledOnce();
   });

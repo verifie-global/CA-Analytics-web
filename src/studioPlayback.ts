@@ -26,7 +26,7 @@ function replay(pcm: Uint8Array<ArrayBuffer>) {
 // Input is mono signed little-endian PCM16. Keep one bounded copy for replay
 // and schedule only a short window of decoded buffers on the device clock.
 export function playPcm(stream: ReadableStream<Uint8Array>, signal: AbortSignal, onStart: () => void,
-  sessionContext?: AudioContext, onAudible?: (at: number) => void): Promise<Blob> {
+  sessionContext?: AudioContext, onAudible?: (at: number) => void, onTail?: () => void): Promise<Blob> {
   return new Promise((resolve, reject) => {
     const reader = stream.getReader();
     const sources = new Set<AudioBufferSourceNode>();
@@ -36,6 +36,7 @@ export function playPcm(stream: ReadableStream<Uint8Array>, signal: AbortSignal,
     let scheduled = 0;
     let nextTime = 0;
     let eof = false;
+    let tailNotified = false;
     let closed = false;
     let resumeTimer: ReturnType<typeof setTimeout> | undefined;
     let audibleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -111,6 +112,15 @@ export function playPcm(stream: ReadableStream<Uint8Array>, signal: AbortSignal,
           scheduled += count * 2;
           if (scheduled === count * 2) onStart();
         }
+        // Opening ASR can interrupt a server stream. Only notify after valid
+        // EOF, accounting for both the device queue and PCM awaiting scheduling.
+        if (eof && onTail && !tailNotified && !closed && !signal.aborted) {
+          const remaining = Math.max(0, nextTime - context.currentTime) + (received - scheduled) / (2 * sampleRate);
+          if (remaining <= .9) {
+            tailNotified = true;
+            onTail();
+          }
+        }
         if (eof && !sources.size) close();
       } catch (error) { close(error); }
     }
@@ -130,8 +140,8 @@ export function playPcm(stream: ReadableStream<Uint8Array>, signal: AbortSignal,
         const {value, done} = await reader.read();
         if (closed) return;
         if (done) {
-          eof = true;
           if (!received || received % 2) throw new Error("Empty or incomplete PCM stream");
+          eof = true;
           schedule();
           return;
         }

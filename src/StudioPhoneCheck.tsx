@@ -55,8 +55,13 @@ const strings = {
   target: ["Target under 1 s", "Цель менее 1 с", "Նպատակը՝ 1 վրկ-ից քիչ"],
   pause: ["End-of-speech pause", "Пауза после речи", "Դադար խոսքից հետո"],
   stt: ["STT finalization", "Завершение STT", "STT-ի ավարտ"],
-  connection: ["ASR connection setup", "Подключение к ASR", "Միացում ASR-ին"],
-  concurrent: ["overlaps the test audio", "параллельно с тестовой фразой", "փորձնական խոսքին զուգահեռ"],
+  connection: ["ASR ready in", "ASR готов через", "ASR-ը պատրաստ է"],
+  repeatInput: ["Same synthesized input as the previous check", "Та же запись тестовой фразы, что и в предыдущей проверке", "Նախորդ ստուգման նույն սինթեզված ձայնագրությունը"],
+  mismatch: ["The recognized words differ from the test phrase.", "Распознанные слова отличаются от тестовой фразы.", "Ճանաչված բառերը տարբերվում են փորձնական արտահայտությունից։"],
+  segment: ["Last speech segment", "Последний отрезок речи", "Խոսքի վերջին հատվածը"],
+  noDraft: ["No draft before stop", "Нет промежуточного текста до остановки", "Մինչև կանգը նախնական տեքստ չկար"],
+  draftTime: ["Last draft change relative to speech end", "Последнее изменение текста относительно конца речи", "Տեքստի վերջին փոփոխությունը խոսքի ավարտի համեմատ"],
+  concurrent: ["from replay start, excluding advance ticket preparation", "от начала тестовой фразы, без предварительной подготовки билета", "փորձնական խոսքի սկզբից՝ առանց մուտքի նախապատրաստման"],
   stopWait: ["End of pause to stop sent", "От конца паузы до отправки стоп-сигнала", "Դադարի ավարտից մինչև կանգի ազդանշանի ուղարկումը"],
   finalWait: ["Stop sent to final transcript", "От стоп-сигнала до итогового текста", "Կանգի ազդանշանից մինչև վերջնական տեքստը"],
   fallback: ["HTTP fallback", "резервный HTTP", "պահուստային HTTP"],
@@ -181,7 +186,20 @@ export function EarlyModelNote({ timing }: { timing: EarlyModelTiming }) {
 }
 
 type Step = "opening" | "speech" | "model" | "voice";
+// Only a fixed synthetic probe can be repeated. Scope the samples to this
+// mounted simulator and reset them on identity, consent or settings changes.
+type ProbeCache = {
+  clip?: { probe: QuickProbe; language: StudioLanguage; revision: number; until: number; frames: Float32Array };
+};
+
+// Diagnostic only. Never use expected words to replace or route a transcript.
+function probeWords(text: string) {
+  return text.normalize("NFKC").toLowerCase().replace(/եվ/gu, "եւ")
+    .replace(/[՞՜՛]/gu, "").trim().replace(/[.!?։]$/u, "").replace(/\s+/gu, " ");
+}
+
 type Report = EarlyModelTiming & {
+  segmentMs: number; draftMs?: number; reusedInput: boolean; mismatch: boolean;
   first: number; pause: number; stt: number; turn: number; model: number; tts: number; full: number;
   asrTiming?: { setupMs: number; stopWait: number; finalWait: number };
   usedModel: boolean; cached: boolean; live: boolean; combined: boolean; fallback: boolean; heard: string; answer: string;
@@ -193,7 +211,8 @@ type Report = EarlyModelTiming & {
 // browser audio output is used. This measures arrival, not device playback.
 export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio: ReturnType<typeof studioChatApi>,
     revision: number, language: StudioLanguage, externalConsent: boolean, signal: AbortSignal, stage: (step: Step) => void,
-    consentRoute?: string, streamSpeech = false, earlyModel = false, quickProbe?: QuickProbe): Promise<Report> {
+    consentRoute?: string, streamSpeech = false, earlyModel = false, quickProbe?: QuickProbe,
+    cache?: ProbeCache): Promise<Report> {
   stage("opening");
   const early = earlyModel && streamSpeech && externalConsent && consentRoute === "openrouter/google/gemini-3.5-flash-lite";
   const ring = await phone.start(signal, { mode: "conversation", agentRevision: revision, workflowRevision: 0,
@@ -208,19 +227,35 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     signal.throwIfAborted();
     const answered = await phone.event(signal, ring, { kind: "answer" });
     if (!answered.reply || answered.state !== "connected") throw new Error("No opening");
-    const greeting = await audio.speak(signal, answered.reply);
-    if (!greeting) throw new Error("No greeting audio");
-    const frames = await samplesOf(greeting, signal);
+    signal.throwIfAborted();
+    // A listen ticket never interrupts synthesis. Do not redeem it until the
+    // full response is local. No artificial wait for ASR on the replay clock.
+    const ticketAt = performance.now();
+    const grant = audio.listen(delivery.signal, answered.reply);
+    void grant.catch(() => {}); // openAsr observes the result unless synthesis failed
+    const clip = cache?.clip;
+    const reuse = quickProbe && clip && clip.probe === quickProbe && clip.language === language &&
+      clip.revision === revision && clip.until > ticketAt ? clip : undefined;
+    let frames: Float32Array;
+    if (reuse) frames = reuse.frames;
+    else {
+      if (cache) cache.clip = undefined;
+      const greeting = await audio.speak(signal, answered.reply);
+      if (!greeting) throw new Error("No greeting audio");
+      frames = await samplesOf(greeting, signal);
+    }
+    signal.throwIfAborted();
     stage("speech");
     let pending: ReturnType<typeof phone.event> | undefined;
-    const { text, speechEnd, endpoint, fallback, timing } = await replayPhoneSpeech(frames, audio, answered.reply, signal,
+    const { text, speechEnd, endpoint, fallback, timing, segmentMs, draftMs } = await replayPhoneSpeech(
+      frames, audio, answered.reply, signal,
       early ? listenId => () => {
         signal.throwIfAborted();
         pending = phone.event(delivery.signal, answered, { kind: "speech", listenId, streamSpeech: true });
         // The HTTP response can win the race. Keep its original result for
         // the await below, even when the WebSocket fails or is cancelled.
         void pending.catch(() => {});
-      } : undefined);
+      } : undefined, {prefetch: {grant, requestedAt: ticketAt}});
     signal.throwIfAborted();
     const recognized = performance.now();
     stage("model");
@@ -258,7 +293,12 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     const asrTiming = timing && stopAt != null && stopAt >= pause && stopAt <= recognizedAt
       ? { setupMs: timing.setupMs, stopWait: stopAt - pause, finalWait: recognizedAt - stopAt }
       : undefined;
+    signal.throwIfAborted();
+    if (cache && quickProbe && !reuse)
+      cache.clip = { probe: quickProbe, language, revision, until: performance.now() + 120_000, frames };
     return { first, pause, stt: recognizedAt - pause, turn: requestedAt - recognizedAt, fallback, asrTiming,
+      segmentMs, draftMs, reusedInput: !!reuse,
+      mismatch: !!quickProbe && probeWords(text) !== probeWords(samples[language][quickProbe]),
       ...earlyModelTiming(result, early),
       quickReply: reply.source === "local" && result.quickReply && quickReplies.includes(result.quickReply)
         ? result.quickReply : undefined,
@@ -281,16 +321,19 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
   const [report, setReport] = useState<Report>();
   const [probe, setProbe] = useState<QuickProbe | "">("");
   const [runNumber, setRunNumber] = useState(0);
+  const cache = useRef<ProbeCache>({});
   useEffect(() => {
     setFailed(undefined); setReport(undefined); setStep(undefined);
     return () => {
+      cache.current = {};
       if (active.current) {
         active.current.abort();
         active.current = null;
         onBusy(false);
       }
     };
-  }, [agent.id, agent.revision, settings.companyId, settings.userId, language, enabled, externalConsent, consentRoute, streamSpeech, earlyModel, onBusy, probe]);
+  }, [agent.id, agent.companyId, agent.revision, settings.baseUrl, settings.companyId, settings.userId, settings.accessToken,
+    settings.apiToken, language, enabled, externalConsent, consentRoute, streamSpeech, earlyModel, onBusy, probe]);
   async function run() {
     if (!enabled || active.current) return;
     const ctl = new AbortController();
@@ -302,7 +345,7 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
     try {
       const out = await checkPhone(studioPhoneApi(settings, agent), studioChatApi(settings, agent),
         agent.revision, language, externalConsent, ctl.signal, s => { current = s; if (active.current === ctl) setStep(s); },
-        consentRoute, streamSpeech, earlyModel, probe || undefined);
+        consentRoute, streamSpeech, earlyModel, probe || undefined, cache.current);
       if (active.current === ctl && !ctl.signal.aborted) setReport(out);
     } catch (e) {
       if (active.current !== ctl) return;
@@ -351,6 +394,10 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
             <small>{t("connection")} {report.asrTiming.setupMs} {t("ms")} · {t("concurrent")}</small>
             <small>{t("stopWait")} {report.asrTiming.stopWait} {t("ms")} · {t("finalWait")} {report.asrTiming.finalWait} {t("ms")}</small>
           </>}
+          <small>{t("segment")} {report.segmentMs} {t("ms")} · {report.draftMs == null ? t("noDraft") :
+            <>{t("draftTime")} {report.draftMs > 0 ? "+" : ""}{report.draftMs} {t("ms")}</>}</small>
+          {report.reusedInput && <small>{t("repeatInput")}</small>}
+          {report.mismatch && <small>{t("mismatch")}</small>}
           <QuickReplyNote kind={report.quickReply} />
           <EarlyModelNote timing={report} />
           {report.combined && <small>{t("combined")} · {t(report.cached ? "cached" : report.speechLeadMs != null ? "parallel" : "live")}</small>}

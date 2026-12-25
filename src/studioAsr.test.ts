@@ -37,6 +37,59 @@ beforeEach(() => { ws = undefined; vi.useFakeTimers(); vi.stubGlobal("WebSocket"
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("Studio streaming ASR", () => {
+  it("drains delayed phone audio in order in packets of at most 80 ms with a single stop", async () => {
+    const {api, controller, partial, listen} = setup();
+    const grant = listen(controller.signal, answer);
+    const input = openAsr(api, answer, controller.signal, partial, true, undefined, undefined,
+      {prefetch: {grant, requestedAt:performance.now()}});
+    const data = Uint8Array.from({length: 25_600 + 640}, (_, i) => i % 251);
+    input.push(data.subarray(0, 1280));
+    input.push(data.subarray(1280));
+    const result = input.finish();
+    await vi.advanceTimersByTimeAsync(450);
+    ws!.event({type:"ready"});
+    const audio = ws!.sent.filter(v => typeof v !== "string");
+    expect(audio.map(chunk => chunk.byteLength)).toEqual([...Array(10).fill(2560), 640]);
+    const joined = new Uint8Array(data.length);
+    let offset = 0;
+    for (const chunk of audio) { joined.set(chunk, offset); offset += chunk.length; }
+    expect(joined).toEqual(data);
+    expect(ws!.sent.at(-1)).toBe('{"type":"stop"}');
+    expect(listen).toHaveBeenCalledOnce();
+    ws!.event({type:"final",text:"Բարեւ ձեզ, ավ"});
+    await expect(result).resolves.toBe("Բարեւ ձեզ, ավ");
+  });
+
+  it("renews a stale prefetched grant without trying a stale socket", async () => {
+    const {api, controller, partial, listen} = setup();
+    const requestedAt = performance.now();
+    const grant = Promise.resolve({ticket:"stale"});
+    await vi.advanceTimersByTimeAsync(11_000);
+    openAsr(api, answer, controller.signal, partial, true, undefined, undefined, {prefetch: {grant, requestedAt}});
+    await vi.advanceTimersByTimeAsync(1);
+    expect(listen).toHaveBeenCalledOnce();
+    expect(ws!.protocols).toContain("ticket.short_test-1");
+    controller.abort();
+  });
+
+  it("never retries a refused ticket during playback or submits audio after cancellation", async () => {
+    const {api, controller, partial, listen, transcribe} = setup();
+    const grant = Promise.reject(new StudioError(403, "voice_consent_required"));
+    const input = openAsr(api, answer, controller.signal, partial, true, undefined, undefined, {prefetch: {grant, requestedAt:performance.now()}});
+    input.push(frame());
+    await expect(input.finish()).rejects.toMatchObject({ status:403 });
+    expect(listen).not.toHaveBeenCalled();
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(ws).toBeUndefined();
+    let release!: (result: {ticket:string}) => void;
+    const pending = new Promise<{ticket:string}>(resolve => { release = resolve; });
+    openAsr(api, answer, controller.signal, partial, true, undefined, undefined, {prefetch: {grant:pending, requestedAt:performance.now()}});
+    controller.abort();
+    release({ticket:"discarded"});
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ws).toBeUndefined();
+  });
+
   it("warms without sending audio and releases only an unused ready socket", async () => {
     const {api, controller, partial, transcribe} = setup();
     const idle = vi.fn();

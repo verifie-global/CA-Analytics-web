@@ -2,7 +2,11 @@ import { StudioError } from "./agentStudioApi";
 import type { ChatReply, studioChatApi } from "./studioChatApi";
 
 const maxBytes = 30 * 16000 * 2;
-const maxPacket = 32000;
+// When a handshake finishes late, keep buffered phone speech in <= 80 ms
+// packets, like the live stream. Never drop, resample or delay queued audio.
+const phonePacket = 16000 * 2 * 80 / 1000;
+type ListenGrant = ReturnType<ReturnType<typeof studioChatApi>["listen"]>;
+export type PhoneInput = { prefetch?: { grant: ListenGrant; requestedAt: number } };
 const noSpeech = () => new StudioError(422, "no_speech");
 const unavailable = () => new StudioError(502, "voice_unavailable");
 const cancelled = () => new DOMException("Cancelled", "AbortError");
@@ -37,6 +41,7 @@ export type PrepareServerFinal = (listenId: string) => (() => void) | undefined;
 export function openAsr(
   api: ReturnType<typeof studioChatApi>, answer: ChatReply, signal: AbortSignal,
   onPartial: (text: string) => void, allowFallback = true, onFallback?: () => void, onIdle?: () => void,
+  phone?: PhoneInput,
 ): {
   push: (pcm: Uint8Array) => void;
   finish: (prepare?: PrepareServerFinal) => Promise<string>;
@@ -44,6 +49,7 @@ export function openAsr(
   readonly readyAt?: number;
   readonly stopSentAt?: number;
 } {
+  const maxPacket = phone ? phonePacket : 32000;
   const openedAt = performance.now();
   let readyAt: number | undefined, stopSentAt: number | undefined;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -151,8 +157,18 @@ export function openAsr(
   async function connect() {
     transportTimeout(4000);
     try {
-      const {ticket, listenId: id} = await api.listen(ticketRequest.signal, answer);
+      // An optional one-use ticket is scoped to this exact diagnostic turn.
+      // Consume a refusal without retrying. Replace only a successful grant
+      // that has aged too close to its 15-second expiry during synthesis.
+      const prefetch = phone?.prefetch;
+      let grant = await (prefetch?.grant ?? api.listen(ticketRequest.signal, answer));
       if (closed) return;
+      if (!grant?.ticket) return end({error: unavailable()});
+      if (prefetch && performance.now() - prefetch.requestedAt >= 11_000) {
+        grant = await api.listen(ticketRequest.signal, answer);
+        if (closed) return;
+      }
+      const {ticket, listenId: id} = grant;
       if (typeof id === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) listenId = id;
       if (typeof ticket !== "string" || !/^[A-Za-z0-9_-]{1,512}$/.test(ticket)) return end({error: unavailable()});
       socket = new WebSocket(api.streamUrl(), ["studio.asr.v1", "ticket." + ticket]);

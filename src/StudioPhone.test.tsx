@@ -56,6 +56,7 @@ function mount(event: (input: PhoneEvent & { sequence: number }) => Response | P
     const data = init.body && JSON.parse(String(init.body));
     calls.push({ url: path, signal: init.signal!, data });
     if (path.endsWith("/chat")) return ok(opts);
+    if (path.endsWith("/listen")) return ok({ticket: "test-only"});
     if (path.endsWith("/phone/start")) return ok(initial);
     if (path.endsWith("/phone/event")) return event(data);
     if (path.endsWith("/speak") && speech) return speech();
@@ -127,7 +128,7 @@ describe("Studio phone simulator", () => {
     vi.spyOn(phoneReplay, "replayPhoneSpeech").mockImplementation(async (_samples, _api, _opening, _signal, prepare) => {
       const endpoint = performance.now();
       prepare?.(listenId)?.();
-      return { text: "Local final", speechEnd: endpoint - 480, endpoint, fallback: false };
+      return { text: "Local final", speechEnd: endpoint - 480, endpoint, fallback: false, segmentMs: 460, draftMs: 140 };
     });
     let audio = 0;
     let run = 0;
@@ -155,6 +156,9 @@ describe("Studio phone simulator", () => {
       expect(phrase.disabled).toBe(true);
       const result = within(await screen.findByRole("region", { name: "Speech end to first audio received" }));
       expect(screen.getByText("Check #" + n)).toBeTruthy();
+      expect(result.getByText(/Last speech segment 460 ms.*\+140 ms/)).toBeTruthy();
+      expect(result.getByText(/recognized words differ/)).toBeTruthy();
+      expect(calls.filter(c => c.url.endsWith("/listen"))).toHaveLength(n);
       expect(screen.getByText("Speech recognition and quick reply audio verified")).toBeTruthy();
       expect(result.getByText("Local quick reply · " + label)).toBeTruthy();
       expect(result.getByText(/final transcript directly/)).toBeTruthy();
@@ -167,6 +171,33 @@ describe("Studio phone simulator", () => {
     click("Simulate call");
     await appear("Answer");
     expect(starts().at(-1)?.data).not.toHaveProperty("quickProbe");
+  });
+
+  it("reuses the fixed clip only until consent changes and opens a new listening session on each run", async () => {
+    const decode = vi.spyOn(speechCheck, "samplesOf").mockResolvedValue(new Float32Array(320));
+    vi.spyOn(phoneReplay, "replayPhoneSpeech").mockImplementation(async () => {
+      const endpoint = performance.now();
+      return { text: "Hello!", speechEnd: endpoint - 320, endpoint, fallback: false, segmentMs: 440, draftMs: 100 };
+    });
+    let request = 0;
+    const { calls } = mount(({ kind }) => kind === "answer" ? ok(answered)
+      : ok({ ...answered, sequence: 2, turns: 1, quickReply: "greeting",
+        reply: { ...greeting, turn: 1, messages: ["Hello!"] } }), gemini, ring, () => {
+      if ([1, 4].includes(++request))
+        return new Response(new Uint8Array(256), { headers: {"Content-Type":"audio/wav"} });
+      return new Response(new Int16Array(960).fill(2000), { headers: {"Content-Type":"application/octet-stream"} });
+    });
+    await enableConversation(true);
+    fireEvent.change(screen.getByLabelText("Test phrase"), {target:{value:"greeting"}});
+    for (const step of [1, 2, 3]) {
+      if (step === 3) fireEvent.click(early()!);
+      click("Check without microphone");
+      await screen.findByText("Check #" + step);
+      const result = within(await screen.findByRole("region", {name: "Speech end to first audio received"}));
+      expect(!!result.queryByText(/Same synthesized input/)).toBe(step === 2);
+      expect(decode).toHaveBeenCalledTimes(step === 3 ? 2 : 1);
+      expect(calls.filter(c => c.url.endsWith("/listen"))).toHaveLength(step);
+    }
   });
 
   it.each(["direct", "stop", "lost final", "muted", "dictate", "no opt-in"])(
@@ -489,7 +520,7 @@ describe("Studio phone simulator", () => {
     vi.spyOn(speechCheck, "samplesOf").mockResolvedValue(new Float32Array(320));
     vi.spyOn(phoneReplay, "replayPhoneSpeech").mockImplementation(async () => {
       const endpoint = performance.now();
-      return { text: "Test", speechEnd: endpoint - 480, endpoint, fallback: false };
+      return { text: "Test", speechEnd: endpoint - 480, endpoint, fallback: false, segmentMs: 960, draftMs: undefined };
     });
     let opening = true;
     const { events } = mount(({ kind }) => kind === "answer" ? ok(answered)
@@ -515,7 +546,7 @@ describe("Studio phone simulator", () => {
   it("shows the early model decision separately from early speech synthesis without using a microphone", async () => {
     vi.spyOn(speechCheck, "samplesOf").mockResolvedValue(new Float32Array(320));
     vi.spyOn(phoneReplay, "replayPhoneSpeech").mockResolvedValue({
-      text: "Final only", speechEnd: performance.now() - 600, endpoint: performance.now(), fallback: false,
+      text: "Final only", speechEnd: performance.now() - 600, endpoint: performance.now(), fallback: false, segmentMs: 820, draftMs: -40,
     });
     let opening = true;
     const { calls, events } = mount(({ kind }) => kind === "answer" ? ok(answered)
@@ -542,6 +573,8 @@ describe("Studio phone simulator", () => {
     expect(result.getByText(/discarded the early reply.*audio input ended.*0 ms of silence.*300 ms/)).toBeTruthy();
     expect(result.getByText(/final transcript differed.*Words were removed/)).toBeTruthy();
     expect(result.getByText(/Speech synthesis started 23 ms/)).toBeTruthy();
+    expect(result.getByText(/Last speech segment 820 ms.*-40 ms/)).toBeTruthy();
+    expect(result.queryByText(/recognized words differ/)).toBeNull();
     expect(result.queryByText(/reply time includes the model/)).toBeNull();
     fireEvent.click(early()!);
     expect(screen.queryByRole("region", { name: "Speech end to first audio received" })).toBeNull();

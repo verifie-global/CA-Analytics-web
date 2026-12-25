@@ -127,6 +127,57 @@ it.each(["microphone first", "playback first", "no speech", "dictation"])(
     expect(events.map(event => event.kind)).toEqual(["answer", "hangup"]);
   });
 
+it.each(["microphone first", "tail first", "interruption", "idle", "dictation", "hangup"])(
+  "starts one phone connection during locally buffered playback (%s)", async scenario => {
+    let tail!: () => void;
+    let finishPlayback!: () => void;
+    play.mockImplementation((_body, _s, started, _ctx, audible, onTail) => new Promise<Blob>(resolve => {
+      tail = onTail!;
+      finishPlayback = () => resolve(new Blob());
+      started();
+      audible?.(performance.now());
+    }));
+    mic.mockImplementation(() => new Promise<void>(() => {}));
+    const push = vi.fn(), finish = vi.fn();
+    recognize.mockReturnValue({ push, finish });
+    const events = await answerPhone();
+    click(scenario === "dictation" ? "Dictate" : "Hands-free");
+    const [signalCtl, frame, ready] = mic.mock.calls[0];
+    const tailFirst = scenario === "tail first";
+    act(tailFirst ? tail : ready);
+    expect(recognize).not.toHaveBeenCalled();
+    if (scenario === "hangup") {
+      click("Hang up");
+      await screen.findByRole("button", {name:"New call"});
+      act(tail);
+      expect(recognize).not.toHaveBeenCalled();
+      return;
+    }
+    act(tailFirst ? ready : tail);
+    expect(recognize).toHaveBeenCalledTimes(scenario === "dictation" ? 0 : 1);
+    act(() => { for (let i = 0; i < 10; i++) frame(quiet); });
+    expect(push).not.toHaveBeenCalled();
+    if (scenario === "interruption") {
+      act(() => { for (let i = 0; i < 8; i++) frame(signal); });
+      expect(play.mock.calls[0][1].aborted).toBe(true);
+      expect(push).toHaveBeenCalled();
+      expect(recognize).toHaveBeenCalledOnce();
+    }
+    if (scenario === "idle") act(() => recognize.mock.calls[0][6]!());
+    await act(async () => { finishPlayback(); });
+    expect(recognize).toHaveBeenCalledTimes(scenario === "dictation" ? 0 : 1);
+    if (scenario === "idle") {
+      act(() => { for (let i = 0; i < 5; i++) frame(signal); });
+      expect(recognize).toHaveBeenCalledTimes(2);
+      expect(push).toHaveBeenCalled();
+    }
+    click("Hang up");
+    await screen.findByRole("button", {name:"New call"});
+    expect(signalCtl.aborted).toBe(true);
+    expect(finish).not.toHaveBeenCalled();
+    expect(events.map(event => event.kind)).toEqual(["answer", "hangup"]);
+  });
+
 it("counts only spoken interruptions, sends final speech once and stops both streams on hangup", async () => {
   play.mockImplementation((_body, s, ready, _ctx, audible) => new Promise((_, reject) => {
     ready();

@@ -121,6 +121,8 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
   const [expired, setExpired] = useState(false);
   const pending = useRef<AbortController | null>(null);
   const handsFree = useRef(false);
+  const playbackTail = useRef<AbortController | null>(null);
+  const warmAttempted = useRef(false);
   const [preview, setPreview] = useState("");
   const [checkResult, setCheckResult] = useState("");
   const [timing, setTiming] = useState<{asr?:number; first?:number; elapsed?:number; source?:string | null}>({});
@@ -145,6 +147,7 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
     recognizing.current = undefined;
     vad.current = undefined;
     handsFree.current = false;
+    warmAttempted.current = false;
     setContinuous(false);
     setPreview("");
   }
@@ -199,18 +202,22 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
     }, true, undefined, warm ? () => {
       // After prolonged silence, only the next confirmed onset may reconnect.
       if (recognizing.current === input) recognizing.current = undefined;
-    } : undefined);
+    } : undefined, phoneOutput && handsFree.current ? {} : undefined);
     recognizing.current = input;
   }
 
-  // The relay interrupts playback on socket upgrade. Wait for both microphone
-  // permission and the end of playback. A real interruption takes the normal path.
+  // The relay interrupts server synthesis on upgrade. Once the entire response
+  // is local it is safe to connect while the last audio buffers are draining.
   function preparePhoneInput() {
     const detector = vad.current;
     const signal = mic.current?.signal;
-    if (phoneOutput && handsFree.current && !pending.current && !recognizing.current &&
-        detector && signal && !signal.aborted && !document.hidden)
+    const playing = pending.current;
+    if (playing && (playing !== playbackTail.current || playing.signal.aborted)) return;
+    if (phoneOutput && handsFree.current && !warmAttempted.current && !recognizing.current &&
+        detector && signal && !signal.aborted && !document.hidden) {
+      warmAttempted.current = true;
       connectInput(detector, signal, true);
+    }
   }
 
   // Keep a single echo-cancelled microphone open across hands-free turns.
@@ -332,6 +339,7 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
     pending.current?.abort();
     const request = new AbortController();
     audibleRequest.current = null;
+    playbackTail.current = null;
     pending.current = request;
     const {signal} = request;
     try {
@@ -365,7 +373,14 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
           const stream = clip?.stream ?? await api.pcm(signal, answer, identify);
           if (signal.aborted) return;
           if (stream) {
-            const replay = onMetric ? await playPcm(stream, signal, started, clip?.context ?? phoneOutput?.running(), audible)
+            const tail = () => {
+              if (signal.aborted || request !== pending.current || current.current.answer !== answer) return;
+              playbackTail.current = request;
+              preparePhoneInput();
+            };
+            const replay = onMetric && phoneOutput
+              ? await playPcm(stream, signal, started, clip?.context ?? phoneOutput.running(), audible, tail)
+              : onMetric ? await playPcm(stream, signal, started, clip?.context, audible)
               : clip?.context ? await playPcm(stream, signal, started, clip.context) : await playPcm(stream, signal, started);
             if (!signal.aborted && !answer.citation) cached.current = replay;
           }
@@ -397,7 +412,10 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
     setCheckResult("");
     if (live && mic.current) {
       if (!active || answer.actions.length || !handsFree.current) closeMic();
-      else vad.current = new LiveVad(!!phoneOutput);
+      else {
+        warmAttempted.current = false;
+        vad.current = new LiveVad(!!phoneOutput);
+      }
     }
     void speak().finally(() => { if (!active) phoneOutput?.close(); });
   });
