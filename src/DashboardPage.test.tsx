@@ -200,3 +200,67 @@ it("hides generated charts after a permission change",()=>{
   expect(visibleTiles({...settings,userRole:"User",permissions:{calls:"read",ask:"read"}},saved,"Desk")).toEqual([]);
   expect(visibleTiles(settings,saved,"Desk")).toHaveLength(1);
 });
+
+function renderOperations(){
+  const writes:{path:string;body:unknown}[]=[];
+  vi.stubGlobal("fetch",vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const path=new URL(String(input)).pathname;
+    if(init?.method==="PUT"||init?.method==="POST"){
+      writes.push({path,body:JSON.parse(String(init.body))});
+      return new Response(null,{status:204});
+    }
+    if(path.endsWith("layouts"))return Response.json({version:0,selected:"",boards:[]});
+    if(path.endsWith("operations"))return Response.json({
+      canReport:true,canShare:true,mailbox:"example@example.com",smtpReady:true,
+      targets:[{metric:"calls",value:95,atLeast:true}],targetToken:"version",
+      shares:[],groups:[{id:"group",name:"Support"}],schedules:[],
+      shared:[{name:"Desk",token:"view",targets:[],tiles:[tile("completed")]}]
+    });
+    return Response.json(insightReport());
+  }));
+  render(<DashboardPage settings={settings} onUnauthorized={vi.fn()} onExplore={vi.fn()} onChurn={vi.fn()}/>);
+  return writes;
+}
+
+it("compares and updates personal targets using the current version",async()=>{
+  const writes=renderOperations();
+  await screen.findByText("Met");
+  fireEvent.click(screen.getByRole("button",{name:"KPI targets"}));
+  fireEvent.change(screen.getByRole("spinbutton",{name:"Target"}),{target:{value:"101"}});
+  fireEvent.click(screen.getByRole("button",{name:"Save targets"}));
+  await waitFor(()=>expect(writes[0].body).toEqual({token:"version",targets:[{metric:"calls",value:101,atLeast:true}]}));
+});
+
+it("requires explicit delivery and keeps the recipient server-side",async()=>{
+  const writes=renderOperations();
+  fireEvent.click(await screen.findByRole("button",{name:"Scheduled reports"}));
+  fireEvent.click(screen.getByRole("button",{name:/Weekly/}));
+  expect(writes).toEqual([]);
+  fireEvent.click(screen.getByRole("button",{name:"Enable delivery"}));
+  await waitFor(()=>expect(writes[0].body).toEqual({token:null,schedule:{cadence:"weekly",enabled:true,hour:5,minute:0,pdf:true}}));
+});
+
+it("shares only the board and opens a read-only group view",async()=>{
+  const writes=renderOperations();
+  fireEvent.click(await screen.findByRole("button",{name:"Share dashboard"}));
+  fireEvent.change(screen.getByLabelText("Access group"),{target:{value:"group"}});
+  fireEvent.click(screen.getAllByRole("button",{name:"Share dashboard"})[1]);
+  await screen.findByText("Saved");
+  expect(writes[0].body).toMatchObject({groupId:"group",board:{name:"Supervisor"}});
+  expect(JSON.stringify(writes[0])).not.toMatch(/ticket-only|mobile login|example@example/);
+  fireEvent.change(screen.getByLabelText("View"),{target:{value:"@shared-view"}});
+  await screen.findByText("Read-only group dashboard");
+  expect(screen.queryByRole("button",{name:"Customize"})).toBeNull();
+  expect(screen.queryByRole("button",{name:"Generate briefing"})).toBeNull();
+});
+
+it("supports TV mode without fullscreen permission and leaves on Escape without writes",async()=>{
+  const writes=renderOperations();
+  await screen.findByText("Met");
+  fireEvent.click(screen.getByRole("button",{name:"TV mode"}));
+  fireEvent.click(screen.getByRole("button",{name:"Pause scrolling"}));
+  expect(screen.getByRole("button",{name:"Resume scrolling"})).toBeTruthy();
+  fireEvent.keyDown(document,{key:"Escape"});
+  await screen.findByRole("button",{name:"Customize"});
+  expect(writes).toEqual([]);
+});
