@@ -117,3 +117,30 @@
 @media (pointer:coarse){
   .db-page :is(button,select,input),.db-page .db-tools :is(button,select) {min-height:44px}
 }
+
+.db-brief .db-heading h3 {display:flex;align-items:center;gap:.6rem}
+.db-brief .db-heading h3::before {content:"";width:4px;height:1.25rem;background:var(--blue);border-radius:4px}
+.db-page .db-summary {font-size:.94rem;line-height:1.6;color:var(--ink);max-width:96ch;margin-top:.7rem}
+.db-highlights {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:.7rem;margin-top:.8rem}
+.db-page .db-evidence {
+  display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:.25rem;
+  width:100%;min-width:0;background:transparent;color:var(--ink-soft);text-align:left;
+  white-space:normal;overflow-wrap:anywhere;border:0;border-top:1px solid var(--line);
+  padding:.8rem 0;letter-spacing:normal;border-radius:0;box-shadow:none;font-weight:400;
+}
+.db-page .db-highlights .db-evidence {background:var(--panel-soft);border:1px solid var(--line);border-radius:10px;padding:.85rem}
+.db-page .db-evidence:enabled:is(:hover,:focus-visible) {background:var(--blue-soft);color:var(--blue-ink);transform:none}
+.db-fact-head,.db-numbers {display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem .5rem}
+.db-fact-head strong {min-width:0;font-weight:600}
+.db-fact-head span {color:var(--blue-ink);margin-left:auto}
+.db-fact-head small,.db-count,.db-numbers em {
+  background:var(--blue-soft);color:var(--blue-ink);padding:.12rem .4rem;
+  border-radius:6px;font:600 .72rem/1.4 var(--font-sans)
+}
+.db-numbers b {font:500 1rem/1.45 var(--font-mono);color:var(--ink);letter-spacing:-.035em}
+.db-prior {font-size:.75rem;color:var(--db-muted)}
+.db-action {margin-top:.3rem;line-height:1.5}
+.db-page .db-signals>p:first-of-type {margin-bottom:.8rem}
+.db-signals details {margin-top:.65rem;font-size:.77rem}
+.db-signals summary {color:var(--blue-ink);cursor:pointer}
+.db-page p.db-quiet {background:var(--panel-soft);border-radius:9px;padding:.85rem;color:var(--ink-soft);font-size:.83rem}
