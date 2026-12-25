@@ -110,6 +110,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
   const [scope,setScope]=useState(()=>readScope(settings));
   const [custom,setCustom]=useState(()=>![1,7,30,90].some(n=>range(n).from===scope.from&&range(n).to===scope.to));
   const [rev,setRev]=useState(0);
+  const [filtersOpen,setFiltersOpen]=useState(false);
   const [tv,setTv]=useState(false);
   const [paused,setPaused]=useState(false);
   const [tick,setTick]=useState(0);
@@ -405,7 +406,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
         }}>{t("customize")}</button>}
       </div>
     </header>
-    <div className="report-range db-filters">
+    <div className="report-range db-filters" data-expanded={filtersOpen}>
       <label>{t("preset")}
         <select aria-label={t("preset")} disabled={!!editing||busy||(!loaded&&!layoutError)} value={selected} onChange={e=>{
           setBuilding(false);setSelected(e.target.value);setTrends({});setDeleting(false);if(loaded)setLayoutError("");
@@ -423,8 +424,19 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
           <option value="custom">{t("custom")}</option>
         </select>
       </label>
-      <label>{t("departments")}{options("department",data?.departments)}</label>
-      <label>{t("agentFilter")}{options("agent",data?.agents)}</label>
+      <div className="db-mobile-scope">
+        <button type="button" aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(!filtersOpen)}>
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+            <path d="M3 7h4m6 0h8M3 17h8m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/>
+          </svg>{t("filters")}<span aria-hidden="true">{filtersOpen?"⌃":"⌄"}</span>
+        </button>
+        {valid&&!filtersOpen&&<span>{dateRange(scope.from,scope.to)} UTC</span>}
+      </div>
+      {!filtersOpen&&(scope.department||scope.agent)&&<span className="db-selected-filters">
+        {[scope.department&&t("departments")+" · "+scope.department,scope.agent&&t("agentFilter")+" · "+scope.agent].filter(Boolean).join(" / ")}
+      </span>}
+      <label className="db-extra">{t("departments")}{options("department",data?.departments)}</label>
+      <label className="db-extra">{t("agentFilter")}{options("agent",data?.agents)}</label>
       {custom&&(["from","to"] as const).map(k=><label className="db-date-field" key={k}>{t(k)}
         <input type="date" value={scope[k]} aria-label={t(k)} onChange={e=>setScope({...scope,[k]:e.target.value})}/></label>)}
       {valid?<div className="db-sub"><span className="db-period"><strong>{dateRange(scope.from,scope.to)} UTC</strong>
