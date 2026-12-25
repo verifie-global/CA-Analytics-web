@@ -105,7 +105,7 @@ describe("AlertsPage", () => {
     expect(await screen.findByText("Changes saved.")).toBeTruthy();
   });
 
-  it("keeps legacy rules local until explicit review and imports disabled", async () => {
+  it("keeps browser rules local without offering import on the Rules tab", async () => {
     localStorage.setItem("ca-analytics-keyword-rules", JSON.stringify([
       {phrase: "փոխանցում", actionText: "Check", enabled: true, alertLabel: "Transfers"},
     ]));
@@ -114,15 +114,11 @@ describe("AlertsPage", () => {
     expect(screen.queryByText("Transfers")).toBeNull();
     click("Rules");
     await screen.findByText(rule.name);
-    click("Import browser rules");
+    expect(screen.queryByRole("button", {name: "Import browser rules"})).toBeNull();
+    expect(screen.getByRole("button", {name: "Refresh"})).toBeTruthy();
+    click("Create rule");
+    expect(screen.getByLabelText("Rule name")).toHaveProperty("value", "");
     expect(posted()).toEqual([]);
-    click(/Transfers/);
-    expect(screen.getByDisplayValue("փոխանցում")).toBeTruthy();
-    expect(screen.queryByLabelText("Enable rule for new conversations")).toBeNull();
-    click("Save disabled copy");
-    await waitFor(() => expect(posted()).toEqual([[root + "/rules", expect.objectContaining({
-      terms: ["փոխանցում"], name: "Transfers", enabled: false, actionText: "Check", id: 0,
-    })]]));
     expect(localStorage.getItem("ca-analytics-keyword-rules")).toContain("Transfers");
   });
 

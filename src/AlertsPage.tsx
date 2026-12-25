@@ -3,7 +3,7 @@ import { useI18n } from "./i18n";
 import { permits } from "./permissions";
 import { alertMessages, type AlertText } from "./alertMessages";
 import { intelligenceMessages } from "./AlertIntelligence";
-import { AlertRuleEditor, blankRule, browserRules, UserField } from "./AlertRuleEditor";
+import { AlertRuleEditor, blankRule, UserField } from "./AlertRuleEditor";
 import {
   fetchAlerts, fetchAlertHistory, fetchAlertRules, saveAlertRule, updateAlert, severities,
   type AlertAction, type AlertRule, type AlertItem, type AlertFilters, type AlertEvent,
@@ -20,7 +20,7 @@ type Props = {
   initialId?: number; initialConversationId?: string; onChange?: () => void;
 };
 type Tab = "overview" | "inbox" | "churn" | "rules" | "notifications" | "history";
-type Editor = { mode: "routes" | "rule" | "import"; rule: AlertRule };
+type Editor = { mode: "routes" | "rule"; rule: AlertRule };
 type Translate = ReturnType<typeof alertMessages>;
 
 const pageSize = 25;
@@ -325,7 +325,6 @@ function Workspace({settings, onUnauthorized, onOpenCall, onChange, initialId, i
   const [data, setData] = useState<AlertPage>();
   const [history, setHistory] = useState<AlertEvent[]>();
   const [editor, setEditor] = useState<Editor>();
-  const [legacy, setLegacy] = useState<AlertRule[]>();
   const [selection, setSelection] = useState<AlertItem>();
   const [deepId, setDeepId] = useState(initialId);
   const [revision, setRevision] = useState(0);
@@ -427,7 +426,6 @@ function Workspace({settings, onUnauthorized, onOpenCall, onChange, initialId, i
     setSelection(undefined);
     setDeepId(undefined);
     setEditor(undefined);
-    setLegacy(undefined);
     setModalIssue(undefined);
   }
   function navigate(next: Tab) {
@@ -470,9 +468,6 @@ function Workspace({settings, onUnauthorized, onOpenCall, onChange, initialId, i
       <div className="ac-row">
         <button className="secondary-button small-button" disabled={loading}
           onClick={() => { setSaved(false); setRevision(v => v + 1); }}>{t("refresh")}</button>
-        {tab === "rules" && canEdit &&
-          <button className="secondary-button small-button" disabled={!directory || loading}
-            onClick={() => setLegacy(browserRules())}>{t("import")}</button>}
         {canEdit && (tab === "overview" || tab === "rules") &&
           <button className="small-button" disabled={!directory || loading}
             onClick={() => setEditor({mode: "rule", rule: blankRule()})}>{t("create")}</button>}
@@ -524,19 +519,8 @@ function Workspace({settings, onUnauthorized, onOpenCall, onChange, initialId, i
         onOpenCall={(id, seconds) => {close(); onOpenCall(id, seconds);}}
         save={payload => void mutate(() => updateAlert(session, selection.id, payload))}/>
     </Dialog>}
-    {legacy && <Dialog title={t("import")} busy={false} close={close}>
-      {legacy.length ? <>
-        <p>{t("importHint")} <strong>{session.companyName || session.companyId}</strong></p>
-        <div className="ac-import">
-          {legacy.map((rule, index) => <button className="secondary-button" key={index}
-            onClick={() => {setLegacy(undefined); setEditor({mode: "import", rule});}}>
-            <strong>{rule.name}</strong><small>{rule.terms[0]}</small>
-          </button>)}
-        </div>
-      </> : <p>{t("noImport")}</p>}
-    </Dialog>}
     {editor && directory && data &&
-      <Dialog title={editor.mode === "routes" ? editor.rule.name : editor.mode === "import" ? t("import") :
+      <Dialog title={editor.mode === "routes" ? editor.rule.name :
         editor.rule.id ? canEdit ? t("editRule") : editor.rule.name : t("create")} close={close} busy={busy}>
         <AlertRuleEditor onSimulationDenied={failure} settings={settings} initial={editor.rule} users={data.users} directory={directory}
           mode={editor.mode} busy={busy} error={modalIssue && t(modalIssue)} onClose={close}
