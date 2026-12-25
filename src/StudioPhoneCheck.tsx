@@ -21,9 +21,12 @@ type Props = WorkflowOptions & {
 };
 
 const samples = {
-  en: { greeting: "Hello!", soundCheck: "Can you hear me?", deviceIssue: "My laptop is overheating." },
-  ru: { greeting: "Здравствуйте!", soundCheck: "Вы меня слышите?", deviceIssue: "Ноутбук сильно нагревается." },
-  hy: { greeting: "Բարև ձեզ։", soundCheck: "Ինձ լսո՞ւմ եք։", deviceIssue: "Նոթբուքս շատ է տաքանում։" },
+  en: { greeting: "Hello!", soundCheck: "Can you hear me?", deviceIssue: "My laptop is overheating.",
+    detailedIssue: "My laptop screen flickers when I open the browser." },
+  ru: { greeting: "Здравствуйте!", soundCheck: "Вы меня слышите?", deviceIssue: "Ноутбук сильно нагревается.",
+    detailedIssue: "У меня ноутбук, при открытии браузера экран мигает." },
+  hy: { greeting: "Բարև ձեզ։", soundCheck: "Ինձ լսո՞ւմ եք։", deviceIssue: "Նոթբուքս շատ է տաքանում։",
+    detailedIssue: "Նոթբուքս օգտագործելիս էկրանը երբեմն թարթում է։" },
 } as const satisfies Record<StudioLanguage, Record<QuickProbe, string>>;
 
 const strings = {
@@ -35,6 +38,9 @@ const strings = {
   hybrid: ["This check sends a synthesized phrase through speech recognition and the saved workflow with Gemini. Voice and model charges may apply.",
     "Синтезированная фраза проходит распознавание и сохранённый сценарий с Gemini. Возможна плата за обработку речи и модель.",
     "Սինթեզված խոսքը ճանաչվում է և փոխանցվում Gemini-ով աշխատող պահպանված սցենարին։ Խոսքի և մոդելի ծառայությունները կարող են վճարովի լինել։"],
+  localParse: ["The workflow identified the device and issue locally. Reply audio verified.",
+    "Сценарий определил устройство и проблему локально. Озвучка ответа проверена.",
+    "Սցենարը տեղային եղանակով ճանաչեց սարքն ու խնդիրը։ Պատասխանի ձայնը ստուգված է։"],
   workflowComplete: ["Speech recognition and workflow reply audio verified",
     "Распознавание и озвучка ответа сценария проверены", "Խոսքի ճանաչումը և սցենարի պատասխանի ձայնը ստուգված են։"],
   recent: ["Under 1 s in recent checks, including failures", "Менее 1 с в последних проверках, включая неудачные",
@@ -259,7 +265,7 @@ type Report = EarlyModelTiming & {
   first: number; pause: number; stt: number; turn: number; model: number; tts: number; full: number;
   asrTiming?: { setupMs: number; stopWait: number; finalWait: number };
   relay?: AsrRelayTiming;
-  usedModel: boolean; cached: boolean; live: boolean; combined: boolean; fallback: boolean; heard: string; answer: string;
+  localParse: boolean; usedModel: boolean; cached: boolean; live: boolean; combined: boolean; fallback: boolean; heard: string; answer: string;
   quickReply?: QuickReply;
   speechLeadMs?: number;
 };
@@ -272,19 +278,22 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     cache?: ProbeCache, workflowRevision?: number, { hybrid = false, prepareWorkflow = false }: WorkflowOptions = {}): Promise<Report> {
   stage("opening");
   const guided = workflowRevision !== undefined;
-  const probe = guided ? "deviceIssue" : quickProbe;
+  if (!hybrid && quickProbe === "detailedIssue") throw new Error("Detailed check requires hybrid mode");
+  const workflowProbe = hybrid && quickProbe === "detailedIssue" ? "detailedIssue" : "deviceIssue";
+  const probe = guided ? workflowProbe : quickProbe;
   const modelMode = !guided || hybrid;
   const authorized = streamSpeech && externalConsent && consentRoute === geminiRoute;
   if (hybrid && (!guided || workflowRevision <= 0 || !authorized)) throw new Error("Invalid hybrid check");
   const early = modelMode && earlyModel && authorized;
   const start = { agentRevision: revision, direction: "inbound", language, voiceConsent: true } as const;
   const ring = await phone.start(signal, guided ? {
-    ...start, workflowRevision, quickProbe: "deviceIssue",
+    ...start, workflowRevision,
     ...(prepareWorkflow ? { prepareWorkflow: true as const } : {}),
-    ...(hybrid ? { mode: "hybrid" as const, useLlm: true as const, externalConsent: true as const, consentRoute: geminiRoute,
-      ...(early ? { earlyModel: true as const } : {}) } : { mode: "workflow" as const }),
+    ...(hybrid ? { mode: "hybrid" as const, quickProbe: workflowProbe, useLlm: true as const,
+      externalConsent: true as const, consentRoute: geminiRoute, ...(early ? { earlyModel: true as const } : {}) }
+      : { mode: "workflow" as const, quickProbe: "deviceIssue" as const }),
   } : { ...start, mode: "conversation", workflowRevision: 0, useLlm: true, externalConsent,
-    ...(quickProbe ? { quickProbe } : {}),
+    ...(quickProbe && quickProbe !== "detailedIssue" ? { quickProbe } : {}),
     ...(early ? { earlyModel: true as const } : {}),
     ...(externalConsent && consentRoute ? { consentRoute } : {}) });
   const delivery = new AbortController();
@@ -370,6 +379,8 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
       ...earlyModelTiming(early ? result : { serverFinal: result.serverFinal }, guided || early),
       quickReply: modelMode && reply.source === "local" && result.quickReply && quickReplies.includes(result.quickReply)
         ? result.quickReply : undefined,
+      localParse: hybrid && reply.source === "local" && reply.intent === "inform" &&
+        !!reply.variables?.device_name?.trim() && !!reply.variables?.issue?.trim(),
       model: modelMode ? reply.llmMs : 0, tts, full: Math.max(full, tts), usedModel: modelMode && reply.source === "llm",
       cached, live, speechLeadMs, server,
       combined: hasPhonePcm(reply), heard: reply.visitorEcho ?? "", answer: reply.messages.join(" ") };
@@ -392,7 +403,9 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
   const [failed, setFailed] = useState<Step | "audioTimeout">();
   const [report, setReport] = useState<Report>();
   const [choice, setProbe] = useState<QuickProbe | "">("");
-  const probe = guided ? "deviceIssue" : choice;
+  const probes: QuickProbe[] = !guided ? ["greeting", "soundCheck", "deviceIssue"]
+    : hybrid ? ["deviceIssue", "detailedIssue"] : ["deviceIssue"];
+  const probe = choice && probes.includes(choice) ? choice : guided ? "deviceIssue" : "";
   const [history, setHistory] = useState<boolean[]>([]);
   const [runNumber, setRunNumber] = useState(0);
   const cache = useRef<ProbeCache>({});
@@ -442,9 +455,9 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
   const stepLabel = (s: Step) => t(s === "opening" && probe ? "preparing" : s);
   return <div className="sp-check">
     <label>{t("phrase")}
-      <select disabled={!!step || guided} value={probe} onChange={e => setProbe(e.target.value as QuickProbe | "")}>
+      <select disabled={!!step || workflowOnly} value={probe} onChange={e => setProbe(e.target.value as QuickProbe | "")}>
         {!guided && <option value="">{t("original")}</option>}
-        {(["greeting", "soundCheck", "deviceIssue"] as const).filter(key => !guided || key === "deviceIssue").map(key =>
+        {probes.map(key =>
           <option key={key} value={key} lang={language}>{samples[language][key]}</option>)}
       </select>
     </label>
@@ -458,7 +471,8 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
       {step && <p role="status">{stepLabel(step)}…</p>}
       {failed && <p role="alert">{failed === "audioTimeout" ? t(failed) : <>{t("failed")} · {stepLabel(failed)}</>}</p>}
       {report && <>
-        <strong>{t(workflowOnly ? "workflowComplete" : report.quickReply ? "quickComplete" : report.usedModel ? "complete" : "partial")}</strong>
+        <strong>{t(workflowOnly ? "workflowComplete" : report.localParse ? "localParse" :
+          report.quickReply ? "quickComplete" : report.usedModel ? "complete" : "partial")}</strong>
         <section className="sp-metrics" aria-label={t("first")}>
           <p>{t("first")} <strong>{report.first} {t("ms")}</strong> · {t("target")}</p>
           <dl>
@@ -494,7 +508,8 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
           {report.reusedInput && <small>{t("repeatInput")}</small>}
           {report.mismatch && <small>{t("mismatch")}</small>}
           <QuickReplyNote kind={report.quickReply} />
-          <EarlyModelNote timing={report} />
+          <EarlyModelNote timing={report.localParse && report.earlyModelStatus === "skipped"
+            ? { serverFinal: report.serverFinal } : report} />
           {report.combined && <small>{t("combined")} · {t(report.cached ? "cached" : report.speechLeadMs != null ? "parallel" : "live")}</small>}
           {report.speechLeadMs != null && report.speechLeadMs > 0 &&
             <small>{t("overlap").replace("{ms}", String(report.speechLeadMs))}</small>}

@@ -4,16 +4,17 @@ import { phonePcmType, phoneScope, readPhonePcm } from "./studioPhonePcm";
 import type { AppSettings } from "./types";
 
 export type CallDirection = "inbound" | "outbound";
-export type QuickProbe = "greeting" | "soundCheck" | "deviceIssue";
+type ConversationProbe = "greeting" | "soundCheck" | "deviceIssue";
+export type QuickProbe = ConversationProbe | "detailedIssue";
 export const geminiRoute = "openrouter/google/gemini-3.5-flash-lite";
 export type PhoneStart = {
   agentRevision: number; workflowRevision: number; language: StudioLanguage;
   direction: CallDirection; voiceConsent: boolean;
 } & ({ mode?: "workflow"; useLlm?: false; externalConsent?: false; quickProbe?: "deviceIssue"; prepareWorkflow?: true } |
   { mode: "hybrid"; useLlm: true; externalConsent: true; consentRoute: typeof geminiRoute;
-    earlyModel?: true; quickProbe?: "deviceIssue"; prepareWorkflow?: true } |
+    earlyModel?: true; quickProbe?: "deviceIssue" | "detailedIssue"; prepareWorkflow?: true } |
   { mode: "conversation"; workflowRevision: 0; useLlm: boolean; externalConsent: boolean; consentRoute?: string;
-    earlyModel?: true; quickProbe?: QuickProbe });
+    earlyModel?: true; quickProbe?: ConversationProbe });
 
 const outcomes = [
   "busy", "noAnswer", "abandoned", "hangup", "completed", "declined", "cancelled", "limit", "transferred", "timeout",

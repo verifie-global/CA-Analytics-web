@@ -75,7 +75,7 @@ describe("Studio streaming ASR", () => {
     expect(input.relay).toBeUndefined();
   });
 
-  it("drains delayed phone audio in order in packets of at most 80 ms with a single stop", async () => {
+  it("drains delayed phone audio immediately in order in 20 ms packets with a single stop", async () => {
     const {api, controller, partial, listen} = setup();
     const grant = listen(controller.signal, answer);
     const input = openAsr(api, answer, controller.signal, partial, true, undefined, undefined,
@@ -87,7 +87,8 @@ describe("Studio streaming ASR", () => {
     await vi.advanceTimersByTimeAsync(450);
     ws!.event({type:"ready"});
     const audio = ws!.sent.filter(v => typeof v !== "string");
-    expect(audio.map(chunk => chunk.byteLength)).toEqual([...Array(10).fill(2560), 640]);
+    expect(audio.map(chunk => chunk.byteLength)).toEqual(Array(41).fill(640));
+    expect(input.stopSentAt).toBe(input.readyAt);
     const joined = new Uint8Array(data.length);
     let offset = 0;
     for (const chunk of audio) { joined.set(chunk, offset); offset += chunk.length; }
@@ -96,6 +97,27 @@ describe("Studio streaming ASR", () => {
     expect(listen).toHaveBeenCalledOnce();
     ws!.event({type:"final",text:"Բարեւ ձեզ, ավ"});
     await expect(result).resolves.toBe("Բարեւ ձեզ, ավ");
+  });
+
+  it("sends phone pre-roll and each subsequent frame immediately within the 30 s relay limit", async () => {
+    const {api, controller, partial} = setup();
+    const input = openAsr(api, answer, controller.signal, partial, true, undefined, undefined, {});
+    await vi.advanceTimersByTimeAsync(0);
+    ws!.event({type:"ready"});
+    input.push(new Uint8Array(640 * 15));
+    expect(ws!.sent).toHaveLength(15);
+    const bytes = new Uint8Array(640);
+    for (let i = 15; i < 1500; i++) {
+      bytes[0] = i % 256;
+      input.push(bytes);
+      expect(ws!.sent).toHaveLength(i + 1);
+    }
+    expect(ws!.sent.every((v, i) => typeof v !== "string" && v.length === 640 && v[0] === (i < 15 ? 0 : i % 256))).toBe(true);
+    const result = input.finish();
+    expect(ws!.sent).toHaveLength(1501);
+    expect(ws!.sent.at(-1)).toBe('{"type":"stop"}');
+    ws!.event({type:"final", text:"готово"});
+    await expect(result).resolves.toBe("готово");
   });
 
   it("renews a stale prefetched grant without trying a stale socket", async () => {

@@ -352,7 +352,9 @@ describe("Studio phone simulator", () => {
       expect(prepareWorkflow()?.checked).toBe(false);
       if (used) { fireEvent.click(early()!); fireEvent.click(prepareWorkflow()!); }
       const choices = screen.getByLabelText("Test phrase") as HTMLSelectElement;
-      expect(Array.from(choices.options, option => option.text)).toEqual([phrase]);
+      expect(choices.disabled).toBe(false);
+      expect(choices.value).toBe("deviceIssue");
+      expect(choices.selectedOptions[0].text).toBe(phrase);
       expect(screen.getByText(/saved workflow with Gemini/)).toBeTruthy();
       click("Check without microphone");
       await screen.findByText(used ? "Speech, language model and reply audio verified" : "Audio verified. The model did not supply this reply.");
@@ -375,6 +377,60 @@ describe("Studio phone simulator", () => {
       await appear("Answer");
       expect(starts()[1]).toEqual(settings);
     });
+
+  it.each([
+    ["ru", "Ноутбук сильно нагревается.", "У меня ноутбук, при открытии браузера экран мигает."],
+    ["hy", "Նոթբուքս շատ է տաքանում։", "Նոթբուքս օգտագործելիս էկրանը երբեմն թարթում է։"],
+  ] as const)("distinguishes a local workflow parse from a detailed Gemini reply in %s", async (language, simple, detailed) => {
+    const listenId = "af2d5acf-54bc-4409-b258-e758cd11d57e";
+    const decode = vi.spyOn(speechCheck, "samplesOf").mockResolvedValue(new Float32Array(320));
+    let text = simple as string;
+    vi.spyOn(phoneReplay, "replayPhoneSpeech").mockImplementation(async (_samples, _api, _opening, _signal, prepare) => {
+      const endpoint = performance.now();
+      prepare?.(listenId)?.();
+      return { text, speechEnd: endpoint - 300, endpoint, fallback: false, segmentMs: 490, draftMs: -30 };
+    });
+    const { calls } = mount(({ kind }) => kind === "answer" ? ok(answered) :
+      spokenCall({ ...answered, sequence: 2, turns: 1, serverFinal: true,
+        earlyModelStatus: text === simple ? (language === "ru" ? "skipped" : "discarded") : "reused",
+        earlyModelReason: text === simple ? "contextChanged" : "exact",
+        reply: { ...greeting, turn: 1, language, source: text === simple ? "local" : "llm", intent: "inform",
+          variables: { device_name: "laptop", issue: "test" }, llmMs: text === simple ? 0 : 352,
+          messages: ["Test reply"] } }, "live;voiced=13"),
+      gemini, ring, () => new Response(new Uint8Array(256), { headers: { "Content-Type": "audio/wav" } }));
+    fireEvent.change(await screen.findByLabelText("Call language"), { target: { value: language } });
+    await chooseHybrid();
+    externalConsent();
+    toggleVoice();
+    fireEvent.click(early()!);
+    const phrases = screen.getByLabelText("Test phrase") as HTMLSelectElement;
+    expect(Array.from(phrases.options, option => option.text)).toEqual([simple, detailed]);
+    click("Check without microphone");
+    const local = "The workflow identified the device and issue locally. Reply audio verified.";
+    await screen.findByText(local);
+    expect(screen.getByText(/LLM —/)).toBeTruthy();
+    expect(screen.getByText(/final transcript directly/)).toBeTruthy();
+    expect(!!screen.queryByText(/conversation context changed/)).toBe(language === "hy");
+    expect(!!screen.queryByText(/discarded the early reply/)).toBe(language === "hy");
+    expect(screen.queryByText(/model did not start early/)).toBeNull();
+    text = detailed;
+    fireEvent.change(phrases, { target: { value: "detailedIssue" } });
+    expect(screen.queryByText(local)).toBeNull();
+    click("Check without microphone");
+    await screen.findByText("Speech, language model and reply audio verified");
+    expect(screen.getByText(/LLM 352 ms/)).toBeTruthy();
+    expect(screen.getByText(/matched exactly.*final transcript directly/)).toBeTruthy();
+    expect(screen.queryByText(/recognized words differ/)).toBeNull();
+    expect(decode).toHaveBeenCalledTimes(2);
+    expect(calls.filter(c => c.url.endsWith("/phone/start")).map(c => c.data?.quickProbe)).toEqual(["deviceIssue", "detailedIssue"]);
+    fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "workflow" } });
+    toggleVoice();
+    expect((screen.getByLabelText("Test phrase") as HTMLSelectElement).value).toBe("deviceIssue");
+    expect(screen.queryByText(detailed)).toBeNull();
+    await enableConversation(true);
+    expect((screen.getByLabelText("Test phrase") as HTMLSelectElement).value).toBe("");
+    expect(screen.queryByText(detailed)).toBeNull();
+  });
 
   it("reuses the fixed clip only until consent changes and opens a new listening session on each run", async () => {
     const decode = vi.spyOn(speechCheck, "samplesOf").mockResolvedValue(new Float32Array(320));

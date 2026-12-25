@@ -2,9 +2,10 @@ import { StudioError } from "./agentStudioApi";
 import type { ChatReply, studioChatApi } from "./studioChatApi";
 
 const maxBytes = 30 * 16000 * 2;
-// When a handshake finishes late, keep buffered phone speech in <= 80 ms
-// packets, like the live stream. Never drop, resample or delay queued audio.
-const phonePacket = 16000 * 2 * 80 / 1000;
+// One 20 ms mono PCM16 capture frame. Split pre-roll and any handshake
+// backlog to match the live stream, with no additional pacing or padding.
+// At the 30 s limit this uses the relay's 1500 audio messages exactly.
+const phonePacket = 16000 * 2 * 20 / 1000;
 type ListenGrant = ReturnType<ReturnType<typeof studioChatApi>["listen"]>;
 export type PhoneInput = { prefetch?: { grant: ListenGrant; requestedAt: number } };
 export type AsrRelayTiming = {

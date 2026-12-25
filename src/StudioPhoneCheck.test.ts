@@ -134,6 +134,12 @@ describe("phone service check", () => {
       await expect(test.run(consented, stream, false, undefined, {}, revision, { hybrid: true })).rejects.toThrow("Invalid hybrid check");
       expect(test.start).not.toHaveBeenCalled();
     });
+  it.each([undefined, 4])("keeps the detailed issue exclusive to hybrid checks with workflow %s", async revision => {
+    const test = setup();
+    await expect(test.run(route, true, true, "detailedIssue", {}, revision)).rejects.toThrow("Detailed check requires hybrid mode");
+    expect(test.start).not.toHaveBeenCalled();
+  });
+
   it("counts only sub-second checks in the latest ten attempts, retaining slow and failed checks", () => {
     const history = recentChecks(recentChecks(recentChecks([], 999), 1000));
     expect(history).toEqual([true, false, false]);

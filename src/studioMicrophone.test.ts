@@ -321,6 +321,23 @@ describe("short phone pauses", () => {
     expect(vad.push(silence, false)).toMatchObject({event: "end", trailingMs: frames * 20});
   }
 
+  it("releases each phone frame immediately after the onset gate with unchanged PCM and timing", () => {
+    const phone = new LiveVad(true), normal = new LiveVad();
+    const phoneBytes: number[] = [], normalBytes: number[] = [];
+    for (let i = 0; i < 12 + 32 + 24; i++) {
+      const frame = i < 12 || i >= 44 ? silence : activity(.01 + i / 100);
+      const a = phone.push(frame, false), b = normal.push(frame, false);
+      expect(a.event).toBe(b.event);
+      expect(a.trailingMs).toBe(b.trailingMs);
+      if (i < 15) expect(a.pcm).toBeUndefined();
+      else expect(a.pcm).toHaveLength(i === 15 ? 15 * 640 : 640);
+      if (a.pcm) phoneBytes.push(...a.pcm);
+      if (b.pcm) normalBytes.push(...b.pcm);
+    }
+    expect(phoneBytes).toEqual(normalBytes);
+    expect(phone.segmentMs).toBe(640);
+  });
+
   it.each([
     { text: "Խնդրում եմ ստուգել սարքը։", pause: 0, delay: 14, end: 16, replay: false },
     { text: "Не работает зарядка.", pause: 0, delay: 15, end: 17, replay: true },
@@ -370,7 +387,29 @@ describe("short phone pauses", () => {
       expectPause(vad, end, delay);
     });
 
-  it.each(["chat", "overlap", "late", "short", "recent pause", "long pause", "two pauses",
+  it.each([
+    { text: "Հեռախոսը չի միանում։", gap: 0, delay: 4, end: 14 },
+    { text: "Հեռախոսը չի միանում։", gap: 7, delay: 5, end: 15 },
+    { text: "Хочу записаться завтра.", gap: 0, delay: 16, end: 18 },
+    { text: "Хочу записаться завтра.", gap: 0, delay: 19, end: 21 },
+    { text: "Хочу записаться завтра.", gap: 0, delay: 22, end: 24 },
+    { text: "Хочу записаться завтра.", gap: 11, delay: 31, end: 33 },
+    { text: "Хочу записаться завтра.", gap: 11, delay: 34, end: 36 },
+    { text: "Хочу записаться завтра", gap: 11, delay: 31, end: 38 },
+    { text: "Хочу записаться завтра.", gap: 11, delay: 36, end: 40 },
+    { text: "Хочу записаться и", gap: 11, delay: 31, end: 40 },
+  ])("uses the captured pause for a delayed draft ($text, gap=$gap, delay=$delay)",
+    ({ text, gap, delay, end }) => {
+      const vad = new LiveVad(true);
+      for (let i = 0; i < 32; i++) vad.push(voice, false);
+      for (let i = 0; i < gap; i++) vad.push(silence, false);
+      for (let i = 0; i < 42; i++) vad.push(voice, false);
+      for (let i = 0; i < delay; i++) expect(vad.push(silence, false).event).toBe("speech");
+      vad.partial(text);
+      expectPause(vad, end, delay);
+    });
+
+  it.each(["chat", "overlap", "late on short turn", "short", "recent pause", "long pause", "two pauses",
     "stale repeat", "correction", "missing", "unfinished", "hesitation", "conjunction"])(
     "preserves the existing budget for a phone sentence with %s", reason => {
       const vad = new LiveVad(reason !== "chat");
@@ -379,14 +418,14 @@ describe("short phone pauses", () => {
       if (reason === "stale repeat") vad.partial(text);
       const gap = reason === "long pause" ? 17 : 12;
       for (let i = 0; i < gap; i++) vad.push(silence, false);
-      const tail = reason === "short" ? 19 : reason === "recent pause" ? 24 : 35;
+      const tail = reason === "short" ? 19 : reason === "recent pause" ? 24 : reason === "late on short turn" ? 29 : 35;
       for (let i = 0; i < tail; i++) {
         if (reason === "two pauses" && i === 5) for (let j = 0; j < 12; j++) vad.push(silence, false);
         vad.push(voice, false);
       }
       for (let i = 0; i < 17; i++) {
         if (i === 12 && reason === "correction") vad.partial("Мне нужно другое.");
-        if (i === (reason === "late" ? 16 : 15) && reason !== "missing")
+        if (i === (reason === "late on short turn" ? 16 : 15) && reason !== "missing")
           vad.partial(reason === "unfinished" ? "Мне нужна помощь," : reason === "hesitation" ?
             "Ինձ պետք է ըըը։" : reason === "conjunction" ? "Мне нужно и." : text);
         expect(vad.push(silence, false).event).toBe("speech");

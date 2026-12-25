@@ -135,6 +135,10 @@ export class LiveVad {
   }
 
   private flush(): Uint8Array {
+    if (this.pending.length === 1) {
+      this.sent++;
+      return this.pending.pop()!;
+    }
     const bytes = new Uint8Array(this.pending.length * frameSize * 2);
     this.pending.forEach((frame, index) => bytes.set(frame, index * frameSize * 2));
     this.sent += this.pending.length;
@@ -236,16 +240,19 @@ export class LiveVad {
     // 200–400 ms delivery delay, still requiring 140 ms of unchanged text
     // and 400 ms of silence. Repeats cannot move a stale draft into range.
     const delayed = phrase && length < 24 && draftDelay >= 10 && draftDelay <= 20;
-    // A complete phone sentence can arrive 280–300 ms after speech ends.
+    // A streaming draft may lag speech by the recognizer's lookahead plus
+    // transit time. On sustained turns use that evidence even during a slow
+    // speaker's pause; never lengthen a budget in order to wait for a draft.
     // Allow one pause up to 320 ms with at least 500 ms of speech after it.
     // Require 1 s excluding that pause. Bare text needs 140 ms unchanged or
     // an extension of a recent two-word prefix. A conflicting correction
     // during silence requires 160 ms. Always observe two more quiet frames.
     const stable = total - this.partialSince;
     const extended = this.extendedPrefix && this.previousDraftAt >= lastVoice - 20;
+    const sustained = lastVoice - this.turnOnset - this.phonePause >= 60;
     const phoneSentence = this.phone && !playing && !this.playbackOnset && this.gap >= 13 &&
       this.phonePause <= 16 && lastVoice - this.turnOnset - this.phonePause >= 50 &&
-      lastVoice - this.fluentSince >= 25 && draftDelay >= -8 && draftDelay <= 15 &&
+      lastVoice - this.fluentSince >= 25 && draftDelay >= -8 && draftDelay <= (sustained ? 35 : 15) &&
       stable >= (this.previousDraftAt > lastVoice && !extended ? 8 : 2) &&
       completePartial(this.partialText, extended || stable >= 7);
     const normal = confirmed || (fresh && repeated) ? 13 : fresh ? 16 : delayed ? 20 :
@@ -257,12 +264,17 @@ export class LiveVad {
       this.partialSince >= lastVoice - 10 && total - this.partialSince >= 15 &&
       /[\p{L}\p{N}][.!?։]$/u.test(this.partialText);
     const budget = this.longestPause >= 12 && !completed ? Math.min(64, Math.max(40, this.longestPause + 15)) : normal;
-    const pause = phoneSentence ? Math.min(budget, this.phonePause ? 17 : 16) : budget;
+    // With at least 180 ms of stable, corroborated text, leave 280 ms of
+    // silence (300 ms with one hesitation). Otherwise retain 320–340 ms.
+    const strong = phoneSentence && sustained && stable >= 9 && (extended || completePartial(this.partialText));
+    const pause = phoneSentence ? Math.min(budget, (strong ? 14 : 16) + (this.phonePause ? 1 : 0)) : budget;
     if (total >= maxFrames || (!moreRecordedSpeech && this.gap >= pause && this.streak === 0)) {
       this.done = true;
       return {event: "end", pcm: this.flush(), trailingMs: this.streak ? 0 : this.gap * 20};
     }
-    return this.pending.length >= 3 ? {event: "speech", pcm: this.flush()} : {event: "speech"};
+    // Send every 20 ms phone frame as it is captured. Other modes still
+    // batch three frames. Both keep the same onset gate and pre-roll.
+    return this.phone || this.pending.length >= 3 ? {event: "speech", pcm: this.flush()} : {event: "speech"};
   }
 }
 
