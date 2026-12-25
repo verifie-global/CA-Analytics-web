@@ -89,3 +89,62 @@ it("restores a saved board, drills into the exact department and returns to the 
   await screen.findByDisplayValue("Cards desk");
   expect((screen.getByRole("combobox",{name:"Departments"}) as HTMLSelectElement).value).toBe("Cards & FX");
 });
+
+it("restricts saved insight tiles to the relevant user grants",()=>{
+  const layouts={version:1,selected:"Saved",boards:[{name:"Saved",tiles:[tile("briefing"),tile("anomalies"),tile("emerging")]}]};
+  expect(visibleTiles({...settings,userRole:"User"},layouts,"Saved").map(x=>x.kind)).toEqual(["anomalies"]);
+  expect(visibleTiles({...settings,apiToken:"key"},layouts,"Saved").map(x=>x.kind)).toEqual(["anomalies","emerging"]);
+  expect(visibleTiles(settings,layouts,"@executive")[0]).toEqual({kind:"briefing",width:12});
+});
+
+const insightReport=()=>({
+  days:[{day:range(7).to,calls:100,completed:90}],unresolved:[],quality:[],asOf:new Date().toISOString(),
+  agents:[],departments:[],languages:[],topics:[],insights:{
+    current:100,prior:80,incomplete:true,tagged:90,priorTagged:70,ticket:"ticket-only",
+    facts:[
+      {metric:"calls",now:100},
+      {metric:"failed",now:10,prior:2,base:100,previousBase:80},
+      {metric:"risingPhrase",now:30,prior:0,base:90,previousBase:70,topic:"mobile login"},
+      {metric:"dailyCalls",day:range(7).from,now:70,prior:20,previousBase:5,unusual:true}
+    ]
+  }
+});
+function mockBrief(status=200){
+  const posts:unknown[]=[];
+  vi.stubGlobal("fetch",vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=new URL(String(input));
+    if(url.pathname.endsWith("/layouts"))return Response.json({version:0,selected:"",boards:[]});
+    if(init?.method==="POST"){
+      posts.push([url.pathname,JSON.parse(String(init.body))]);
+      return Response.json({summary:"Call volume spiked.",points:[{id:3,action:"Check staffing."}],
+        generatedAt:new Date().toISOString()},{status});
+    }
+    return Response.json(insightReport());
+  }));
+  const onExplore=vi.fn();
+  render(<DashboardPage settings={settings} onUnauthorized={vi.fn()} onChurn={vi.fn()} onExplore={onExplore}/>);
+  return {posts,onExplore};
+}
+it("generates on demand, opens exact evidence and clears the summary on refresh",async()=>{
+  const {posts,onExplore}=mockBrief();
+  const generate=await screen.findByRole("button",{name:"Generate briefing"});
+  expect(posts).toHaveLength(0);
+  fireEvent.click(screen.getAllByRole("button",{name:/mobile login/})[0]);
+  expect(onExplore).toHaveBeenCalledWith(expect.objectContaining({dashboardMetric:"risingPhrase",dashboardTopic:"mobile login"}));
+  fireEvent.click(generate);
+  await screen.findByText("Call volume spiked.");
+  expect(posts).toEqual([["/api/companies/1/dashboard/briefing",{ticket:"ticket-only",locale:"en"}]]);
+  fireEvent.click(screen.getByRole("button",{name:/Check staffing/}));
+  expect(onExplore).toHaveBeenCalledWith(expect.objectContaining({createdFromUtc:range(7).from,createdToUtc:range(7).from}));
+  fireEvent.click(screen.getByRole("button",{name:/Refresh/}));
+  await screen.findByRole("button",{name:"Generate briefing"});
+  expect(screen.queryByText("Call volume spiked.")).toBeNull();
+  expect(posts).toHaveLength(1);
+});
+it("keeps evidence available when a briefing snapshot has expired",async()=>{
+  const {posts}=mockBrief(409);
+  fireEvent.click(await screen.findByRole("button",{name:"Generate briefing"}));
+  await screen.findByText(/Refresh the dashboard before/);
+  expect(screen.getAllByText("mobile login").length).toBeGreaterThan(0);
+  expect(posts).toHaveLength(1);
+});

@@ -4,7 +4,7 @@ import { permits } from "./permissions";
 export const measures = ["calls","completed","coverage","minutes","qa","satisfaction","friendliness",
   "unresolved","positive","negative","neutral","failed","pending"] as const;
 export const kinds = [...measures,"trend","attention","sentiment","topics","agents","coaching",
-  "languages","departments","processing","churn"] as const;
+  "languages","departments","processing","churn","briefing","emerging","anomalies"] as const;
 export type Metric = typeof measures[number];
 export type Kind = typeof kinds[number];
 export type Tile = {kind: Kind; width: number; metric?: Metric | null; style?: "line"|"bar"|null};
@@ -15,13 +15,20 @@ export type Day = {day:string; calls:number; completed:number; failed:number; po
   neutral:number; seconds:number; satisfaction:number; satisfactionN:number; friendliness:number; friendlinessN:number;
   qa:number; qaN:number; unresolved:number};
 type Group = {name:string; count:number};
-export type Report = {asOf:string; days:Day[]; quality:Day[]|null; unresolved:Day[];
+export type Fact = {
+  metric:"calls"|"negative"|"unresolved"|"failed"|"qa"|"satisfaction"|"dailyCalls"|"critical"|"overdue"|"contradictions"|"risingPhrase"|"risingTopic";
+  now:number; prior?:number|null; base?:number|null; previousBase?:number|null;
+  day?:string|null; topic?:string|null; unusual:boolean;
+};
+export type Insights = {facts:Fact[]; ticket:string|null; current:number; prior:number; incomplete:boolean;
+  tagged:number|null; priorTagged:number|null; exactOnly:boolean};
+export type Report = {asOf:string; insights?:Insights; days:Day[]; quality:Day[]|null; unresolved:Day[];
   agents:(Group & {qa:number|null;scored:number;negative:number})[];
   departments:Group[]; languages:Group[]; topics:Group[]|null;
   critical:number|null; overdue:number|null; contradictions:number|null};
 export const presets:Record<string,Kind[]> = {
-  "@supervisor":["completed","qa","satisfaction","unresolved","trend","attention","topics","coaching"],
-  "@executive":["calls","minutes","satisfaction","coverage","trend","sentiment","departments","topics"],
+  "@supervisor":["briefing","completed","qa","satisfaction","unresolved","emerging","anomalies","trend","attention","topics","coaching"],
+  "@executive":["briefing","calls","minutes","satisfaction","coverage","emerging","anomalies","trend","sentiment","departments","topics"],
   "@quality":["qa","friendliness","negative","unresolved","coaching","attention","trend","agents"],
   "@compliance":["calls","completed","unresolved","failed","attention","topics","sentiment","agents"],
   "@retention":["satisfaction","negative","unresolved","calls","churn","attention","topics","trend"],
@@ -31,12 +38,14 @@ export const presets:Record<string,Kind[]> = {
 export const isMetric = (kind:Kind):kind is Metric => (measures as readonly string[]).includes(kind);
 export function allowed(s:AppSettings,k:Kind) {
   if(k==="qa" || k==="coaching") return permits(s,"qaReviews");
-  if(k==="topics") return permits(s,"calls.details");
+  if(k==="briefing") return !!s.userId && !s.apiToken && permits(s,"ask") && permits(s,"calls");
+  if(k==="anomalies") return permits(s,"calls");
+  if(k==="topics" || k==="emerging") return permits(s,"calls.details");
   if(k==="churn") return !!s.userId && permits(s,"calls.details") && permits(s,"alerts") && permits(s,"alerts.churn");
   if(k==="attention") return permits(s,"alerts") || permits(s,"knowledgeChecks");
   return true;
 }
-export const tile = (kind:Kind):Tile=>({kind,width:isMetric(kind)?3:6,
+export const tile = (kind:Kind):Tile=>({kind,width:kind==="briefing"?12:isMetric(kind)?3:6,
   ...(kind==="trend"?{metric:"calls" as const,style:"line" as const}:{})});
 export function visibleTiles(settings:AppSettings,layouts:Layouts,selected:string) {
   const items = layouts.boards.find(b=>b.name===selected)?.tiles ??

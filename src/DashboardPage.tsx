@@ -7,6 +7,7 @@ import { allowed, drill, isMetric, kinds, lengthOf, measures, periods, presets, 
   shift, sum, tile, value, visibleTiles } from "./dashboardModel";
 import type { Day, Layouts, Metric, Report, Scope, Tile } from "./dashboardModel";
 import { dashboardText } from "./dashboardText";
+import { DashboardInsights } from "./DashboardInsights";
 import "./dashboard.css";
 
 type Props={settings:AppSettings; onUnauthorized:()=>void; onExplore:(filters:Partial<CallFilters>)=>void; onChurn:()=>void};
@@ -84,7 +85,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
   const [drag,setDrag]=useState<number|null>(null);
   const unauthorized=useRef(onUnauthorized);
   unauthorized.current=onUnauthorized;
-  const key=JSON.stringify([scope,rev]);
+  const key=JSON.stringify([scope,rev,settings.baseUrl,settings.companyId,settings.userId,settings.userRole,settings.permissions]);
   const data=result?.key===key?result.data:undefined;
   const days=lengthOf(scope),valid=days>=1&&days<=90;
   const templates=Object.keys(presets).filter(id=>id==="@retention"?allowed(settings,"churn"):id==="@quality"?allowed(settings,"qa"):id==="@compliance"?allowed(settings,"attention"):true);
@@ -195,6 +196,10 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
     const k=item.kind;
     if(!data||!period)return null;
     if(isMetric(k))return metricCard(k);
+    if(k==="briefing"||k==="emerging"||k==="anomalies")
+      return <DashboardInsights key={JSON.stringify([key,data.insights?.ticket,locale])}
+        kind={k} insights={data.insights} settings={settings} editing={!!editing}
+        explore={explore} onUnauthorized={onUnauthorized}/>;
     if(k==="trend"){
       const metric=item.metric??"calls";
       return <><div className="db-heading"><h3>{t(k)}</h3>
