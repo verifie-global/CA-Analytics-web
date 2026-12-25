@@ -1099,17 +1099,22 @@ const normalizeCallDetail = (item: unknown): CallDetail => {
   const source = readString(record, "source");
   const modality = readString(record, "modality");
   const transcript = readString(record, "transcript");
-  const fullText = transcript ?? readString(rawAnalysis, "rawTranscript");
+  const redactedTranscript = readString(record, "redactedTranscript") ?? readString(rawAnalysis, "redactedTranscript");
+  const fullText = transcript ?? (redactedTranscript ? undefined : readString(rawAnalysis, "rawTranscript"));
   const isAudio = modality?.trim().toLowerCase() === "voice" ||
     (!modality && source?.trim().toLowerCase() === "audio");
-  const turns = toSegments(
-    rawAnalysis.pseudoDiarization ??
-      record.diarization ??
-      record.segments ??
-      record.diarizationSegments ??
-      rawAnalysis.diarization ??
-      rawAnalysis.segments,
-  );
+  const stored = toSegments(record.diarization ?? record.segments ?? record.diarizationSegments);
+  const analyzed = toSegments(rawAnalysis.pseudoDiarization ?? rawAnalysis.diarization ?? rawAnalysis.segments);
+  // Analysis rounds milliseconds. Match by position too, since two speakers may overlap entirely.
+  const aligned = stored.length === analyzed.length && stored.every((turn, i) =>
+    Math.round(turn.startMs ?? -1) === Math.round(analyzed[i].startMs ?? -1) &&
+    Math.round(turn.endMs ?? -1) === Math.round(analyzed[i].endMs ?? -1));
+  const turns = aligned && stored.length
+    ? stored.map((turn, i) => analyzed[i].role === "UNKNOWN" ? turn : {
+        ...turn, role: analyzed[i].role, speaker: analyzed[i].speaker,
+        emotion: turn.emotion ?? analyzed[i].emotion,
+      })
+    : redactedTranscript || !analyzed.length ? stored : analyzed;
   const segments = isAudio && fullText?.trim() && !audioFillerToken.test(fullText)
     ? turns.filter(turn => !audioFillerTurn.test(turn.text))
     : turns;
@@ -1144,11 +1149,8 @@ const normalizeCallDetail = (item: unknown): CallDetail => {
     agentInfo: normalizePartyInfo(record.agentInfo),
     customerInfo: normalizePartyInfo(record.customerInfo),
     isInbound: readBoolean(record, "isInbound") ?? null,
-    transcript:
-      transcript ??
-      readString(rawAnalysis, "summary", "rawTranscript") ??
-      segments.map((segment) => segment.text).join("\n"),
-    redactedTranscript: readString(record, "redactedTranscript"),
+    transcript: fullText ?? segments.map((segment) => segment.text).join("\n"),
+    redactedTranscript,
     summary: readString(rawAnalysis, "summary"),
     sentiment: readString(record, "sentiment") ?? readString(rawAnalysis, "sentiment"),
     satisfactionScore:

@@ -44,6 +44,35 @@ describe("voice turns in call details", () => {
     return fetchCallDetail(settings, "voice-1");
   };
 
+  it("keeps originals and roles for concurrent speakers", async () => {
+    const time = { startMs: 0, endMs: 24000 };
+    const detail = await load({
+      source: "audio", transcript: "Ani. Aram.", redactedTranscript: "[NAME]. [NAME].",
+      diarization: [
+        { ...time, speaker: "S0", text: "Ani." },
+        { ...time, speaker: "S1", text: "Aram." },
+      ],
+      analysis: { rawTranscript: "[NAME]. [NAME].", pseudoDiarization: [
+        { ...time, speaker: "AGENT", text: "[NAME]." },
+        { ...time, speaker: "CUSTOMER", text: "[NAME]." },
+      ] },
+    });
+    expect(detail.segments).toMatchObject([
+      { ...time, role: "AGENT", text: "Ani." },
+      { ...time, role: "CUSTOMER", text: "Aram." },
+    ]);
+    expect(detail.transcript).toBe("Ani. Aram.");
+    expect(detail.redactedTranscript).toBe("[NAME]. [NAME].");
+  });
+
+  it("does not use masked analysis or summary for missing originals", async () => {
+    const detail = await load({ redactedTranscript: "[NAME]", analysis: {
+      rawTranscript: "[NAME]", summary: "Summary", pseudoDiarization: [{ text: "[NAME]" }],
+    } });
+    expect(detail.transcript).toBe("");
+    expect(detail.segments).toEqual([]);
+  });
+
   it("removes only standalone repeated E artifacts while retaining role labels and playback positions", async () => {
     const transcript = "Hello. Yes. Սա ճիշտ է։ Order #42.";
     const pseudoDiarization = [
