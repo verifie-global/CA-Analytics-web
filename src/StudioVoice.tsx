@@ -190,6 +190,29 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
     stop(error instanceof QuietInput ? "quiet" : fallback);
   }
 
+  function connectInput(detector: LiveVad, signal: AbortSignal, warm: boolean) {
+    const {api, answer} = current.current;
+    const input = openAsr(api, answer, signal, text => {
+      if (signal.aborted || vad.current !== detector) return;
+      detector.partial(text);
+      setPreview(text);
+    }, true, undefined, warm ? () => {
+      // After prolonged silence, only the next confirmed onset may reconnect.
+      if (recognizing.current === input) recognizing.current = undefined;
+    } : undefined);
+    recognizing.current = input;
+  }
+
+  // The relay interrupts playback on socket upgrade. Wait for both microphone
+  // permission and the end of playback. A real interruption takes the normal path.
+  function preparePhoneInput() {
+    const detector = vad.current;
+    const signal = mic.current?.signal;
+    if (phoneOutput && handsFree.current && !pending.current && !recognizing.current &&
+        detector && signal && !signal.aborted && !document.hidden)
+      connectInput(detector, signal, true);
+  }
+
   // Keep a single echo-cancelled microphone open across hands-free turns.
   // Frames are ignored while waiting on the workflow. Previews never submit turns.
   function listen(auto: boolean) {
@@ -214,12 +237,7 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
         audibleRequest.current = null;
         if (interrupted) onMetric?.({ kind: "interrupt" });
         setStatus("listening");
-        const {api, answer} = current.current;
-        recognizing.current = openAsr(api, answer, signal, text => {
-          if (signal.aborted || vad.current !== detector) return;
-          detector.partial(text);
-          setPreview(text);
-        });
+        if (!recognizing.current) connectInput(detector, signal, false);
       }
       if (event.pcm) recognizing.current?.push(event.pcm);
       if (event.event !== "end" || !recognizing.current) return;
@@ -255,8 +273,9 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
       void final.catch(error => { if (!direct && !signal.aborted) failed(error, "retry"); });
     }, () => {
       if (signal.aborted) return;
-      vad.current = new LiveVad();
+      vad.current = new LiveVad(!!phoneOutput && auto);
       if (!pending.current) setStatus("listening");
+      preparePhoneInput();
     }).catch(error => { if (!signal.aborted) failed(error, "mic"); });
   }
 
@@ -363,6 +382,7 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
       if (signal.aborted) return;
       pending.current = null;
       setStatus(mic.current ? "listening" : undefined);
+      preparePhoneInput();
       if (!live && handsFree.current) {
         if (!active || answer.actions.length) return stop(active ? "paused" : undefined);
         await record(true);
@@ -377,7 +397,7 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
     setCheckResult("");
     if (live && mic.current) {
       if (!active || answer.actions.length || !handsFree.current) closeMic();
-      else vad.current = new LiveVad();
+      else vad.current = new LiveVad(!!phoneOutput);
     }
     void speak().finally(() => { if (!active) phoneOutput?.close(); });
   });

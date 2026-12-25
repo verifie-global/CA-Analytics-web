@@ -36,8 +36,17 @@ export type PrepareServerFinal = (listenId: string) => (() => void) | undefined;
 // utterance via HTTP. No provisional text is ever submitted as a chat turn.
 export function openAsr(
   api: ReturnType<typeof studioChatApi>, answer: ChatReply, signal: AbortSignal,
-  onPartial: (text: string) => void, allowFallback = true, onFallback?: () => void,
-): {push: (pcm: Uint8Array) => void; finish: (prepare?: PrepareServerFinal) => Promise<string>} {
+  onPartial: (text: string) => void, allowFallback = true, onFallback?: () => void, onIdle?: () => void,
+): {
+  push: (pcm: Uint8Array) => void;
+  finish: (prepare?: PrepareServerFinal) => Promise<string>;
+  readonly openedAt?: number;
+  readonly readyAt?: number;
+  readonly stopSentAt?: number;
+} {
+  const openedAt = performance.now();
+  let readyAt: number | undefined, stopSentAt: number | undefined;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
   const pcm = new Uint8Array(maxBytes);
   const ticketRequest = new AbortController();
   let length = 0, sent = 0;
@@ -55,6 +64,7 @@ export function openAsr(
     if (closed) return;
     closed = true;
     clearTimeout(timeout);
+    clearTimeout(idleTimer);
     ticketRequest.abort();
     if (socket) {
       socket.onmessage = socket.onerror = socket.onclose = null;
@@ -89,6 +99,7 @@ export function openAsr(
         transportTimeout(5000);
         const submit = listenId && socket.readyState === WebSocket.OPEN ? prepareFinal?.(listenId) : undefined;
         socket.send(submit ? '{"type":"stop","serverFinal":true}' : '{"type":"stop"}');
+        stopSentAt = performance.now();
         if (submit) {
           submitted = true;
           submit();
@@ -109,13 +120,26 @@ export function openAsr(
         return end({error: new StudioError(status, code)});
       }
       if (message.type === "ready" && !ready) {
+        readyAt = performance.now();
         ready = true;
         clearTimeout(timeout);
+        // Reserve time within the relay's 39 s lifetime for 30 s of speech and
+        // up to 5 s for the final. Only release a completely unused warm socket.
+        if (onIdle && !length && !stopped) {
+          idleTimer = setTimeout(() => {
+            if (length || stopped || closed) return;
+            end({error: cancelled()});
+            onIdle();
+          }, Math.max(0, 2500 - (readyAt - openedAt)));
+        }
         drain();
         return;
       }
       if (!ready || typeof message.text !== "string" || message.text.length > 2048) throw unavailable();
-      if (message.type === "partial") return onPartial(message.text);
+      if (message.type === "partial") {
+        if (sent > 0) onPartial(message.text);
+        return;
+      }
       if (message.type === "final" && stopped) {
         const text = message.text.trim();
         return end(text ? {text} : {error: noSpeech()});
@@ -179,8 +203,12 @@ export function openAsr(
     void connect();
   }
   return {
+    openedAt,
+    get readyAt() { return readyAt; },
+    get stopSentAt() { return stopSentAt; },
     push(frame) {
       if (stopped || failure || signal.aborted) return;
+      clearTimeout(idleTimer);
       if (!frame.byteLength || frame.byteLength % 2 || length + frame.byteLength > maxBytes) {
         failure = new StudioError(400, "invalid_audio");
         end({error: failure});

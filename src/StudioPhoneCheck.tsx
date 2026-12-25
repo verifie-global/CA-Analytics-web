@@ -55,6 +55,10 @@ const strings = {
   target: ["Target under 1 s", "Цель менее 1 с", "Նպատակը՝ 1 վրկ-ից քիչ"],
   pause: ["End-of-speech pause", "Пауза после речи", "Դադար խոսքից հետո"],
   stt: ["STT finalization", "Завершение STT", "STT-ի ավարտ"],
+  connection: ["ASR connection setup", "Подключение к ASR", "Միացում ASR-ին"],
+  concurrent: ["overlaps the test audio", "параллельно с тестовой фразой", "փորձնական խոսքին զուգահեռ"],
+  stopWait: ["End of pause to stop sent", "От конца паузы до отправки стоп-сигнала", "Դադարի ավարտից մինչև կանգի ազդանշանի ուղարկումը"],
+  finalWait: ["Stop sent to final transcript", "От стоп-сигнала до итогового текста", "Կանգի ազդանշանից մինչև վերջնական տեքստը"],
   fallback: ["HTTP fallback", "резервный HTTP", "պահուստային HTTP"],
   turn: ["Reply incl. network", "Ответ с учётом сети", "Պատասխան՝ ներառյալ ցանցը"],
   tts: ["TTS to first sound", "TTS до первого звука", "TTS մինչև առաջին ձայնը"],
@@ -179,6 +183,7 @@ export function EarlyModelNote({ timing }: { timing: EarlyModelTiming }) {
 type Step = "opening" | "speech" | "model" | "voice";
 type Report = EarlyModelTiming & {
   first: number; pause: number; stt: number; turn: number; model: number; tts: number; full: number;
+  asrTiming?: { setupMs: number; stopWait: number; finalWait: number };
   usedModel: boolean; cached: boolean; live: boolean; combined: boolean; fallback: boolean; heard: string; answer: string;
   quickReply?: QuickReply;
   speechLeadMs?: number;
@@ -208,7 +213,7 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     const frames = await samplesOf(greeting, signal);
     stage("speech");
     let pending: ReturnType<typeof phone.event> | undefined;
-    const { text, speechEnd, endpoint, fallback } = await replayPhoneSpeech(frames, audio, answered.reply, signal,
+    const { text, speechEnd, endpoint, fallback, timing } = await replayPhoneSpeech(frames, audio, answered.reply, signal,
       early ? listenId => () => {
         signal.throwIfAborted();
         pending = phone.event(delivery.signal, answered, { kind: "speech", listenId, streamSpeech: true });
@@ -247,7 +252,13 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     const requestedAt = Math.round(requested - speechEnd);
     const first = Math.round(arrival - speechEnd);
     const tts = first - requestedAt;
-    return { first, pause, stt: recognizedAt - pause, turn: requestedAt - recognizedAt, fallback,
+    // Setup overlaps the input. Only the time after the endpoint and before
+    // sending stop belongs to STT finalization, together with the final wait.
+    const stopAt = timing ? Math.round(timing.stopSentAt - speechEnd) : undefined;
+    const asrTiming = timing && stopAt != null && stopAt >= pause && stopAt <= recognizedAt
+      ? { setupMs: timing.setupMs, stopWait: stopAt - pause, finalWait: recognizedAt - stopAt }
+      : undefined;
+    return { first, pause, stt: recognizedAt - pause, turn: requestedAt - recognizedAt, fallback, asrTiming,
       ...earlyModelTiming(result, early),
       quickReply: reply.source === "local" && result.quickReply && quickReplies.includes(result.quickReply)
         ? result.quickReply : undefined,
@@ -336,6 +347,10 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
                 report.quickReply && report.live ? " · " + t("live") : null)}</dd></div>
           </dl>
           <small>LLM {report.usedModel || report.model > 0 ? report.model + " " + t("ms") : "—"} · {t("full")} {report.full} {t("ms")}</small>
+          {report.asrTiming && <>
+            <small>{t("connection")} {report.asrTiming.setupMs} {t("ms")} · {t("concurrent")}</small>
+            <small>{t("stopWait")} {report.asrTiming.stopWait} {t("ms")} · {t("finalWait")} {report.asrTiming.finalWait} {t("ms")}</small>
+          </>}
           <QuickReplyNote kind={report.quickReply} />
           <EarlyModelNote timing={report} />
           {report.combined && <small>{t("combined")} · {t(report.cached ? "cached" : report.speechLeadMs != null ? "parallel" : "live")}</small>}

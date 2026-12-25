@@ -314,6 +314,92 @@ describe("streaming input", () => {
   });
 });
 
+describe("short phone pauses", () => {
+  const voice = activity(), silence = block(0);
+  function expectPause(vad: LiveVad, frames: number, alreadyQuiet = 0) {
+    for (let i = alreadyQuiet + 1; i < frames; i++) expect(vad.push(silence, false).event).toBe("speech");
+    expect(vad.push(silence, false)).toMatchObject({event: "end", trailingMs: frames * 20});
+  }
+
+  it.each(["Բարեւ ձեզ։", "Բարև ձեզ:", "բարեվ ձեզ", "Ինձ լսո՞ւմ եք։", "Շնորհակալ եմ",
+    "Здравствуйте!", "Вы меня слышите?", "Спасибо", "Hello!", "Thank you", "Can you hear me?"])(
+    "keeps every PCM frame and waits 260 ms for a repeated phone phrase (%s)", text => {
+      const vad = new LiveVad(true);
+      let bytes = 0;
+      for (let i = 0; i < 33; i++) {
+        if (i === 20 || i === 25) vad.partial(text);
+        const result = vad.push(i < 20 ? voice : silence, false);
+        bytes += result.pcm?.byteLength ?? 0;
+        if (i < 32) expect(result.event).not.toBe("end");
+        else expect(result).toMatchObject({ event: "end", trailingMs: 260 });
+      }
+      expect(bytes).toBe(33 * 640);
+    });
+
+  it.each([true, false])("waits 320 ms on a single fresh phone draft, leaving chat unchanged (phone=%s)", phone => {
+    const vad = new LiveVad(phone);
+    for (let i = 0; i < 35; i++) vad.push(voice, false);
+    for (let i = 0; i < 9; i++) vad.push(silence, false);
+    vad.partial("բարեւ ձեզ");
+    expectPause(vad, phone ? 16 : 24, 9);
+  });
+
+  it.each(["Բարև ձեզ։ Ես ուզում եմ", "Hello,", "Привет...", "Can you hear", "Thank you for", "Hello:", ""])(
+    "retains the regular budget for incomplete, mixed or missing text (%s)", text => {
+      const vad = new LiveVad(true);
+      for (let i = 0; i < 36; i++) vad.push(voice, false);
+      vad.partial(text);
+      for (let i = 0; i < 6; i++) vad.push(silence, false);
+      vad.partial(text);
+      expectPause(vad, 24, 6);
+    });
+
+  it.each(["stale", "late", "changed", "playback", "internal pause", "too short"])(
+    "keeps the original pause for a %s phone draft", reason => {
+      const vad = new LiveVad(true);
+      const text = "Բարև ձեզ։";
+      for (let i = 0; i < (reason === "too short" ? 19 : 36); i++) {
+        if (reason === "internal pause" && i === 18) for (let n = 0; n < 6; n++) vad.push(silence, false);
+        if (reason === "stale" && i === 12) vad.partial(text);
+        vad.push(voice, reason === "playback" && i < 7);
+      }
+      if (reason !== "late") vad.partial(text);
+      for (let i = 0; i < 11; i++) {
+        if (i === 6 && reason !== "late") vad.partial(text);
+        if (i === 10 && reason === "late") vad.partial(text);
+        if (i === 10 && reason === "changed") vad.partial("Բարև ձեզ։ Ես");
+        expect(vad.push(silence, false).event).toBe("speech");
+      }
+      expectPause(vad, reason === "too short" ? 34 : 24, 11);
+    });
+
+  it.each([false, true])("keeps listening if speech resumes on the short boundary (repeat=%s)", repeat => {
+    const vad = new LiveVad(true);
+    for (let i = 0; i < 30; i++) vad.push(voice, false);
+    vad.partial("Hello");
+    for (let i = 0; i < (repeat ? 12 : 15); i++) {
+      if (i === 5 && repeat) vad.partial("Hello");
+      expect(vad.push(silence, false).event).toBe("speech");
+    }
+    for (let i = 0; i < 30; i++) expect(vad.push(voice, false).event).toBe("speech");
+    vad.partial("Hello");
+    expectPause(vad, 40);
+  });
+
+  it("never ends a short phrase when the recorded caller continues", () => {
+    const vad = new LiveVad(true);
+    for (let i = 0; i < 30; i++) vad.push(voice, false, true);
+    vad.partial("Hello");
+    for (let i = 0; i < 50; i++) {
+      if (i === 6) vad.partial("Hello");
+      expect(vad.push(silence, false, true).event).toBe("speech");
+    }
+    for (let i = 0; i < 30; i++) expect(vad.push(voice, false).event).toBe("speech");
+    vad.partial("Hello, what are your hours?");
+    expectPause(vad, 24);
+  });
+});
+
 describe("live microphone lifecycle", () => {
   function mockMic() {
     const close = vi.fn().mockResolvedValue(undefined);

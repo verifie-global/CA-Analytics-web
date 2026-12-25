@@ -70,10 +70,28 @@ function completePartial(text: string): boolean {
   return !/^(?:u+h+|u+m+|e+r+m*|h*m+|and|or|but|because|э+м*|м+|ну|и|или|но|что|ը+մ*|մ+|ու|և|եւ|կամ|բայց|որ)$/u.test(words[words.length - 1]);
 }
 
+// These short, self-contained phrases can shorten the phone pause. Only
+// the server may route a reply, and only after recognition has finished.
+const shortPhonePhrases = new Set([
+  "hello", "hi", "thanks", "thank you", "can you hear me", "do you hear me",
+  "алло", "привет", "здравствуйте", "спасибо", "вы меня слышите", "меня слышно",
+  "բարև", "բարև ձեզ", "ալո", "շնորհակալ եմ", "շնորհակալություն", "ինձ լսում եք", "լսում եք ինձ",
+]);
+
+function shortPhonePhrase(text: string): boolean {
+  if (!text || text.length > 48) return false;
+  const key = text.toLowerCase().replace(/եւ|եվ/gu, "և").replace(/[՞՜]/gu, "")
+    .replace(/([ա-և]):$/u, "$1").replace(/[.!?։]$/u, "").replace(/ +/g, " ");
+  return shortPhonePhrases.has(key);
+}
+
 // One detector per turn. RMS excludes DC bias. Reject high-frequency hiss and
 // impulses during onset, then keep quiet consonants and short pauses in the stream.
 export class LiveVad {
+  constructor(private readonly phone = false) {}
+
   private noise = .002;
+  private playbackOnset = false;
   private playbackNoise = .003;
   private idle = 0;
   private streak = 0;
@@ -143,6 +161,7 @@ export class LiveVad {
       }
       if (this.streak >= (playing ? 6 : 4)) {
         this.onset = this.pending.length - this.streak;
+        this.playbackOnset = playing;
         return {event: "start", pcm: this.flush()};
       }
       this.idle = playing ? 0 : this.idle + 1;
@@ -174,7 +193,7 @@ export class LiveVad {
     }
     const lastVoice = total - this.gap;
     const length = lastVoice - this.onset;
-    // Only shorten fluent turns of at least one second. Require a recent
+    // For general speech, only shorten fluent turns of at least one second. Require a recent
     // hypothesis unchanged for 200 ms, and no internal pause of 120 ms or more.
     // The gap includes the first frame of resumed speech until it is confirmed.
     const fast = this.gap >= 13 && length >= 50 && this.longestPause < 7 &&
@@ -184,10 +203,17 @@ export class LiveVad {
     // sentence became stable near the last voice frame and was confirmed
     // during silence at least 100 ms later. Repeats can't freshen an old draft.
     // This only ends capture. The recognizer still has to supply a final.
+    const repeated = this.partialAt >= lastVoice + 3 && this.partialAt - this.partialSince >= 5;
     const confirmed = fast && !playing && length >= 60 && this.partialSince >= lastVoice - 8 &&
-      this.partialAt >= lastVoice + 3 && this.partialAt - this.partialSince >= 5 &&
-      completePartial(this.partialText);
-    const normal = length < 24 ? 34 : confirmed ? 13 : fast ? 17 : 24;
+      repeated && completePartial(this.partialText);
+    // A fresh short phrase confirmed again during silence needs 260 ms.
+    // With just one observation wait 320 ms. A late or stale draft cannot
+    // qualify by repeating it, and a renewed voice frame always takes priority.
+    const short = this.phone && !playing && !this.playbackOnset && this.gap >= 13 &&
+      length >= 20 && length <= 100 && this.longestPause < 7 &&
+      this.partialSince >= lastVoice - 6 && this.partialSince <= lastVoice + 9 &&
+      total - this.partialSince >= 7 && shortPhonePhrase(this.partialText);
+    const normal = confirmed || (short && repeated) ? 13 : length < 24 ? 34 : short ? 16 : fast ? 17 : 24;
     // A single old hesitation need not extend the final pause indefinitely.
     // Require 1.2 s of resumed fluent speech and a sentence ending updated
     // near the last voice frame, stable for 300 ms. Repeats cannot refresh it.

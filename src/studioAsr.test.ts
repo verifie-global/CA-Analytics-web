@@ -30,13 +30,76 @@ function setup(id?: string) {
   const transcribe = vi.fn(async (_signal: AbortSignal, _answer: ChatReply, _audio: Blob) => ({text:"http result"}));
   const api = {listen, streamUrl: () => url, transcribe} as unknown as ReturnType<typeof studioChatApi>;
   const start = () => openAsr(api, answer, controller.signal, partial);
-  return {start, controller, listen, transcribe, partial};
+  return {start, controller, listen, transcribe, partial, api};
 }
 
 beforeEach(() => { ws = undefined; vi.useFakeTimers(); vi.stubGlobal("WebSocket", FakeSocket); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("Studio streaming ASR", () => {
+  it("warms without sending audio and releases only an unused ready socket", async () => {
+    const {api, controller, partial, transcribe} = setup();
+    const idle = vi.fn();
+    const input = openAsr(api, answer, controller.signal, partial, true, undefined, idle);
+    await vi.advanceTimersByTimeAsync(600);
+    ws!.event({type:"ready"});
+    ws!.event({type:"partial", text:"unexpected"});
+    expect(partial).not.toHaveBeenCalled();
+    expect(input.readyAt! - input.openedAt!).toBe(600);
+    await vi.advanceTimersByTimeAsync(1899);
+    expect(idle).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(idle).toHaveBeenCalledOnce();
+    expect(ws!.close).toHaveBeenCalledOnce();
+    expect(ws!.sent).toEqual([]);
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("keeps the warmed socket for speech even at the idle boundary", async () => {
+    const {api, controller, partial, listen} = setup();
+    const idle = vi.fn();
+    const input = openAsr(api, answer, controller.signal, partial, true, undefined, idle);
+    await Promise.resolve();
+    ws!.event({type:"ready"});
+    await vi.advanceTimersByTimeAsync(2499);
+    input.push(frame());
+    await vi.advanceTimersByTimeAsync(29000);
+    expect(idle).not.toHaveBeenCalled();
+    expect(listen).toHaveBeenCalledOnce();
+    const result = input.finish();
+    expect(input.stopSentAt! - input.openedAt!).toBe(31499);
+    expect(ws!.sent).toEqual([frame(), '{"type":"stop"}']);
+    ws!.event({type:"final",text:"ok"});
+    await expect(result).resolves.toBe("ok");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("dates stop at transmission, including any remaining handshake wait", async () => {
+    const {start} = setup();
+    const input = start();
+    input.push(frame());
+    const result = input.finish();
+    expect(input.stopSentAt).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(560);
+    ws!.event({type:"ready"});
+    expect(input.stopSentAt! - input.openedAt!).toBe(560);
+    ws!.event({type:"final",text:"done"});
+    await expect(result).resolves.toBe("done");
+  });
+  it.each(["refused","abort"])("does not reopen or fall back after a warm session is %s", async mode => {
+    const {api, controller, partial, transcribe} = setup();
+    const idle = vi.fn();
+    const input = openAsr(api, answer, controller.signal, partial, true, undefined, idle);
+    await Promise.resolve();
+    ws!.event({type:"ready"});
+    if (mode === "abort") controller.abort();
+    else ws!.onclose!({code:1008});
+    await vi.advanceTimersByTimeAsync(3000);
+    input.push(frame());
+    await expect(input.finish()).rejects.toMatchObject(mode === "abort" ? {name:"AbortError"} : {status:403});
+    expect(idle).not.toHaveBeenCalled();
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
   it("opens one direct turn only after sending stop on a ready socket, never replaying a lost final", async () => {
     const {start, transcribe} = setup(listenId);
     const submit = vi.fn(() => ws!.sent.at(-1));

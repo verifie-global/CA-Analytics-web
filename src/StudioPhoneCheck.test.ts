@@ -56,6 +56,44 @@ describe("phone service check", () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
   const route = "openrouter/google/gemini-3.5-flash-lite";
   const listenId = "af2d5acf-54bc-4409-b258-e758cd11d57e";
+  it("starts connecting before replay, without pausing speech for a slow handshake", async () => {
+    const test = setup();
+    let startAt = 0;
+    let firstPcm = 0;
+    let endedAt = 0;
+    vi.mocked(openAsr).mockImplementationOnce(() => {
+      startAt = performance.now();
+      return {
+        openedAt: startAt, readyAt: startAt + 950, stopSentAt: startAt + 950,
+        push: () => { if (!firstPcm) firstPcm = performance.now(); },
+        finish: async () => {
+          endedAt = performance.now();
+          vi.advanceTimersByTime(325);
+          return "Hello";
+        }
+      };
+    });
+    const report = await test.run(route, true);
+    expect(firstPcm - startAt).toBe(80);
+    expect(endedAt - startAt).toBe(880);
+    expect(report.asrTiming).toEqual({ setupMs: 950, stopWait: 70, finalWait: 255 });
+    expect(report.stt).toBe(325);
+    expect(report.first).toBe(report.pause + report.stt + report.turn + report.tts);
+    expect(openAsr).toHaveBeenCalledOnce();
+    expect(vi.mocked(openAsr).mock.calls[0][2].aborted).toBe(true);
+  });
+  it("releases a silent preconnection without submitting an unconfirmed onset", async () => {
+    const test = setup();
+    const click = new Float32Array(3200);
+    click[40] = .9;
+    vi.mocked(samplesOf).mockResolvedValueOnce(click);
+    await expect(test.run()).rejects.toThrow("No speech");
+    expect(test.push).not.toHaveBeenCalled();
+    expect(test.finish).not.toHaveBeenCalled();
+    expect(vi.mocked(openAsr).mock.calls[0][2].aborted).toBe(true);
+    expect(test.event).toHaveBeenCalledOnce();
+    expect(test.close).toHaveBeenCalledOnce();
+  });
   it("uses the response that arrived before the final, without a second event or a second copy of the text", async () => {
     const test = setup();
     test.finish.mockImplementationOnce(async (prepare: PrepareServerFinal) => {

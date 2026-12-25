@@ -56,7 +56,7 @@ async function start() {
 
 afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.resetAllMocks();});
 
-it("counts only spoken interruptions, sends final speech once and stops both streams on hangup", async () => {
+async function answerPhone() {
   const events: { kind: string; value?: string }[] = [];
   const call = { sessionId:"p", direction:"inbound", sequence:0, turns:0, remainingMs:30000,
     state:"ringing", ringMs:0, talkMs:0, reason:null, reply:null };
@@ -79,6 +79,55 @@ it("counts only spoken interruptions, sends final speech once and stops both str
       elapsedMs:112, llmMs:sequence > 1 ? 91 : 0,
     }});
   }));
+  render(<StudioPhone settings={settings} agent={agent} onExit={vi.fn()} onDirtyChange={vi.fn()} onUnauthorized={vi.fn()}/>);
+  fireEvent.change(await screen.findByLabelText("Mode"), { target:{ value:"conversation" } });
+  fireEvent.click(screen.getByRole("checkbox", {name:/Use language model/}));
+  fireEvent.click(screen.getByRole("checkbox", {name:/Enable voice/}));
+  click("Simulate call");
+  fireEvent.click(await screen.findByRole("button", { name:"Answer" }));
+  await screen.findByText("Answer to first sound");
+  return events;
+}
+
+it.each(["microphone first", "playback first", "no speech", "dictation"])(
+  "warms one phone recognizer only after hands-free input and playback are ready (%s)", async scenario => {
+    let finishPlayback!: () => void;
+    play.mockImplementation((_body, _signal, ready, _ctx, audible) => new Promise<Blob>(resolve => {
+      finishPlayback = () => resolve(new Blob());
+      ready();
+      audible?.(performance.now());
+    }));
+    mic.mockImplementation(() => new Promise<void>(() => {}));
+    const push = vi.fn(), finish = vi.fn(async () => "final");
+    recognize.mockReturnValue({ push, finish });
+    const events = await answerPhone();
+    expect(recognize).not.toHaveBeenCalled();
+    click(scenario === "dictation" ? "Dictate" : "Hands-free");
+    const [input, frame, ready] = mic.mock.calls[0];
+    const [first, second] = scenario === "playback first" ? [finishPlayback, ready] : [ready, finishPlayback];
+    await act(async () => { first(); });
+    expect(recognize).not.toHaveBeenCalled();
+    await act(async () => { second(); });
+    expect(recognize).toHaveBeenCalledTimes(scenario === "dictation" ? 0 : 1);
+    act(() => { for (let i = 0; i < 20; i++) frame(quiet); });
+    expect(push).not.toHaveBeenCalled();
+    if (scenario !== "no speech") {
+      act(() => { for (let i = 0; i < 8; i++) frame(signal); });
+      expect(push).toHaveBeenCalled();
+    }
+    expect(recognize).toHaveBeenCalledOnce();
+    expect(recognize.mock.calls[0][1]).toMatchObject({ sessionId:"p", turn:0 });
+    const stream = recognize.mock.calls[0][2];
+    expect(stream.aborted).toBe(false);
+    click("Hang up");
+    await screen.findByRole("button", {name:"New call"});
+    expect(input.aborted).toBe(true);
+    expect(stream.aborted).toBe(true);
+    expect(finish).not.toHaveBeenCalled();
+    expect(events.map(event => event.kind)).toEqual(["answer", "hangup"]);
+  });
+
+it("counts only spoken interruptions, sends final speech once and stops both streams on hangup", async () => {
   play.mockImplementation((_body, s, ready, _ctx, audible) => new Promise((_, reject) => {
     ready();
     audible?.(performance.now());
@@ -89,13 +138,7 @@ it("counts only spoken interruptions, sends final speech once and stops both str
     partial("preview");
     return { push:vi.fn(), finish:async () => "final" };
   });
-  render(<StudioPhone settings={settings} agent={agent} onExit={vi.fn()} onDirtyChange={vi.fn()} onUnauthorized={vi.fn()}/>);
-  fireEvent.change(await screen.findByLabelText("Mode"), { target:{ value:"conversation" } });
-  fireEvent.click(screen.getByRole("checkbox", {name:/Use language model/}));
-  fireEvent.click(screen.getByRole("checkbox", {name:/Enable voice/}));
-  click("Simulate call");
-  fireEvent.click(await screen.findByRole("button", { name:"Answer" }));
-  await screen.findByText("Answer to first sound");
+  const events = await answerPhone();
   click("Hands-free");
   await screen.findByText(/Speak to interrupt/);
   const frame = mic.mock.calls[0][1];
