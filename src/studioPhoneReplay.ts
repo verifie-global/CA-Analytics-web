@@ -1,16 +1,53 @@
-import { openAsr, type PhoneInput, type PrepareServerFinal } from "./studioAsr";
+import { openAsr, type PrepareServerFinal } from "./studioAsr";
 import type { ChatReply, studioChatApi } from "./studioChatApi";
 import { LiveVad } from "./studioMicrophone";
 import { waitForAudioFrame } from "./studioSpeechCheck";
+
+// A single-use grant must explicitly permit opening during synthesis. With
+// older servers the same ticket is held until the complete WAV is local.
+export function preparePhoneReplay(api: ReturnType<typeof studioChatApi>, opening: ChatReply,
+    signal: AbortSignal) {
+  const requestedAt = performance.now();
+  const grant = api.listen(signal, opening);
+  const vad = new LiveVad(true);
+  const state = { fallback: false, partialAt: undefined as number | undefined };
+  let hypothesis = "";
+  let started = false, expired = false;
+  let warm: ReturnType<typeof openAsr> | undefined;
+  function connect(early: boolean) {
+    return openAsr(api, opening, signal, text => {
+      vad.partial(text);
+      if (text.trim() !== hypothesis) {
+        hypothesis = text.trim();
+        state.partialAt = hypothesis ? performance.now() : undefined;
+      }
+    }, true, () => { state.fallback = true; }, early ? () => {
+      // Only an unused, successfully opened socket can expire. No retries
+      // after refusal, cancellation, a transport error or any audio input.
+      expired = true;
+      warm = undefined;
+    } : undefined, expired ? {} : {prefetch: {grant, requestedAt}});
+  }
+  void grant.then(value => {
+    if (value?.canWarmDuringPlayback === true && !started && !signal.aborted &&
+        performance.now() - requestedAt < 11_000) warm = connect(true);
+  }, () => { /* openAsr consumes the original refusal when the replay starts */ });
+  return () => {
+    signal.throwIfAborted();
+    if (started) throw new Error("Replay already started");
+    started = true;
+    const asr = warm ?? connect(false);
+    asr.claim?.();
+    return { asr, vad, state };
+  };
+}
 
 // The prerecorded greeting is one test turn. Keep its natural sentence breaks
 // in the same stream. The live microphone has no lookahead. At EOF pad with
 // silence so even a trimmed clip pays the normal end-of-speech delay.
 export async function replayPhoneSpeech(samples: Float32Array, api: ReturnType<typeof studioChatApi>,
-    opening: ChatReply, signal: AbortSignal, prepare?: PrepareServerFinal, phone: PhoneInput = {}) {
-  const vad = new LiveVad(true);
+    opening: ChatReply, signal: AbortSignal, prepare?: PrepareServerFinal, take?: ReturnType<typeof preparePhoneReplay>) {
   const clock: number[] = [];
-  let fallback = false;
   const frame = new Float32Array(320);
   const frames = Math.ceil(samples.length / frame.length);
   // Below this peak a frame cannot reach LiveVad's minimum speech RMS.
@@ -19,22 +56,13 @@ export async function replayPhoneSpeech(samples: Float32Array, api: ReturnType<t
   signal.throwIfAborted();
   if (lastSignal < 0) throw new Error("No speech");
 
-  // Playback has finished. Start connecting immediately, without waiting for
-  // ready or shifting the replay clock. The check is bounded to 10 s of input.
+  // Do not wait for ASR or move the playback clock to hide startup delay.
   const input = new AbortController();
   const cancel = () => input.abort();
   signal.addEventListener("abort", cancel, { once: true });
   try {
     const start = performance.now();
-    let partialAt: number | undefined;
-    let hypothesis = "";
-    const asr = openAsr(api, opening, input.signal, text => {
-      vad.partial(text);
-      if (text.trim() !== hypothesis) {
-        hypothesis = text.trim();
-        partialAt = hypothesis ? performance.now() : undefined;
-      }
-    }, true, () => { fallback = true; }, undefined, phone);
+    const {asr, vad, state} = (take ?? preparePhoneReplay(api, opening, input.signal))();
     for (let i = 0; i < frames + 70; ++i) {
       await waitForAudioFrame(start + (i + 1) * 20 - performance.now(), signal);
       signal.throwIfAborted();
@@ -51,14 +79,16 @@ export async function replayPhoneSpeech(samples: Float32Array, api: ReturnType<t
         // Freeze the observed draft age at endpoint. Late results during
         // finalization cannot have affected the detector's decision.
         const segmentMs = vad.segmentMs;
-        const draftMs = partialAt == null ? undefined : Math.round(partialAt - speechEnd);
+        const draftMs = state.partialAt == null ? undefined : Math.round(state.partialAt - speechEnd);
         const text = await asr.finish(prepare);
         signal.throwIfAborted();
         if (!text.trim()) throw new Error("Empty transcript");
-        const { openedAt, readyAt, stopSentAt } = asr;
-        const timing = !fallback && openedAt != null && readyAt != null && stopSentAt != null
-          ? { setupMs: Math.round(readyAt - openedAt), stopSentAt } : undefined;
-        return { text, speechEnd, endpoint, fallback, segmentMs, draftMs, ...(timing && { timing }) };
+        const { readyAt, stopSentAt } = asr;
+        const fallback = state.fallback;
+        const timing = !fallback && readyAt != null && stopSentAt != null
+          ? { setupMs: Math.round(readyAt - start), stopSentAt } : undefined;
+        return { text, speechEnd, endpoint, fallback, segmentMs, draftMs, ...(timing && { timing }),
+          ...(!fallback && asr.relay && {relay: asr.relay}) };
       }
     }
     throw new Error("No speech");

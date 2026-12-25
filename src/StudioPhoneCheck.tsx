@@ -4,10 +4,11 @@ import type { AppSettings } from "./types";
 import { quickReplies, StudioError, type QuickReply, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
 import { studioMessages } from "./agentStudioMessages";
 import { studioChatApi } from "./studioChatApi";
+import type { AsrRelayTiming } from "./studioAsr";
 import { earlyModelTiming, studioPhoneApi, type EarlyModelTiming, type QuickProbe } from "./studioPhoneApi";
 import { locales } from "./studioFlowModel";
 import { samplesOf } from "./studioSpeechCheck";
-import { replayPhoneSpeech } from "./studioPhoneReplay";
+import { preparePhoneReplay, replayPhoneSpeech } from "./studioPhoneReplay";
 import { readPhoneSignal } from "./studioPhoneSignal";
 import { hasPhonePcm, PhoneAudioTimeout } from "./studioPhonePcm";
 
@@ -56,6 +57,19 @@ const strings = {
   pause: ["End-of-speech pause", "Пауза после речи", "Դադար խոսքից հետո"],
   stt: ["STT finalization", "Завершение STT", "STT-ի ավարտ"],
   connection: ["ASR ready in", "ASR готов через", "ASR-ը պատրաստ է"],
+  advance: ["ASR ready before replay by", "ASR готов до начала фразы за", "ASR-ը պատրաստ էր խոսքից առաջ"],
+  upstream: ["API to ASR ready", "От API до готовности ASR", "API-ից մինչև ASR-ի պատրաստ լինելը"],
+  lookahead: ["Model lookahead", "Правый контекст модели", "Մոդելի աջ համատեքստը"],
+  audioSent: ["Audio sent", "Передано аудио", "Ուղարկված ձայն"],
+  packets: ["Packets", "Пакетов", "Փաթեթներ"],
+  maxPacket: ["Longest packet", "Самый длинный пакет", "Ամենաերկար փաթեթը"],
+  noPartials: ["ASR sent no partial transcripts", "ASR не прислал промежуточный текст", "ASR-ը նախնական տեքստ չի ուղարկել"],
+  beforeStop: ["Partial transcripts before stop", "Промежуточных текстов до остановки", "Նախնական տեքստեր մինչև կանգը"],
+  afterStop: ["after stop", "после остановки", "կանգից հետո"],
+  firstPartial: ["First partial relative to stop", "Первый текст относительно остановки", "Առաջին տեքստը կանգի պահի համեմատ"],
+  audioEnd: ["Audio end in first partial", "Конец аудио в первом тексте", "Առաջին տեքստի ձայնի ավարտը"],
+  stopFinal: ["ASR server · Stop to final", "Сервер ASR · От остановки до итогового текста", "ASR սերվեր · Կանգից մինչև վերջնական տեքստը"],
+  finalDone: ["Final to done", "От текста до завершения", "Տեքստից մինչև ավարտը"],
   repeatInput: ["Same synthesized input as the previous check", "Та же запись тестовой фразы, что и в предыдущей проверке", "Նախորդ ստուգման նույն սինթեզված ձայնագրությունը"],
   mismatch: ["The recognized words differ from the test phrase.", "Распознанные слова отличаются от тестовой фразы.", "Ճանաչված բառերը տարբերվում են փորձնական արտահայտությունից։"],
   segment: ["Last speech segment", "Последний отрезок речи", "Խոսքի վերջին հատվածը"],
@@ -145,6 +159,28 @@ const changes = {
   protected: ["The text required extra safeguards.", "Текст требовал дополнительной защиты.", "Տեքստը լրացուցիչ պաշտպանության կարիք ուներ։"],
 } as const satisfies Record<NonNullable<EarlyModelTiming["earlyModelChange"]>, Localized>;
 
+export function AsrRelayNote({ relay }: { relay?: AsrRelayTiming }) {
+  const { locale } = useI18n();
+  if (!relay) return null;
+  const t = (key: keyof typeof strings) => strings[key][locales[locale]];
+  const ms = (value: number) => `${value} ${t("ms")}`;
+  const first = relay.firstPartialFromStopMs;
+  return <>
+    <small>{t("upstream")} {ms(relay.upstreamReadyMs)}
+      {relay.contextMs != null && <> · {t("lookahead")} {ms(relay.contextMs)}</>}</small>
+    <small>{t("audioSent")} {ms(relay.audioMs)} · {t("packets")} {relay.packets} · {t("maxPacket")} {ms(relay.maxPacketMs)}</small>
+    {relay.partialsBeforeStop + relay.partialsAfterStop === 0 ? <small>{t("noPartials")}</small> : <>
+      <small>{t("beforeStop")} {relay.partialsBeforeStop} · {t("afterStop")} {relay.partialsAfterStop}</small>
+      {(first != null || relay.firstPartialAudioMs != null) && <small>
+        {first != null && <>{t("firstPartial")} {first > 0 ? "+" : ""}{ms(first)}</>}
+        {first != null && relay.firstPartialAudioMs != null && " · "}
+        {relay.firstPartialAudioMs != null && <>{t("audioEnd")} {ms(relay.firstPartialAudioMs)}</>}
+      </small>}
+    </>}
+    <small>{t("stopFinal")} {ms(relay.stopToFinalMs)} · {t("finalDone")} {ms(relay.finalToDoneMs)}</small>
+  </>;
+}
+
 export function QuickReplyNote({ kind }: { kind?: QuickReply | null }) {
   const { locale } = useI18n();
   if (!kind || !quickReplies.includes(kind)) return null;
@@ -202,6 +238,7 @@ type Report = EarlyModelTiming & {
   segmentMs: number; draftMs?: number; reusedInput: boolean; mismatch: boolean;
   first: number; pause: number; stt: number; turn: number; model: number; tts: number; full: number;
   asrTiming?: { setupMs: number; stopWait: number; finalWait: number };
+  relay?: AsrRelayTiming;
   usedModel: boolean; cached: boolean; live: boolean; combined: boolean; fallback: boolean; heard: string; answer: string;
   quickReply?: QuickReply;
   speechLeadMs?: number;
@@ -228,11 +265,8 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     const answered = await phone.event(signal, ring, { kind: "answer" });
     if (!answered.reply || answered.state !== "connected") throw new Error("No opening");
     signal.throwIfAborted();
-    // A listen ticket never interrupts synthesis. Do not redeem it until the
-    // full response is local. No artificial wait for ASR on the replay clock.
     const ticketAt = performance.now();
-    const grant = audio.listen(delivery.signal, answered.reply);
-    void grant.catch(() => {}); // openAsr observes the result unless synthesis failed
+    const take = preparePhoneReplay(audio, answered.reply, delivery.signal);
     const clip = cache?.clip;
     const reuse = quickProbe && clip && clip.probe === quickProbe && clip.language === language &&
       clip.revision === revision && clip.until > ticketAt ? clip : undefined;
@@ -247,7 +281,7 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     signal.throwIfAborted();
     stage("speech");
     let pending: ReturnType<typeof phone.event> | undefined;
-    const { text, speechEnd, endpoint, fallback, timing, segmentMs, draftMs } = await replayPhoneSpeech(
+    const { text, speechEnd, endpoint, fallback, timing, relay, segmentMs, draftMs } = await replayPhoneSpeech(
       frames, audio, answered.reply, signal,
       early ? listenId => () => {
         signal.throwIfAborted();
@@ -255,7 +289,7 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
         // The HTTP response can win the race. Keep its original result for
         // the await below, even when the WebSocket fails or is cancelled.
         void pending.catch(() => {});
-      } : undefined, {prefetch: {grant, requestedAt: ticketAt}});
+      } : undefined, take);
     signal.throwIfAborted();
     const recognized = performance.now();
     stage("model");
@@ -297,7 +331,7 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     if (cache && quickProbe && !reuse)
       cache.clip = { probe: quickProbe, language, revision, until: performance.now() + 120_000, frames };
     return { first, pause, stt: recognizedAt - pause, turn: requestedAt - recognizedAt, fallback, asrTiming,
-      segmentMs, draftMs, reusedInput: !!reuse,
+      segmentMs, draftMs, relay: fallback ? undefined : relay, reusedInput: !!reuse,
       mismatch: !!quickProbe && probeWords(text) !== probeWords(samples[language][quickProbe]),
       ...earlyModelTiming(result, early),
       quickReply: reply.source === "local" && result.quickReply && quickReplies.includes(result.quickReply)
@@ -391,11 +425,14 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
           </dl>
           <small>LLM {report.usedModel || report.model > 0 ? report.model + " " + t("ms") : "—"} · {t("full")} {report.full} {t("ms")}</small>
           {report.asrTiming && <>
-            <small>{t("connection")} {report.asrTiming.setupMs} {t("ms")} · {t("concurrent")}</small>
+            <small>{report.asrTiming.setupMs < 0
+              ? <>{t("advance")} {-report.asrTiming.setupMs} {t("ms")}</>
+              : <>{t("connection")} {report.asrTiming.setupMs} {t("ms")} · {t("concurrent")}</>}</small>
             <small>{t("stopWait")} {report.asrTiming.stopWait} {t("ms")} · {t("finalWait")} {report.asrTiming.finalWait} {t("ms")}</small>
           </>}
           <small>{t("segment")} {report.segmentMs} {t("ms")} · {report.draftMs == null ? t("noDraft") :
             <>{t("draftTime")} {report.draftMs > 0 ? "+" : ""}{report.draftMs} {t("ms")}</>}</small>
+          <AsrRelayNote relay={report.relay} />
           {report.reusedInput && <small>{t("repeatInput")}</small>}
           {report.mismatch && <small>{t("mismatch")}</small>}
           <QuickReplyNote kind={report.quickReply} />

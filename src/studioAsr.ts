@@ -7,6 +7,32 @@ const maxBytes = 30 * 16000 * 2;
 const phonePacket = 16000 * 2 * 80 / 1000;
 type ListenGrant = ReturnType<ReturnType<typeof studioChatApi>["listen"]>;
 export type PhoneInput = { prefetch?: { grant: ListenGrant; requestedAt: number } };
+export type AsrRelayTiming = {
+  contextMs: number | null; upstreamReadyMs: number; audioMs: number; packets: number; maxPacketMs: number;
+  partialsBeforeStop: number; partialsAfterStop: number;
+  firstPartialAudioMs: number | null; firstPartialFromStopMs: number | null;
+  stopToFinalMs: number; finalToDoneMs: number;
+};
+
+// Metrics are optional and cannot authorize a turn or invalidate a transcript.
+// Whitelist numeric values, never pass provider payloads through to the UI.
+function relayTiming(value: unknown): AsrRelayTiming | undefined {
+  if (!value || typeof value !== "object") return;
+  const {contextMs, upstreamReadyMs, audioMs, packets, maxPacketMs, partialsBeforeStop, partialsAfterStop,
+    firstPartialAudioMs, firstPartialFromStopMs, stopToFinalMs, finalToDoneMs} = value as AsrRelayTiming;
+  const valid = (n: number, max: number, min = 0) => Number.isInteger(n) && n >= min && n <= max;
+  if (!valid(upstreamReadyMs, 40000) || !valid(audioMs, 30000, 100) || !valid(packets, 1500, 1) ||
+      !valid(maxPacketMs, Math.min(1000, audioMs)) || !valid(partialsBeforeStop, 512) ||
+      !valid(partialsAfterStop, 512 - partialsBeforeStop) || !valid(stopToFinalMs, 40000) ||
+      !valid(finalToDoneMs, 40000) || (contextMs !== null && !valid(contextMs, 30000)) ||
+      (firstPartialAudioMs !== null && !valid(firstPartialAudioMs, audioMs, 1)) ||
+      (firstPartialFromStopMs !== null && !valid(firstPartialFromStopMs, 40000, -40000))) return;
+  if (partialsBeforeStop + partialsAfterStop === 0 ? firstPartialFromStopMs !== null || firstPartialAudioMs !== null
+    : firstPartialFromStopMs === null || (partialsBeforeStop ? firstPartialFromStopMs > 0 : firstPartialFromStopMs < 0)) return;
+  return {contextMs, upstreamReadyMs, audioMs, packets, maxPacketMs, partialsBeforeStop, partialsAfterStop,
+    firstPartialAudioMs, firstPartialFromStopMs, stopToFinalMs, finalToDoneMs};
+}
+
 const noSpeech = () => new StudioError(422, "no_speech");
 const unavailable = () => new StudioError(502, "voice_unavailable");
 const cancelled = () => new DOMException("Cancelled", "AbortError");
@@ -48,10 +74,14 @@ export function openAsr(
   readonly openedAt?: number;
   readonly readyAt?: number;
   readonly stopSentAt?: number;
+  readonly relay?: AsrRelayTiming;
+  claim?: () => void;
 } {
   const maxPacket = phone ? phonePacket : 32000;
   const openedAt = performance.now();
   let readyAt: number | undefined, stopSentAt: number | undefined;
+  let relay: AsrRelayTiming | undefined;
+  let claimed = false;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   const pcm = new Uint8Array(maxBytes);
   const ticketRequest = new AbortController();
@@ -131,7 +161,7 @@ export function openAsr(
         clearTimeout(timeout);
         // Reserve time within the relay's 39 s lifetime for 30 s of speech and
         // up to 5 s for the final. Only release a completely unused warm socket.
-        if (onIdle && !length && !stopped) {
+        if (onIdle && !claimed && !length && !stopped) {
           idleTimer = setTimeout(() => {
             if (length || stopped || closed) return;
             end({error: cancelled()});
@@ -147,6 +177,7 @@ export function openAsr(
         return;
       }
       if (message.type === "final" && stopped) {
+        if (phone) relay = relayTiming(message.asrTiming);
         const text = message.text.trim();
         return end(text ? {text} : {error: noSpeech()});
       }
@@ -222,6 +253,8 @@ export function openAsr(
     openedAt,
     get readyAt() { return readyAt; },
     get stopSentAt() { return stopSentAt; },
+    get relay() { return relay; },
+    claim() { claimed = true; clearTimeout(idleTimer); },
     push(frame) {
       if (stopped || failure || signal.aborted) return;
       clearTimeout(idleTimer);

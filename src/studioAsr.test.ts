@@ -37,6 +37,44 @@ beforeEach(() => { ws = undefined; vi.useFakeTimers(); vi.stubGlobal("WebSocket"
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("Studio streaming ASR", () => {
+  const metrics = {
+    contextMs: 320, upstreamReadyMs: 145, audioMs: 100, packets: 2, maxPacketMs: 80,
+    partialsBeforeStop: 1, partialsAfterStop: 0, firstPartialAudioMs: 80,
+    firstPartialFromStopMs: -25, stopToFinalMs: 15, finalToDoneMs: 1,
+  };
+
+  it.each(["connecting", "ready"])("claims a %s phone stream and keeps only final timing fields", async stage => {
+    const {api, controller, partial} = setup();
+    const idle = vi.fn();
+    const input = openAsr(api, answer, controller.signal, partial, true, undefined, idle, {});
+    await vi.advanceTimersByTimeAsync(0);
+    if (stage === "connecting") input.claim!();
+    ws!.event({type:"ready"});
+    if (stage === "ready") input.claim!();
+    await vi.advanceTimersByTimeAsync(2600);
+    expect(idle).not.toHaveBeenCalled();
+    input.push(frame());
+    ws!.event({type:"partial", text:"Hi", asrTiming:metrics});
+    expect(input.relay).toBeUndefined();
+    const result = input.finish();
+    ws!.event({type:"final", text:"Hello", asrTiming:{...metrics, raw:"private"}});
+    await expect(result).resolves.toBe("Hello");
+    expect(input.relay).toEqual(metrics);
+  });
+
+  it.each([{maxPacketMs: 2000}, {partialsBeforeStop: -1}, {firstPartialFromStopMs: 10},
+    {stopToFinalMs: "15"}, {contextMs: 1.5}])("ignores invalid metrics %j without losing the final", async bad => {
+    const {api, controller, partial} = setup();
+    const input = openAsr(api, answer, controller.signal, partial, true, undefined, undefined, {});
+    await vi.advanceTimersByTimeAsync(0);
+    ws!.event({type:"ready"});
+    input.push(frame());
+    const result = input.finish();
+    ws!.event({type:"final", text:"Hello", asrTiming:{...metrics, ...bad}});
+    await expect(result).resolves.toBe("Hello");
+    expect(input.relay).toBeUndefined();
+  });
+
   it("drains delayed phone audio in order in packets of at most 80 ms with a single stop", async () => {
     const {api, controller, partial, listen} = setup();
     const grant = listen(controller.signal, answer);

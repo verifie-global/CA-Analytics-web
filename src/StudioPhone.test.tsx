@@ -3,7 +3,7 @@ import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StudioPhone from "./StudioPhone";
-import { EarlyModelNote, QuickReplyNote } from "./StudioPhoneCheck";
+import { AsrRelayNote, EarlyModelNote, QuickReplyNote } from "./StudioPhoneCheck";
 import { newAgentDraft, type QuickReply, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
 import type { ChatOptions, ChatReply } from "./studioChatApi";
 import type { EarlyModelTiming, PhoneCall, PhoneEvent } from "./studioPhoneApi";
@@ -93,6 +93,33 @@ afterEach(() => {
 });
 
 describe("Studio phone simulator", () => {
+  const relay = {
+    contextMs: 160, upstreamReadyMs: 380, packets: 18, audioMs: 1040, maxPacketMs: 80,
+    partialsBeforeStop: 1, partialsAfterStop: 2, firstPartialAudioMs: 640,
+    firstPartialFromStopMs: -95, stopToFinalMs: 210, finalToDoneMs: 7,
+  };
+
+  it.each([
+    ["en", "Model lookahead", "First partial relative to stop", "ASR sent no partial transcripts", "ms"],
+    ["ru", "Правый контекст модели", "Первый текст относительно остановки", "ASR не прислал промежуточный текст", "мс"],
+    ["hy", "Մոդելի աջ համատեքստը", "Առաջին տեքստը կանգի պահի համեմատ", "ASR-ը նախնական տեքստ չի ուղարկել", "մվ"],
+  ] as const)("shows late, missing and unavailable ASR measurements in %s", (locale, context, first, none, unit) => {
+    ui.locale = locale;
+    const { container, rerender } = render(<AsrRelayNote />);
+    expect(container.textContent).toBe("");
+    rerender(<AsrRelayNote relay={{ ...relay, contextMs: 0, partialsBeforeStop: 0,
+      firstPartialAudioMs: null, firstPartialFromStopMs: 40 }} />);
+    expect(container.textContent).toContain(context + " 0 " + unit);
+    expect(container.textContent).toContain(first + " +40 " + unit);
+    expect(container.textContent).not.toContain(none);
+    expect(container.textContent).not.toMatch(/null|undefined/);
+    rerender(<AsrRelayNote relay={{ ...relay, contextMs: null, partialsBeforeStop: 0,
+      partialsAfterStop: 0, firstPartialAudioMs: null, firstPartialFromStopMs: null }} />);
+    expect(container.textContent).toContain(none);
+    expect(container.textContent).not.toContain(context);
+    expect(container.textContent).not.toContain(first);
+  });
+
   const early = () => screen.queryByRole("checkbox", { name: /Allow Gemini to start/ }) as HTMLInputElement | null;
 
   it.each([
@@ -157,6 +184,7 @@ describe("Studio phone simulator", () => {
       const result = within(await screen.findByRole("region", { name: "Speech end to first audio received" }));
       expect(screen.getByText("Check #" + n)).toBeTruthy();
       expect(result.getByText(/Last speech segment 460 ms.*\+140 ms/)).toBeTruthy();
+      expect(result.queryByText(/API to ASR ready/)).toBeNull();
       expect(result.getByText(/recognized words differ/)).toBeTruthy();
       expect(calls.filter(c => c.url.endsWith("/listen"))).toHaveLength(n);
       expect(screen.getByText("Speech recognition and quick reply audio verified")).toBeTruthy();
@@ -547,6 +575,7 @@ describe("Studio phone simulator", () => {
     vi.spyOn(speechCheck, "samplesOf").mockResolvedValue(new Float32Array(320));
     vi.spyOn(phoneReplay, "replayPhoneSpeech").mockResolvedValue({
       text: "Final only", speechEnd: performance.now() - 600, endpoint: performance.now(), fallback: false, segmentMs: 820, draftMs: -40,
+      relay,
     });
     let opening = true;
     const { calls, events } = mount(({ kind }) => kind === "answer" ? ok(answered)
@@ -574,6 +603,11 @@ describe("Studio phone simulator", () => {
     expect(result.getByText(/final transcript differed.*Words were removed/)).toBeTruthy();
     expect(result.getByText(/Speech synthesis started 23 ms/)).toBeTruthy();
     expect(result.getByText(/Last speech segment 820 ms.*-40 ms/)).toBeTruthy();
+    expect(result.getByText("API to ASR ready 380 ms · Model lookahead 160 ms")).toBeTruthy();
+    expect(result.getByText("Audio sent 1040 ms · Packets 18 · Longest packet 80 ms")).toBeTruthy();
+    expect(result.getByText("Partial transcripts before stop 1 · after stop 2")).toBeTruthy();
+    expect(result.getByText("First partial relative to stop -95 ms · Audio end in first partial 640 ms")).toBeTruthy();
+    expect(result.getByText("ASR server · Stop to final 210 ms · Final to done 7 ms")).toBeTruthy();
     expect(result.queryByText(/recognized words differ/)).toBeNull();
     expect(result.queryByText(/reply time includes the model/)).toBeNull();
     fireEvent.click(early()!);

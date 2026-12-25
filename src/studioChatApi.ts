@@ -38,7 +38,7 @@ export function studioChatApi(settings: AppSettings, agent: StudioAgent) {
     start: (signal: AbortSignal, input: ChatStart) => post<ChatReply>("start", signal, input),
     turn: (signal: AbortSignal, input: ChatTurn) => post<ChatReply>("turn", signal, input),
     listen: (signal: AbortSignal, {sessionId,turn}: ChatReply) =>
-      post<{ticket:string; listenId?:string | null}>("listen", signal, {sessionId,turn}),
+      post<{ticket:string; listenId?:string | null; canWarmDuringPlayback?:boolean}>("listen", signal, {sessionId,turn}),
     streamUrl() {
       const url = new URL(settings.baseUrl.replace(/\/+$/, "") + "/api/agent-studio/voice-stream", location.href);
       if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))

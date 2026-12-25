@@ -58,6 +58,58 @@ describe("phone service check", () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
   const route = "openrouter/google/gemini-3.5-flash-lite";
   const listenId = "af2d5acf-54bc-4409-b258-e758cd11d57e";
+  it("warms with explicit server support and measures readiness before replay without delaying speech", async () => {
+    const test = setup();
+    const claim = vi.fn();
+    const relay = { contextMs: null, upstreamReadyMs: 87, packets: 11, audioMs: 880, maxPacketMs: 80,
+      partialsBeforeStop: 0, partialsAfterStop: 0, firstPartialAudioMs: null,
+      firstPartialFromStopMs: null, stopToFinalMs: 12, finalToDoneMs: 2 };
+    test.listen.mockResolvedValueOnce({ticket:"warm",canWarmDuringPlayback:true});
+    vi.mocked(openAsr).mockImplementationOnce(() => {
+      const began = performance.now();
+      return {push:test.push, finish:test.finish, claim, readyAt:began+200, stopSentAt:began+1380, relay};
+    });
+    test.speak.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      expect(openAsr).toHaveBeenCalledOnce();
+      expect(test.push).not.toHaveBeenCalled();
+      expect(claim).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(500);
+      return new Blob(["fixture"]);
+    });
+    const report = await test.run();
+    expect(test.listen).toHaveBeenCalledOnce();
+    expect(openAsr).toHaveBeenCalledOnce();
+    expect(claim).toHaveBeenCalledOnce();
+    expect(report.asrTiming).toEqual({setupMs:-300, stopWait:0, finalWait:55});
+    expect(report.relay).toEqual(relay);
+    expect(vi.mocked(openAsr).mock.calls[0][2].aborted).toBe(true);
+  });
+
+  it("never reuses a redeemed ticket after an idle warm socket expires", async () => {
+    const test = setup();
+    test.listen.mockResolvedValueOnce({ticket:"warm",canWarmDuringPlayback:true});
+    test.speak.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      vi.mocked(openAsr).mock.calls[0][6]!();
+      return new Blob(["fixture"]);
+    });
+    await test.run();
+    expect(openAsr).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(openAsr).mock.calls[1][7]?.prefetch).toBeUndefined();
+    expect(test.finish).toHaveBeenCalledOnce();
+  });
+
+  it("closes an already open warm connection if synthesis fails", async () => {
+    const test = setup();
+    test.listen.mockResolvedValueOnce({ticket:"warm",canWarmDuringPlayback:true});
+    test.speak.mockImplementationOnce(async () => { await Promise.resolve(); throw new Error("No clip"); });
+    await expect(test.run()).rejects.toThrow("No clip");
+    expect(vi.mocked(openAsr).mock.calls[0][2].aborted).toBe(true);
+    expect(test.push).not.toHaveBeenCalled();
+    expect(test.event).toHaveBeenCalledOnce();
+  });
+
   it("only requests the ticket during synthesis and redeems once the clip is local", async () => {
     const test = setup();
     const grant = Promise.resolve({ ticket: "prepared" });
