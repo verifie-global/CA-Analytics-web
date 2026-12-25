@@ -1,0 +1,463 @@
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useI18n } from "./i18n";
+import { isCompanyAdmin } from "./permissions";
+import type { AppSettings } from "./types";
+import { StudioError, type StudioAgent } from "./agentStudioApi";
+import { studioMessages } from "./agentStudioMessages";
+import { flowText } from "./studioFlowMessages";
+import { useStudioConfirm } from "./useStudioConfirm";
+import { deploymentText, issueLabel, type DeploymentLabel } from "./studioDeploymentMessages";
+import {
+  pageSize, studioDeploymentApi, type Activity, type Candidate, type Conversation, type Deployment,
+  type Release, type Transcript, type Validation,
+} from "./studioDeploymentApi";
+import "./studioDeployment.css";
+
+type Props = {
+  settings: AppSettings; agent: StudioAgent; onUnauthorized: () => void;
+  onExit: () => void; onDirtyChange: (dirty: boolean) => void;
+};
+type Action<T> = (signal: AbortSignal) => Promise<T>;
+type Tab = "releases" | "channels" | "conversations";
+type Panel = {
+  api: ReturnType<typeof studioDeploymentApi>;
+  data: Deployment;
+  ask: ReturnType<typeof useStudioConfirm>["ask"];
+  busy: boolean;
+  run: <T>(action: Action<T>, apply: (result: T) => void) => void;
+  update: (next: Deployment) => void;
+};
+
+function useLabels() {
+  const { locale, formatDate } = useI18n();
+  return {
+    t: deploymentText(locale), s: studioMessages(locale), flow: flowText(locale),
+    date: (value: string) => formatDate(value, { dateStyle: "medium", timeStyle: "short" }),
+  };
+}
+
+export default function StudioDeployment(props: Props) {
+  const { settings, agent } = props;
+  if (!isCompanyAdmin(settings) || !settings.accessToken || agent.companyId !== Number(settings.companyId) || agent.archived)
+    return null;
+  return <Workspace key={JSON.stringify([settings.baseUrl, settings.userId, agent.companyId, agent.id])} {...props} />;
+}
+
+function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: Props) {
+  const { s, t, flow } = useLabels();
+  const { ask, discard, dialog } = useStudioConfirm();
+  const api = studioDeploymentApi(settings, agent);
+  const [data, setData] = useState<Deployment>();
+  const [tab, setTab] = useState<Tab>("releases");
+  const [busy, setBusy] = useState(true);
+  const [dirty, setDirty] = useState(false);
+  const [secret, setSecret] = useState("");
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [stale, setStale] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+
+  function run<T>(action: Action<T>, apply: (result: T) => void) {
+    if (pending.current) return;
+    const control = new AbortController();
+    const {signal} = control;
+    pending.current = control;
+    setBusy(true);
+    setError("");
+    setSaved(false);
+    void (async () => {
+      try {
+        const result = await action(signal);
+        if (!signal.aborted) apply(result);
+      } catch (reason) {
+        if (signal.aborted) return;
+        if (reason instanceof StudioError && (reason.status === 401 || reason.status === 403)) {
+          setData(undefined);
+          setSecret("");
+          setDirty(false);
+          setError(s("noAccess"));
+          if (reason.status === 401) onUnauthorized();
+        } else if (reason instanceof StudioError && (reason.status === 412 || reason.status === 404 ||
+                    issueLabel(reason.code) === "changed")) {
+          setStale(true);
+          setError(t("changed"));
+        } else {
+          setError(reason instanceof StudioError && reason.status >= 400 && reason.status < 500
+            ? t(issueLabel(reason.code)) : data ? s("saveError") : s("loadError"));
+        }
+      } finally {
+        if (!signal.aborted) { pending.current = null; setBusy(false); }
+      }
+    })();
+  }
+  function load() {
+    setSecret(""); setDirty(false); setStale(false); setData(undefined);
+    run(api.get, setData);
+  }
+  const initial = useEffectEvent(load);
+  useEffect(() => {
+    initial();
+    return () => { pending.current?.abort(); pending.current = null; };
+  }, []);
+  useEffect(() => {
+    onDirtyChange(dirty || !!secret || busy);
+    return () => onDirtyChange(false);
+  }, [dirty, secret, busy, onDirtyChange]);
+
+  function leave(next: () => void) {
+    if (busy) return;
+    const proceed = () => {
+      setSecret(""); setDirty(false); setSaved(false);
+      if (!stale) setError("");
+      next();
+    };
+    if (secret) ask(t("loseKey"), s("close"), proceed);
+    else discard(dirty, proceed);
+  }
+  function update(next: Deployment) {
+    setData(next); setDirty(false); setSecret(""); setSaved(true);
+  }
+  const canActivate = data && (data.widgetEnabled && data.origins.length > 0 || data.apiEnabled && data.hasKey);
+  const panel = data && { data, ask, api, busy: busy || stale, run, update };
+  const state = data?.version == null ? "unpublished" : data.active ? "active" : "paused";
+  return <div className="sd-workspace">
+    {dialog}
+    <header className="as-row as-top">
+      <div className="as-actions">
+        <button className="secondary-button" disabled={busy} onClick={() => leave(onExit)}>
+          <span aria-hidden="true">←</span>{flow("back")}
+        </button>
+        <div>
+          <h2>{agent.draft.name}</h2>
+          <small>{s("deployment")}</small>
+        </div>
+      </div>
+      <div className="as-actions">
+        {data && <span className="as-badge" data-archived={state !== "active"}>
+          {t(state)}{data.version != null && " · v" + data.version}
+        </span>}
+        {data && data.version != null && <button className={data.active ? "secondary-button" : "as-primary"}
+          disabled={busy || dirty || stale || !!secret || (!data.active && !canActivate)}
+          onClick={() => ask(t(data.active ? "pausePrompt" : "startPrompt"), t(data.active ? "pause" : "activate"),
+            () => run(signal => api.change(signal, data.revision, data.active ? "pause" : "activate"), update))}>
+          {t(data.active ? "pause" : "activate")}
+        </button>}
+        {data && tab !== "conversations" && !error &&
+          <button disabled={busy} onClick={() => leave(load)}>{s("reload")}</button>}
+      </div>
+    </header>
+    {error && <div role="alert" className="as-alert">
+      {error}<button disabled={busy} onClick={() => leave(load)}>{s("reload")}</button>
+    </div>}
+    {busy && <p className="as-hint" role="status">{s("loading")}</p>}
+    {saved && !secret && <p role="status" className="as-hint">{t("applied")}</p>}
+    {panel && <section className="as-editor">
+      <div className="as-tabs" role="group" aria-label={s("deployment")}>
+        {(["releases", "channels", "conversations"] as const).map(name =>
+          <button key={name} aria-pressed={name === tab} disabled={busy}
+            onClick={() => { if (name !== tab) leave(() => setTab(name)); }}>{t(name)}</button>)}
+      </div>
+      {data?.version != null && !data.active && !canActivate && tab === "releases" && <div className="as-body sd-channel-prompt">
+        <div className="as-row as-notice">{t("needsChannel")}
+          <button disabled={busy} onClick={() => leave(() => setTab("channels"))}>{t("channels")} →</button>
+        </div>
+      </div>}
+      {tab === "releases" && <Releases {...panel} key={panel.data.revision} />}
+      {tab === "channels" && (panel.data.version == null ? <div className="as-body"><p className="as-hint">{t("empty")}</p></div> :
+        <ChannelPanel {...panel} key={panel.data.revision} base={settings.baseUrl}
+          secret={secret} setSecret={setSecret} setDirty={setDirty} />)}
+      {tab === "conversations" && <Conversations api={api} onUnauthorized={onUnauthorized} />}
+    </section>}
+  </div>;
+}
+
+function Releases({api, data, busy, run, ask, update}: Panel) {
+  const {t, s, flow, date} = useLabels();
+  const {revision, agentRevision, workflowRevision} = data;
+  const current = data.versions.find(row => row.version === data.version);
+  const [candidate, setCandidate] = useState<Candidate>({
+    revision, agentRevision, workflowRevision, mode: current?.mode ?? (workflowRevision ? "workflow" : "conversation"),
+    useLlm: current?.useLlm ?? false, allowTools: false,
+  });
+  const [validation, setValidation] = useState<Validation>();
+  function change(patch: Partial<Candidate>) {
+    setCandidate({...candidate, ...patch}); setValidation(undefined);
+  }
+  const publish = () => validation?.valid && validation.validationId && ask(t(data.active ? "publishActive" : "publishPaused"), t("publish"),
+    () => run(signal => api.publish(signal, candidate, validation.validationId), update));
+  const rollback = (row: Release) => ask(t("rollbackPrompt") + " · v" + row.version, t("rollback"),
+    () => run(signal => api.rollback(signal, revision, row.version), update));
+  return <div className="sd-grid">
+    <div className="as-body">
+      <div className="as-row">
+        <h3>{t("candidate")} · v{agentRevision}</h3>
+        {!!workflowRevision && <small>{t("workflow")} · v{workflowRevision}</small>}
+      </div>
+      <fieldset className="as-fields" disabled={busy}>
+        <label>{t("mode")}
+          <select value={candidate.mode} onChange={event => change({
+            mode: event.target.value as Release["mode"], allowTools: false,
+          })}>
+            <option value="workflow">{t("workflow")}</option>
+            <option value="conversation">{t("conversation")}</option>
+          </select>
+        </label>
+        <div className="sd-option">
+          <label className="as-check">
+            <input type="checkbox" checked={candidate.useLlm} onChange={e => change({ useLlm: e.target.checked })} />
+            {t("model")}
+          </label>
+          {candidate.useLlm && <small>{t("external")}</small>}
+        </div>
+        {candidate.mode === "workflow" && <div className="sd-option">
+          <label className="as-check">
+            <input type="checkbox" checked={candidate.allowTools} onChange={e => change({ allowTools: e.target.checked })} />
+            {t("tools")}
+          </label>
+          <small>{t("toolHint")}</small>
+        </div>}
+      </fieldset>
+      {validation && <div className="sd-validation">
+        <strong role="status">{t(validation.valid ? "ready" : "blocked")}</strong>
+        {!!validation.issues.length && <ul role="alert">{validation.issues.map((issue, i) =>
+          <li key={i}>{t(issueLabel(issue))}</li>)}</ul>}
+        <span>{t("knowledge")} · {validation.knowledgeCount}</span>
+        <span>{t("model")} · {validation.externalProvider ||
+          t(!candidate.useLlm ? "off" : validation.issues.includes("llm_unavailable") ? "llm_unavailable" : "local")}</span>
+        <span>{t("tools")} · {validation.tools.length}</span>
+        {!!validation.tools.length && <ul>{validation.tools.map((name, i) => <li key={i}>{name}</li>)}</ul>}
+      </div>}
+      <div className="as-actions">
+        <button disabled={busy} className={validation?.valid ? "secondary-button" : "as-primary"}
+          onClick={() => { setValidation(undefined); run(signal => api.validate(signal, candidate), setValidation); }}>{flow("validate")}</button>
+        <button disabled={busy || !validation?.valid || !validation.validationId} className={validation?.valid ? "as-primary" : "secondary-button"}
+          onClick={publish}>{t("publish")}</button>
+      </div>
+    </div>
+    <div className="as-body">
+      <h3>{flow("versions")} · {data.versions.length}</h3>
+      {!data.versions.length && <p className="as-hint">{t("empty")}</p>}
+      <ol className="sd-versions">
+        {data.versions.map(row => <li key={row.version}>
+          <div className="as-row">
+            <strong>v{row.version} · {row.name}</strong>
+            {row.version === data.version && <span className="as-badge">{t("current")}</span>}
+          </div>
+          <small>{date(row.createdAt)} · {s("user")} #{row.createdBy}</small>
+          <span>{[s("draft") + " v" + row.agentRevision, t(row.mode) + (row.mode === "workflow" ? " v" + row.workflowRevision : ""),
+            row.useLlm && t("model"), row.usesTools && t("tools")].filter(Boolean).join(" · ")}</span>
+          {row.version !== data.version && <button disabled={busy} className="secondary-button small-button"
+            onClick={() => rollback(row)}>{t("rollback")}</button>}
+        </li>)}
+      </ol>
+    </div>
+  </div>;
+}
+
+function CopyField({value, label}: {value: string; label: string}) {
+  const {t} = useLabels();
+  const [notice, setNotice] = useState<"copied" | "manual">();
+  return <div className="sd-copy">
+    <div className="as-row">
+      <small>{label}</small>
+      <div className="as-actions">
+        {notice && <span role="status">{t(notice)}</span>}
+        <button className="secondary-button small-button" onClick={async () => {
+          try { await navigator.clipboard.writeText(value); setNotice("copied"); }
+          catch { setNotice("manual"); }
+        }}>{t("copy")}</button>
+      </div>
+    </div>
+    <textarea rows={Math.min(6, Math.ceil(value.length / 50))} aria-label={label} readOnly spellCheck={false}
+      autoComplete="off" onFocus={event => event.currentTarget.select()} value={value} />
+  </div>;
+}
+
+// Only validated origins enter copyable code, never a query, credential, or key.
+function origin(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" && !url.username && !url.password && url.pathname === "/" &&
+        !url.search && !url.hash && !value.includes("*") && /^https:\/\/[^/?#@\\\s]+\/?$/i.test(value)) return url.origin;
+  } catch { /* Incomplete input. */ }
+  return "";
+}
+
+function ChannelPanel({api, data, busy, run, ask, update, base, secret, setSecret, setDirty}: Panel & {
+  base: string; secret: string; setSecret: (key: string) => void; setDirty: (value: boolean) => void;
+}) {
+  const {t, s} = useLabels();
+  const [server, setServer] = useState(data.apiEnabled);
+  const [widget, setWidget] = useState(data.widgetEnabled);
+  const [sites, setSites] = useState(data.origins.join("\n"));
+  const dirty = server !== data.apiEnabled || widget !== data.widgetEnabled || sites !== data.origins.join("\n");
+  useEffect(() => { setDirty(dirty); }, [dirty, setDirty]);
+  const origins = [...new Set(sites.split(/\r?\n/).map(site => site.trim()).filter(Boolean).map(site => {
+    const accepted = origin(site);
+    if (!accepted || accepted.length > 320) return "";
+    const { hostname, port } = new URL(accepted);
+    return hostname.startsWith("[") || /^\d+(?:\.\d+){3}$/.test(hostname) || port === "0" ? "" : accepted;
+  }))];
+  const problem = origins.length > 20 || origins.includes("") || (widget && !origins.length) ? "invalid_origins" :
+    server && !data.hasKey ? "key_required" : data.active && !server && !widget ? "no_channel" : undefined;
+  const save = () => run(signal => api.channels(signal, data.revision, {apiEnabled: server, widgetEnabled: widget, origins}), update);
+  const issue = () => run(signal => api.key(signal, data.revision), response => {
+    update(response.deployment); setSecret(response.key);
+  });
+  const revoke = () => run(signal => api.change(signal, data.revision, "revoke-key"), update);
+  const id = data.publicId && /^[a-f\d-]{36}$/i.test(data.publicId) ? data.publicId : "";
+  const host = origin(base), web = origin(location.origin);
+  const script = '<script defer src="' + web + '/studio-widget.js" data-api="' + host + '" data-agent="' + id + '"></script>';
+  if (secret) return <div className="as-body">
+    <div className="as-notice" role="status">{t("oneTime")}</div>
+    <CopyField label="X-Studio-Key" value={secret} />
+    <div className="as-actions"><button className="as-primary" onClick={() => setSecret("")}>{t("clearKey")}</button></div>
+  </div>;
+  return <>
+    <div className="sd-grid">
+      <div className="as-body">
+        <label className="as-check">
+          <input type="checkbox" disabled={busy || (!data.hasKey && !server)} checked={server} onChange={e => setServer(e.target.checked)} />
+          <strong>{t("server")}</strong>
+        </label>
+        <p className="as-hint">{!data.hasKey && t("key_required") + " "}{t("apiHelp")}</p>
+        {host && id && <CopyField label="API" value={host + "/api/studio-live/" + id} />}
+        <div className="as-row">
+          <span className="as-badge" data-archived={!data.hasKey}>
+            X-Studio-Key · {t(data.hasKey ? "configured" : "off")}
+          </span>
+          <div className="as-actions">
+            <button disabled={busy || dirty} className="secondary-button small-button"
+              onClick={() => data.hasKey ? ask(t("keyWarning"), t("rotate"), issue) : issue()}>
+              {t(data.hasKey ? "rotate" : "issue")}</button>
+            {data.hasKey && <button className="secondary-button small-button" disabled={busy || dirty}
+              onClick={() => ask(t("keyWarning"), t("revoke"), revoke)}>{t("revoke")}</button>}
+          </div>
+        </div>
+      </div>
+      <div className="as-body">
+        <label className="as-check">
+          <input type="checkbox" disabled={busy} checked={widget} onChange={e => setWidget(e.target.checked)} />
+          <strong>{t("widget")}</strong>
+        </label>
+        <label>{t("domains")}
+          <textarea disabled={busy} rows={3} spellCheck={false} autoComplete="off" placeholder="https://www.example.com"
+            value={sites} onChange={event => setSites(event.target.value)} />
+          <small>{t("format")}</small>
+        </label>
+        {host && web && id && widget && <CopyField label={t("embed")} value={script} />}
+      </div>
+    </div>
+    <footer className="as-footer">
+      <div className="as-row">
+        {problem && <small role="alert">{t(problem)}</small>}
+        <div className="as-actions">
+          {dirty && <button disabled={busy} onClick={() => {
+            setServer(data.apiEnabled); setWidget(data.widgetEnabled); setSites(data.origins.join("\n"));
+          }}>{s("discard")}</button>}
+          <button className="as-primary" disabled={busy || !!problem || !dirty}
+            onClick={() => data.active ? ask(t("changeChannels"), t("saveChannels"), save) : save()}>{t("saveChannels")}</button>
+        </div>
+      </div>
+    </footer>
+  </>;
+}
+
+function Conversations({api, onUnauthorized}: Pick<Panel, "api"> & Pick<Props, "onUnauthorized">) {
+  const {s, t, date} = useLabels();
+  const [activity, setActivity] = useState<Activity>();
+  const [transcript, setTranscript] = useState<Transcript>();
+  const [page, setPage] = useState(0);
+  const [selection, setSelection] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(true);
+  const auth = useEffectEvent(() => ({api, onUnauthorized}));
+  useEffect(() => {
+    const control = new AbortController();
+    const {signal} = control;
+    const {api, onUnauthorized} = auth();
+    setBusy(true); setError(""); setTranscript(undefined);
+    void (async () => {
+      try {
+        if (!selection) {
+          const list = await api.activity(signal, page);
+          if (!signal.aborted) setActivity(list);
+        } else {
+          const detail = await api.transcript(signal, selection);
+          if (!signal.aborted) setTranscript(detail);
+        }
+      } catch (reason) {
+        if (signal.aborted) return;
+        if (reason instanceof StudioError && (reason.status === 401 || reason.status === 403)) {
+          if (reason.status === 401) onUnauthorized();
+          setActivity(undefined); setError("noAccess");
+        } else setError("loadError");
+      } finally {
+        if (!signal.aborted) setBusy(false);
+      }
+    })();
+    return () => control.abort();
+  }, [page, selection, refresh]);
+  function reload(delta = 0) {
+    setSelection(""); setPage(current => current + delta);
+    setActivity(undefined); setTranscript(undefined); setRefresh(count => count + 1);
+  }
+  const stats: [DeploymentLabel, number, string?][] = activity ? [
+    ["total", activity.total], ["ongoing", activity.active], ["completed", activity.completed],
+    ["meanTurns", activity.averageTurns], ["latency", activity.averageLatencyMs, t("ms")],
+  ] : [];
+  const summary = (row: Conversation) => <small>
+    {row.channel === "api" ? "API" : t("widget")} · v{row.version} · {row.language.toUpperCase()} · {t("turns")} {row.turns}
+  </small>;
+  const messages = transcript?.messages.filter(item => item.role === "agent" || item.role === "visitor");
+  return <div className="as-body">
+    <div className="as-row">
+      <h3>{t("recent")}</h3>
+      <button className="secondary-button small-button" onClick={() => reload()}>{s("reload")}</button>
+    </div>
+    {error && <div className="as-alert" role="alert">{s(error === "noAccess" ? "noAccess" : "loadError")}</div>}
+    {busy && <p role="status">{s("loading")}</p>}
+    {activity && <>
+      <dl className="sd-stats">
+        {stats.map(([label, value, unit]) => <div key={label}>
+          <dt>{t(label)}</dt><dd>{value == null ? "—" : Math.round(value * 10) / 10}{unit && value != null && " " + unit}</dd>
+        </div>)}
+      </dl>
+      <div className="sd-grid sd-records">
+        <div>
+          {!activity.items.length && <p className="as-hint">{t("noConversations")}</p>}
+          <div className="as-list">
+            {activity.items.map(row => <button key={row.id} aria-current={selection === row.id}
+              onClick={() => { setTranscript(undefined); setSelection(row.id); setRefresh(n => n + 1); }}>
+              <span className="sd-option"><strong>{date(row.startedAt)}</strong>{summary(row)}</span>
+              <span className="as-badge">{t(issueLabel(row.status))}</span>
+            </button>)}
+          </div>
+          {(activity.total > pageSize || page > 0) && <div className="as-row sd-page">
+            <button disabled={!page} onClick={() => reload(-1)}>{t("previous")}</button>
+            <span>{page + 1} / {Math.max(1, Math.ceil(activity.total / pageSize))}</span>
+            <button disabled={(page + 1) * pageSize >= activity.total} onClick={() => reload(1)}>{t("next")}</button>
+          </div>}
+        </div>
+        <section>
+          <h3>{t("transcript")}</h3>
+          <small>{t("historyHint")}</small>
+          {transcript && messages && <>
+            <div className="sd-option">{summary(transcript.conversation)}</div>
+            {!messages.length && <p>{t("noMessages")}</p>}
+            <ol className="sd-log">
+              {messages.map((item, index) => <li key={index} data-role={item.role}>
+                <small>
+                  {t(item.role === "visitor" ? "visitor" : "agent")} · {date(item.at)}
+                  {item.role === "agent" && item.latencyMs > 0 && " · " + item.latencyMs + " " + t("ms")}
+                </small>
+                <p lang={transcript.conversation.language}>{item.text}</p>
+              </li>)}
+            </ol>
+          </>}
+        </section>
+      </div>
+    </>}
+  </div>;
+}

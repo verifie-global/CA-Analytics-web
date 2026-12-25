@@ -1,5 +1,5 @@
 import { useStudioConfirm } from "./useStudioConfirm";
-import { permits } from "./permissions";
+import { isCompanyAdmin, permits } from "./permissions";
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { AppSettings } from "./types";
 import { useI18n } from "./i18n";
@@ -19,6 +19,7 @@ import { phoneText } from "./studioPhoneMessages";
 const StudioFlowBuilder = lazy(() => import("./StudioFlowBuilder").then(module => ({default: module.StudioFlowBuilder})));
 const StudioChat = lazy(() => import("./StudioChat").then(module => ({default: module.StudioChat})));
 const StudioPhone = lazy(() => import("./StudioPhone"));
+const StudioDeployment = lazy(() => import("./StudioDeployment"));
 const StudioGenerator = lazy(() => import("./StudioGenerator"));
 const StudioKnowledge = lazy(() => import("./StudioKnowledge"));
 const StudioApiBuilder = lazy(() => import("./StudioApiBuilder").then(module => ({default: module.StudioApiBuilder})));
@@ -286,6 +287,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   const [workflow, setWorkflow] = useState(false);
   const [chat, setChat] = useState(false);
   const [phone, setPhone] = useState(false);
+  const [deployment, setDeployment] = useState(false);
   const [generator, setGenerator] = useState<"create" | "edit" | null>(null);
   const [knowledge, setKnowledge] = useState(false);
   const [apiBuilder, setApiBuilder] = useState(false);
@@ -471,6 +473,13 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   }
 
   const fields = editor && { draft: displayDraft(editor.draft, agent?.id), change };
+  if (deployment && isCompanyAdmin(settings) && agent && !agent.archived)
+    return <section className="agent-studio" data-i18n-skip="true">
+      <Suspense fallback={<p role="status">{t("loading")}</p>}>
+        <StudioDeployment key={agent.id} settings={settings} agent={agent} onDirtyChange={setApiDirty}
+          onExit={() => { setApiDirty(false); setDeployment(false); }} onUnauthorized={onUnauthorized} />
+      </Suspense>
+    </section>;
   if (generator && canGenerate && companyId) return <section className="agent-studio" data-i18n-skip="true">
     <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <StudioGenerator settings={settings} companyId={companyId} agent={generator === "edit" ? agent ?? undefined : undefined}
@@ -585,7 +594,12 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
                 </time></small>}
               </div>
             </div>
-            <span className="as-badge" data-archived={archived}>{t(archived ? "archivedBadge" : "draft")}</span>
+            <div className="as-actions">
+              <span className="as-badge" data-archived={archived}>{t(archived ? "archivedBadge" : "draft")}</span>
+              {isCompanyAdmin(settings) && agent && !archived &&
+                <button className="as-primary small-button" type="button" disabled={busy || dirty || error === "stale"}
+                  title={dirty ? t("save") : undefined} onClick={() => setDeployment(true)}>{t("deployment")}</button>}
+            </div>
           </header>
 
           <div className="as-tools">

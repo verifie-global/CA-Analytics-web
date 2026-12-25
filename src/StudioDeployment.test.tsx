@@ -1,0 +1,247 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider, LOCALE_STORAGE_KEY } from "./i18n";
+import { newAgentDraft, type StudioAgent } from "./agentStudioApi";
+import StudioDeployment from "./StudioDeployment";
+import { AgentStudioPage } from "./AgentStudioPage";
+import { studioDeploymentApi, type Deployment, type Release } from "./studioDeploymentApi";
+
+const settings = {
+  baseUrl: "https://studio.test", companyId: "7", userId: 42, userRole: "Admin",
+  accessToken: "admin-session", apiToken: "",
+};
+const stamp = "2026-01-02T12:00:00Z";
+const agent: StudioAgent = {
+  id: "af917366-4601-4131-a560-97a70baffda2", companyId: 7,
+  createdAt: stamp, updatedAt: stamp, revision: 5, archived: false,
+  draft: {...newAgentDraft("en"), name: "Desk"},
+};
+const first: Release = {
+  version: 1, name: "Desk", agentRevision: 5, workflowRevision: 4, mode: "workflow",
+  useLlm: false, usesTools: false, createdAt: stamp, createdBy: 42,
+};
+const empty: Deployment = {
+  revision: 0, agentRevision: 5, workflowRevision: 4, publicId: null, version: null, active: false,
+  apiEnabled: false, widgetEnabled: false, origins: [], hasKey: false, versions: [],
+};
+const saved = {...empty, publicId: "da38cf63-472b-46e9-aaf4-9b455153434c", revision: 1, version: 1, versions: [first]};
+const base = "/api/companies/7/agent-studio/agents";
+const root = base + "/" + agent.id + "/deployment";
+const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
+  status, headers: {"Content-Type": "application/json"},
+});
+const button = (name: string) => screen.getByRole("button", {name});
+const click = (name: string) => fireEvent.click(button(name));
+const confirm = (name: string) => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", {name}));
+const stub = (handler: (url: string, init: RequestInit) => Response | Promise<Response>) => {
+  const api = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = new URL(String(input));
+    return handler(url.pathname + url.search, init);
+  });
+  vi.stubGlobal("fetch", api);
+  return api;
+};
+function mount(session = settings) {
+  const onExit = vi.fn();
+  const onUnauthorized = vi.fn();
+  const onDirtyChange = vi.fn();
+  const ui = (options: typeof settings) => <I18nProvider>
+    <StudioDeployment agent={agent} settings={options} onExit={onExit}
+      onUnauthorized={onUnauthorized} onDirtyChange={onDirtyChange} />
+  </I18nProvider>;
+  const {rerender} = render(ui(session));
+  return {onExit, onUnauthorized, onDirtyChange, switchTo: (options: typeof settings) => rerender(ui(options))};
+}
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
+
+describe("Agent Studio deployment", () => {
+  it("enters from a saved agent without publishing, then returns to its draft", async () => {
+    const api = stub(path => {
+      if (path === "/api/companies/7/agent-studio/companies") return json([{id:7,name:"Home"}]);
+      if (path === base) return json([agent]);
+      if (path === root) return json(empty);
+      return json({}, 404);
+    });
+    render(<I18nProvider><AgentStudioPage settings={settings} onUnauthorized={vi.fn()} /></I18nProvider>);
+    fireEvent.click(await screen.findByRole("button", {name:"Deployment"}));
+    await screen.findByText("Unpublished");
+    expect(api.mock.calls.every(([,init]) => !init?.method || init.method === "GET")).toBe(true);
+    click("Back to agent");
+    expect(button("Deployment")).toBeTruthy();
+  });
+
+  it("ties publication to reviewed revisions and validation, then starts paused", async () => {
+    const writes: unknown[] = [];
+    stub((path, init) => {
+      if (path === root) return json(empty);
+      writes.push(JSON.parse(String(init.body)));
+      if (path === root + "/validate") return json({
+        valid: true, issues: [], validationId: "approval", externalProvider: null, tools: ["availability"], knowledgeCount: 1,
+      });
+      if (path === root + "/publish") return json(saved);
+      return json({}, 404);
+    });
+    mount();
+    await screen.findByText("Unpublished");
+    expect(button("Publish version").hasAttribute("disabled")).toBe(true);
+    click("Validate");
+    await screen.findByText("Ready to publish");
+    fireEvent.click(screen.getByLabelText("Live API actions"));
+    expect(button("Publish version").hasAttribute("disabled")).toBe(true);
+    click("Validate");
+    await screen.findByText("availability");
+    click("Publish version");
+    expect(writes).toHaveLength(2);
+    confirm("Publish version");
+    await screen.findByText("Paused · v1");
+    const candidate = {agentRevision:5, workflowRevision:4, revision:0, mode:"workflow", useLlm:false, allowTools:true};
+    expect(writes).toEqual([{...candidate,allowTools:false}, candidate, {...candidate,validationId:"approval"}]);
+    expect(button("Activate").hasAttribute("disabled")).toBe(true);
+  });
+
+  it("shows blocked checks, clears stale approvals and reloads without an automatic retry", async () => {
+    let count = 0;
+    stub(path => path === root ? json(empty) : ++count === 1
+      ? json({valid:false,issues:["endpoint_denied"],externalProvider:null,tools:[],knowledgeCount:0})
+      : json({code:"stale_revision"},412));
+    mount();
+    await screen.findByText("Unpublished");
+    click("Validate");
+    await screen.findByText("The server has not approved this destination.");
+    expect(button("Publish version").hasAttribute("disabled")).toBe(true);
+    click("Validate");
+    await screen.findByText("The configuration has changed. Reload and validate again.");
+    expect(button("Validate").hasAttribute("disabled")).toBe(true);
+    click("Reload");
+    await screen.findByText("Unpublished");
+    expect(count).toBe(2);
+  });
+
+  it("checks exact origins and provides a public embed without the server key", async () => {
+    vi.stubGlobal("location", new URL("https://console.test/agent-studio"));
+    const writes: unknown[] = [];
+    const configured = {...saved, hasKey:true};
+    stub((path, init) => {
+      if (path === root) return json(configured);
+      if (path !== root + "/channels") return json({}, 404);
+      const payload = JSON.parse(String(init.body));
+      writes.push(payload);
+      return json({...configured,...payload, revision:2});
+    });
+    const {onDirtyChange} = mount();
+    await screen.findByText("Paused · v1");
+    click("Channels");
+    fireEvent.click(screen.getByLabelText("Web widget"));
+    const sites = screen.getByLabelText(/Allowed websites/);
+    for (const value of ["http://client.test","https://*.test","https://client.test/path","https://user@client.test",
+      "https://127.0.0.1", "https://client.test:0", "https://[::1]",
+      "https://client.test?token=hidden",Array.from({length:21},(_, i) => "https://" + i + ".test").join("\n")]) {
+      fireEvent.change(sites, {target:{value}});
+      expect(button("Save channels").hasAttribute("disabled")).toBe(true);
+    }
+    fireEvent.change(sites, {target:{value:"https://Client.test/\nhttps://client.test"}});
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    expect(screen.getByDisplayValue(/<script defer/).textContent).toBe(
+      '<script defer src="https://console.test/studio-widget.js" data-api="https://studio.test" data-agent="' + saved.publicId + '"></script>');
+    click("Save channels");
+    await screen.findByText("Changes saved.");
+    expect(writes).toEqual([{revision:1,apiEnabled:false,widgetEnabled:true,origins:["https://client.test"]}]);
+    expect(button("Activate").hasAttribute("disabled")).toBe(false);
+  });
+
+  it("issues a key once, prompts before rotation/revocation and clears visible credentials on tenant change", async () => {
+    let rev = 1;
+    const api = stub(path => {
+      if (path === root) return json(saved);
+      if (path === root + "/key") return json({deployment:{...saved, revision:++rev, hasKey:true},key:"single-use-" + rev});
+      if (path === root + "/revoke-key") return json({...saved,revision:++rev});
+      return json({},404);
+    });
+    const {switchTo} = mount();
+    await screen.findByText("Paused · v1");
+    click("Channels");
+    click("Create API key");
+    await screen.findByDisplayValue("single-use-2");
+    expect(JSON.stringify(localStorage)).not.toContain("single-use-2");
+    click("I saved the key");
+    expect(screen.queryByDisplayValue("single-use-2")).toBeNull();
+    click("Revoke API key");
+    confirm("Cancel");
+    expect(api).toHaveBeenCalledTimes(2);
+    click("Rotate API key");
+    confirm("Rotate API key");
+    await screen.findByDisplayValue("single-use-3");
+    switchTo({...settings,companyId:"8"});
+    expect(screen.queryByDisplayValue("single-use-3")).toBeNull();
+    expect(api).toHaveBeenCalledTimes(3);
+  });
+
+  it("uses the latest revision when activating, pausing and switching published versions", async () => {
+    const two = {...saved, version:2, apiEnabled:true, hasKey:true, versions:[{...first,version:2},first]};
+    const writes: unknown[] = [];
+    stub((path, init) => {
+      if (path === root) return json(two);
+      writes.push([path.slice(root.length), JSON.parse(String(init.body))]);
+      return json({...two, active:path.endsWith("activate"), version:path.endsWith("rollback") ? 1 : 2, revision:writes.length+1});
+    });
+    mount();
+    await screen.findByText("Paused · v2");
+    click("Activate"); confirm("Activate");
+    await screen.findByText("Active · v2");
+    click("Pause"); confirm("Pause");
+    await screen.findByText("Paused · v2");
+    click("Switch to this version"); confirm("Switch to this version");
+    await screen.findByText("Paused · v1");
+    expect(writes).toEqual([["/activate",{revision:1}],["/pause",{revision:2}],["/rollback",{revision:3,version:1}]]);
+  });
+
+  it("loads analytics and paged transcripts on demand, excluding tool internals", async () => {
+    const row = {id:"test-id",version:1,channel:"widget",language:"hy",status:"completed",turns:1,startedAt:stamp,updatedAt:stamp};
+    const api = stub(path => {
+      if (path === root) return json(saved);
+      if (path === root + "/conversations/test-id") return json({conversation:row,messages:[
+        {role:"visitor", text:"Բարեւ ձեզ", at:stamp, latencyMs:0},
+        {role:"tool", text:"server-only", at:stamp, latencyMs:0},
+        {role:"agent", text:"Hello", at:stamp, latencyMs:200},
+      ]});
+      if (path.startsWith(root + "/conversations?offset=")) return json({
+        total:26,completed:22,active:4,averageTurns:3.5,averageLatencyMs:320,items:[row],
+      });
+      return json({},404);
+    });
+    mount();
+    await screen.findByText("Paused · v1");
+    expect(api).toHaveBeenCalledTimes(1);
+    click("Conversations");
+    await screen.findByText("320 ms");
+    fireEvent.click(screen.getByRole("button",{name:/Web widget/}));
+    await screen.findByText("Բարեւ ձեզ");
+    expect(screen.getByText("Hello")).toBeTruthy();
+    expect(screen.queryByText("server-only")).toBeNull();
+    click("Next");
+    await screen.findByText("2 / 2");
+    expect(screen.queryByText("Hello")).toBeNull();
+    expect(String(api.mock.calls.at(-1)?.[0])).toContain("/conversations?offset=25&limit=25");
+  });
+
+  it("rejects non-admin and cross-company calls before sending, and delegates an expired login", async () => {
+    const api = stub(() => json({},401));
+    const restricted = {...settings, userRole:"User"};
+    const {switchTo,onUnauthorized} = mount(restricted);
+    for (const session of [restricted,{...settings, companyId:"8"}]) {
+      expect(() => studioDeploymentApi(session,agent).get(new AbortController().signal)).toThrow("invalid_company");
+    }
+    expect(api).not.toHaveBeenCalled();
+    switchTo(settings);
+    await waitFor(() => expect(onUnauthorized).toHaveBeenCalledOnce());
+    expect(api).toHaveBeenCalledOnce();
+  });
+
+  it.each([["ru","Каналы"],["hy","Ալիքներ"]])("localizes deployment controls in %s", async (locale, title) => {
+    localStorage.setItem(LOCALE_STORAGE_KEY,locale);
+    stub(() => json(saved));
+    mount();
+    expect(await screen.findByRole("button",{name:title})).toBeTruthy();
+  });
+});

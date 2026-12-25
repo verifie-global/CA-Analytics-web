@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://ca.satisfai.cx; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>Сервисный центр · SatisfAI</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme: light; --ink: #14243d; --soft: #51617b; --blue: #1f5fd0; --line: #d9e3f1; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; color: var(--ink); background: #f7f9fd;
+      font: 16px/1.55 "Segoe UI", "Noto Sans Armenian", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased; overflow-wrap: anywhere;
+    }
+    [hidden] { display: none !important; }
+    :lang(ru) [lang="hy"], :lang(hy) [lang="ru"] { display: none; }
+    h1, h2, p, figure, ol { margin: 0; }
+    button { font: inherit; cursor: pointer; color: inherit; }
+    button:focus-visible { outline: 3px solid #1261e8; outline-offset: 4px; }
+    .wrap { width: min(1136px, 90%); margin: auto; }
+    header { background: white; border-bottom: 1px solid var(--line); }
+    .bar, .brand, .lang, .tag, .open, .privacy { display: flex; align-items: center; }
+    .bar { min-height: 78px; justify-content: space-between; gap: 16px; }
+    .brand { gap: 10px; font-size: 22px; font-weight: 700; letter-spacing: -.8px; }
+    .brand small { margin-left: 6px; padding-left: 16px; border-left: 1px solid var(--line); color: var(--soft);
+      font-size: 14px; font-weight: 500; letter-spacing: 0; }
+    .lang { gap: 2px; padding: 3px; background: #f2f5fa; border: 1px solid #e3eaf3; border-radius: 12px; }
+    .lang button { border: 0; border-radius: 9px; background: transparent; color: var(--soft); padding: 8px 14px;
+      font-size: 13px; font-weight: 650; line-height: 1.45; }
+    .lang button[aria-pressed=true] { background: white; color: var(--blue); box-shadow: 0 1px 4px #1f396521; }
+    .lang button:hover { color: var(--blue); }
+    main { display: grid; grid-template-columns: minmax(0,1fr) minmax(412px,43%); gap: clamp(20px,4vw,80px);
+      padding: clamp(36px,7vh,92px) 0 104px; }
+    .tag { width: fit-content; color: #1057b8; background: #e4eeff; padding: 5px 11px;
+      border-radius: 7px; gap: 7px; font-size: 13px; font-weight: 600; }
+    .tag::before { content: ""; width: 7px; height: 7px; background: var(--blue); border-radius: 50%; }
+    h1 { font-size: clamp(38px,4.3vw,56px); font-weight: 650; letter-spacing: -.045em; line-height: 1.13; margin: 16px 0; }
+    html[lang=hy] h1 { letter-spacing: -.03em; font-size: clamp(30px,3.45vw,44px); line-height: 1.25; }
+    .intro { max-width: 56ch; font-size: 18px; line-height: 1.55; color: var(--soft); }
+    .open { display: inline-flex; gap: 14px; margin: 22px 0 0; padding: 13px 22px;
+      color: white; background: var(--blue); font-weight: 600; border: 0; border-radius: 13px;
+      box-shadow: 0 4px 12px #1f5fd023; }
+    .open:hover { background: #134cae; }
+    .open:disabled { opacity: .7; cursor: wait; }
+    .issue { margin-top: 20px; border-left: 3px solid #c97c1e; background: #fff5e5; color: #7a4816; padding: 12px 16px; }
+    h2 { font-size: 19px; line-height: 1.35; letter-spacing: -.02em; margin: 32px 0 14px; }
+    ol { list-style: none; padding: 0 22px; background: white; border-radius: 19px; border: 1px solid var(--line); }
+    li { display: flex; align-items: flex-start; gap: 15px; padding: 17px 0; }
+    li + li { border-top: 1px solid #e7edf5; }
+    li svg { flex: none; width: 40px; height: 40px; padding: 9px; border-radius: 12px; color: var(--blue); background: #edf4ff; }
+    li strong { display: block; font-weight: 650; margin-bottom: 3px; }
+    li p { font-size: 15px; color: var(--soft); }
+    li p b { color: var(--ink); font-variant-numeric: tabular-nums; }
+    .privacy { align-items: flex-start; gap: 9px; margin-top: 18px; color: var(--soft); font-size: 14px; }
+    .privacy svg { flex: none; margin-top: 2px; }
+    figure { align-self: start; margin-top: 24px; }
+    figure svg { width: 100%; display: block; }
+    @media (max-width: 990px) {
+      main { display: block; }
+      .copy { max-width: 650px; margin: auto; }
+      figure { display: none; }
+    }
+    @media (max-width: 580px) {
+      .bar { min-height: 66px; }
+      .brand { gap: 7px; font-size: 20px; }
+      .brand small { display: none; }
+      .lang button { padding: 8px 11px; }
+      main { padding-top: 28px; }
+      h1 { font-size: clamp(31px,8.6vw,40px); margin: 12px 0; }
+      html[lang=hy] h1 { font-size: clamp(26px,7.5vw,34px); }
+      .intro { font-size: 16px; }
+      h2 { margin-top: 26px; }
+      ol { padding: 0 15px; }
+      li { gap: 11px; padding: 15px 0; }
+      li svg { width: 34px; height: 34px; padding: 7px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand">
+        <svg aria-hidden="true" width="33" height="33" viewBox="0 0 34 34">
+          <rect width="34" height="34" rx="10" fill="#1f5fd0"/>
+          <path d="M7 16v4m5-9v12m5-16v20m5-15v10m5-7v3" stroke="white" stroke-width="2.8" stroke-linecap="round"/>
+        </svg>
+        SatisfAI <small>Agent Studio</small>
+      </div>
+      <div class="lang" role="group" aria-label="Язык страницы">
+        <button type="button" data-locale="ru" aria-label="Русский" aria-pressed="true">RU</button>
+        <button type="button" data-locale="hy" aria-label="Հայերեն" aria-pressed="false">HY</button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="copy">
+      <p class="tag"><span lang="ru">Демонстрация</span><span lang="hy">Ցուցադրություն</span></p>
+      <h1><span lang="ru">Сервисный центр</span><span lang="hy">Սպասարկման կենտրոն</span></h1>
+      <p class="intro">
+        <span lang="ru">Проверьте, как помощник отвечает на вопросы и принимает заявку на ремонт. Центр вымышленный, реальные заявки не создаются.</span>
+        <span lang="hy">Փորձեք՝ ինչպես է օգնականը պատասխանում հարցերին և ընդունում վերանորոգման հայտը։ Կենտրոնը մտացածին է, իրական հայտեր չեն ստեղծվում։</span>
+      </p>
+      <button type="button" class="open" id="open" aria-haspopup="dialog" hidden>
+        <span lang="ru">Открыть чат</span><span lang="hy">Բացել զրույցը</span>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 12h16m-6-6 6 6-6 6"/>
+        </svg>
+      </button>
+      <p class="issue" id="invalid" role="status" hidden>
+        <span lang="ru">Чтобы открыть чат, перейдите по полной ссылке на демо агента.</span>
+        <span lang="hy">Զրույցը բացելու համար օգտվեք օգնականի ցուցադրության ամբողջական հղումից։</span>
+      </p>
+      <p class="issue" id="unavailable" role="status" hidden>
+        <span lang="ru">Не удалось загрузить чат. Обновите страницу и попробуйте ещё раз.</span>
+        <span lang="hy">Չհաջողվեց բեռնել զրույցը։ Թարմացրեք էջը և կրկին փորձեք։</span>
+      </p>
+      <noscript>Для чата нужен JavaScript. Զրույցի համար միացրեք JavaScript-ը։</noscript>
+      <h2><span lang="ru">Что попробовать в чате</span><span lang="hy">Ինչ փորձել զրույցում</span></h2>
+      <ol>
+        <li>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+          </svg>
+          <div lang="ru"><strong>Уточните часы работы</strong><p>«Какой у вас график работы?»</p></div>
+          <div lang="hy"><strong>Հարցրեք աշխատանքային ժամերի մասին</strong><p>«Որո՞նք են աշխատանքային ժամերը։»</p></div>
+        </li>
+        <li>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="9" height="18" rx="2"/><path d="M5.5 18h2M14 6h6a1 1 0 0 1 1 1v9h-7m0 3h8"/>
+          </svg>
+          <div lang="ru"><strong>Выберите устройство</strong><p>Отправьте <b>1</b> для смартфона или <b>2</b> для ноутбука.</p></div>
+          <div lang="hy"><strong>Ընտրեք սարքը</strong><p>Ուղարկեք <b>1</b> սմարթֆոնի համար կամ <b>2</b> նոութբուքի համար։</p></div>
+        </li>
+        <li>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13 6H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-8M19 3l2 2-9 9-3 1 1-3Z"/>
+          </svg>
+          <div lang="ru"><strong>Опишите проблему</strong><p>Например, «Устройство не заряжается». Проверьте детали и подтвердите тестовую заявку.</p></div>
+          <div lang="hy"><strong>Նկարագրեք խնդիրը</strong><p>Օրինակ՝ «Սարքը չի լիցքավորվում»։ Ստուգեք տվյալները և հաստատեք փորձնական հայտը։</p></div>
+        </li>
+      </ol>
+      <p class="privacy">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+          <path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m8 11 3 3 5-5"/>
+        </svg>
+        <span lang="ru">Используйте только вымышленные данные. История чата хранится 30 дней.</span>
+        <span lang="hy">Օգտագործեք միայն հորինված տվյալներ։ Զրույցի պատմությունը պահվում է 30 օր։</span>
+      </p>
+    </section>
+    <figure aria-hidden="true">
+      <svg viewBox="0 0 460 438" fill="none" stroke-linejoin="round" stroke-linecap="round">
+        <defs>
+          <linearGradient id="ice" x2=".8" y2="1"><stop stop-color="#eaf3ff"/><stop offset="1" stop-color="#dae8ff"/></linearGradient>
+          <linearGradient id="sky" x2=".6" y2="1"><stop stop-color="#458cff"/><stop offset="1" stop-color="#1859c6"/></linearGradient>
+          <pattern id="dots" width="13" height="13" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.5" fill="#92b7f2"/></pattern>
+        </defs>
+        <circle cx="227" cy="213" r="186" fill="url(#ice)"/>
+        <circle cx="227" cy="213" r="201" stroke="#b6cef6" stroke-dasharray="2 9" stroke-width="2"/>
+        <path d="M33 84h95v82H33zM290 306h112v62H290z" fill="url(#dots)"/>
+        <ellipse cx="229" cy="343" rx="181" ry="14" fill="#7198d4" opacity=".22"/>
+        <rect x="80" y="122" width="280" height="189" rx="16" stroke="#1c3b6b" stroke-width="5" fill="#264774"/>
+        <rect x="90" y="136" width="260" height="160" rx="6" fill="#fff"/>
+        <circle cx="220" cy="129" r="2" fill="#a9c3e9"/>
+        <path d="M50 307h340l-2 9q-4 13-21 13H73q-17 0-21-13Z" fill="#bad1f3" stroke="#244779" stroke-width="4"/>
+        <path d="M60 312h320" stroke="#eff6ff" stroke-width="5"/>
+        <path d="M190 309h60l-5 8h-50Z" fill="#6f91c5"/>
+        <circle cx="220" cy="217" r="57" fill="#e9f2ff"/>
+        <path d="M241 179a24 24 0 0 0-33 29l-27 27a11 11 0 0 0 16 16l27-27a24 24 0 0 0 29-33l-15 15-12-12Z"
+          fill="url(#sky)" stroke="#1650ac" stroke-width="3"/>
+        <circle cx="189" cy="243" r="4" fill="#fff"/>
+        <g transform="translate(316 190) rotate(7 45 80)">
+          <rect width="88" height="159" rx="15" fill="#173969" stroke="#173969" stroke-width="3"/>
+          <rect x="5" y="5" width="78" height="149" rx="11" fill="url(#sky)"/>
+          <rect x="30" y="10" width="28" height="5" rx="3" fill="#153463"/>
+          <path d="M33 146h22" stroke="white" stroke-width="3"/>
+          <circle cx="44" cy="77" r="24" fill="white"/>
+          <path d="m33 77 7 7 15-16" stroke="#128a72" stroke-width="5"/>
+        </g>
+        <g transform="translate(263 58) rotate(-5)">
+          <path d="M18 0h66q18 0 18 18v26q0 18-18 18H49L25 79V62h-7Q0 62 0 44V18Q0 0 18 0Z"
+            fill="#fff" stroke="#1f5fd0" stroke-width="3.5"/>
+          <path d="M28 31h0m23 0h0m23 0h0" stroke="#1f5fd0" stroke-width="10"/>
+        </g>
+        <path d="M142 61v28m-14-14h28M47 211v18m-9-9h18" stroke="#4088f5" stroke-width="5"/>
+        <circle cx="403" cy="145" r="8" stroke="#67b7a9" stroke-width="5"/>
+      </svg>
+    </figure>
+  </main>
+  <script>
+    (() => {
+      "use strict";
+      const root = document.documentElement;
+      const languages = document.querySelectorAll("[data-locale]");
+      const open = document.getElementById("open");
+      window.addEventListener("hashchange", () => location.reload());
+      const agent = location.hash.slice(1);
+      const valid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(agent)
+        && agent !== "00000000-0000-0000-0000-000000000000";
+
+      function localize(locale) {
+        root.lang = locale;
+        for (const button of languages) {
+          button.setAttribute("aria-pressed", String(button.dataset.locale === locale));
+        }
+        document.querySelector(".lang").setAttribute("aria-label", locale === "hy" ? "Էջի լեզու" : "Язык страницы");
+        document.title = document.querySelector("h1 [lang=" + locale + "]").textContent + " · SatisfAI";
+      }
+      for (const button of languages) button.addEventListener("click", () => localize(button.dataset.locale));
+      localize(navigator.language.toLowerCase().startsWith("hy") ? "hy" : "ru");
+      document.getElementById("invalid").hidden = valid;
+      if (!valid) return;
+      open.hidden = false;
+
+      function unavailable() {
+        document.getElementById("unavailable").hidden = false;
+        open.hidden = true;
+      }
+      function showWidget() {
+        open.disabled = false;
+        const shadow = document.querySelector("[data-satisfai-chat]")?.shadowRoot;
+        const launch = shadow?.querySelector(".launch");
+        if (!launch) return unavailable();
+        if (!launch.hidden) launch.click();
+        else shadow.querySelector("section")?.querySelector("button.icon")?.focus();
+      }
+      open.addEventListener("click", () => {
+        if (document.querySelector("[data-satisfai-chat]")) return showWidget();
+        open.disabled = true;
+        const embed = document.createElement("script");
+        embed.src = "./studio-widget.js";
+        embed.dataset.api = "https://ca.satisfai.cx";
+        embed.dataset.agent = agent;
+        embed.dataset.lang = root.lang;
+        embed.onload = showWidget;
+        embed.onerror = unavailable;
+        document.body.append(embed);
+      });
+    })();
+  </script>
+</body>
+</html>
