@@ -4,11 +4,11 @@ import { phonePcmType, phoneScope, readPhonePcm } from "./studioPhonePcm";
 import type { AppSettings } from "./types";
 
 export type CallDirection = "inbound" | "outbound";
-export type QuickProbe = "greeting" | "soundCheck";
+export type QuickProbe = "greeting" | "soundCheck" | "deviceIssue";
 export type PhoneStart = {
   agentRevision: number; workflowRevision: number; language: StudioLanguage;
   direction: CallDirection; voiceConsent: boolean;
-} & ({ mode?: "workflow"; useLlm?: false; externalConsent?: false } |
+} & ({ mode?: "workflow"; useLlm?: false; externalConsent?: false; quickProbe?: "deviceIssue" } |
   { mode: "conversation"; workflowRevision: 0; useLlm: boolean; externalConsent: boolean; consentRoute?: string;
     earlyModel?: true; quickProbe?: QuickProbe });
 
@@ -71,13 +71,16 @@ export function studioPhoneApi(settings: AppSettings, agent: StudioAgent) {
         throw new StudioError(409, "stale_session");
       }
     }
-    const streaming = current && "kind" in body && body.kind === "speech" && body.streamSpeech === true;
+    const guided = "kind" in body && body.preSpeak &&
+      (body.kind === "answer" || body.kind === "speech" || body.kind === "dtmf" || body.kind === "action")
+        ? body.kind : undefined;
+    const streaming = current && (guided || ("kind" in body && body.kind === "speech" && body.streamSpeech === true));
     const next = await callStudio<PhoneCall>(settings, agent.companyId, root + path, {
       method: "POST", signal, body: JSON.stringify(body),
       headers: { "Content-Type": "application/json", ...(streaming ? { Accept: phonePcmType } : {}) },
     }, streaming ? async response => {
       const type = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
-      if (type === phonePcmType) return readPhonePcm(response, signal, phoneScope(settings, agent), current, validate);
+      if (type === phonePcmType) return readPhonePcm(response, signal, phoneScope(settings, agent), current, validate, guided);
       if (type === "application/json") return response.json();
       void response.body?.cancel().catch(() => {});
       throw new Error("Unexpected phone response");

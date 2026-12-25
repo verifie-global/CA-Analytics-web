@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StudioAgent } from "./agentStudioApi";
 import { studioChatApi } from "./studioChatApi";
 import { PhoneAudioTimeout } from "./studioPhonePcm";
-import { studioPhoneApi, type PhoneCall } from "./studioPhoneApi";
+import { studioPhoneApi, type PhoneCall, type PhoneEvent } from "./studioPhoneApi";
 
 const settings = { baseUrl: "https://studio.invalid", companyId: "1", userId: 8, userRole: "Admin", accessToken: "", apiToken: "" };
 const agent = { id: "desk", companyId: 1, revision: 2 } as StudioAgent;
@@ -17,7 +17,7 @@ const type = "application/vnd.satisfai.phone-pcm";
 const encode = (s: string) => new TextEncoder().encode(s);
 const header = JSON.stringify(after) + "\n";
 
-function pending(prefix: string) {
+function pending(prefix: string, requestEvent: PhoneEvent = event, current = before) {
   let send!: ReadableStreamDefaultController<Uint8Array>;
   const cancel = vi.fn();
   const body = new ReadableStream<Uint8Array>({
@@ -27,11 +27,89 @@ function pending(prefix: string) {
   vi.stubGlobal("fetch", fetch);
   const request = new AbortController();
   const play = new AbortController();
-  return { send, cancel, fetch, request, play, result: phone.event(request.signal, before, event) };
+  return { send, cancel, fetch, request, play, result: phone.event(request.signal, current, requestEvent) };
 }
 
 describe("single-response phone audio", () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+  const ringing: PhoneCall = { ...before, state: "ringing", sequence: 0 };
+  const answer = { kind: "answer", preSpeak: true } as const;
+  const dtmf = { kind: "dtmf", value: "2", preSpeak: true } as const;
+  const typed = { kind: "speech", value: "Test", preSpeak: true } as const;
+  const action = { kind: "action", value: "success", preSpeak: true } as const;
+  const opening = { ...before, reply: { ...after.reply, turn: 0, status: "waiting", language: "hy" } };
+  const final = { ...after, state: "ended", reason: "completed", reply: { ...after.reply, status: "completed", language: "ru" } };
+
+  it("delivers a guided turn-zero greeting and measures response headers before the second line", async () => {
+    const test = pending(JSON.stringify(opening) + "\n", answer, ringing);
+    const { reply } = await test.result;
+    expect(reply).toEqual(opening.reply);
+    expect(test.fetch.mock.calls[0][1].headers.Accept).toBe(type);
+    const beforeAudio = performance.now();
+    const source = vi.fn(), timing = vi.fn();
+    const start = audio.pcm(test.play.signal, reply!, source, timing);
+    for (const byte of encode("live;start=4;headers=50;pcm=62;voiced=70;lead=0;parts=2;hits=1"))
+      test.send.enqueue(Uint8Array.of(byte));
+    test.send.enqueue(Uint8Array.of(10, 10, 255));
+    test.send.close();
+    const stream = await start;
+    expect(source).toHaveBeenCalledWith("live");
+    expect(timing.mock.calls[0][0]).toEqual({ start: 4, headers: 50, pcm: 62, voiced: 70, lead: 0, parts: 2, hits: 1 });
+    expect(timing.mock.calls[0][1]).toBeLessThanOrEqual(beforeAudio);
+    expect(new Uint8Array(await new Response(stream).arrayBuffer())).toEqual(Uint8Array.of(10, 255));
+    expect(test.fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each([typed, dtmf, action])("plays a cached closing turn on $kind without another request", async input => {
+    const test = pending(JSON.stringify(final) + "\nprepared;voiced=3;lead=0;parts=2;hits=2\n", input);
+    const { reply } = await test.result;
+    expect(reply?.language).toBe("ru");
+    expect(test.fetch.mock.calls[0][1].headers.Accept).toBe(type);
+    const source = vi.fn(), timing = vi.fn();
+    test.send.enqueue(Uint8Array.of(0, 32));
+    test.send.close();
+    const stream = await audio.pcm(test.play.signal, reply!, source, timing);
+    await new Response(stream).arrayBuffer();
+    expect(source).toHaveBeenCalledWith("prepared");
+    expect(timing.mock.calls[0][0]).toEqual({ voiced: 3, lead: 0, parts: 2, hits: 2 });
+    await expect(audio.pcm(test.play.signal, reply!)).rejects.toThrow();
+    expect(test.fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["answer skipped turn zero", ringing, answer, { ...after, sequence: 1 }],
+    ["answer out of order", before, answer, { ...opening, sequence: 2 }],
+    ["missing speech turn", before, typed, { ...opening, sequence: 2 }],
+    ["unverified source", before, typed, { ...after, reply: { ...after.reply, citation: {} } }],
+    ["operator transfer", before, dtmf, { ...final, state: "transferring" }],
+    ["invalid closing reason", before, action, { ...final, reason: "hangup" }],
+    ["invalid closing status", before, typed, { ...final, reply: { ...final.reply, status: "waiting" } }],
+    ["closed free call", before, event, final],
+  ] as const)("rejects an invalid combined response for %s", async (_name, state, input, response) => {
+    const test = pending(JSON.stringify(response) + "\n", input, state);
+    await expect(test.result).rejects.toThrow();
+    expect(test.cancel).toHaveBeenCalledOnce();
+    expect(test.fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each(["overlap", "unknown;hits=1", "live;" + "x".repeat(261)])(
+    "does not replay malformed guided source metadata (%#)", async line => {
+      const test = pending(header + line + "\n", typed);
+      const { reply } = await test.result;
+      await expect(audio.pcm(test.play.signal, reply!)).rejects.toThrow();
+      expect(test.cancel).toHaveBeenCalledOnce();
+      expect(test.fetch).toHaveBeenCalledOnce();
+    });
+
+  it("cancels while waiting for guided audio and never resubmits the turn", async () => {
+    const test = pending(header + "live;start=1;", typed);
+    const { reply } = await test.result;
+    const stream = audio.pcm(test.play.signal, reply!);
+    test.play.abort();
+    await expect(stream).rejects.toThrow();
+    expect(test.cancel).toHaveBeenCalledOnce();
+    expect(test.fetch).toHaveBeenCalledOnce();
+  });
   it("delivers UTF-8 text before the source, then only PCM, with a single event and no replay", async () => {
     const test = pending("");
     for (const byte of encode(header)) test.send.enqueue(Uint8Array.of(byte));

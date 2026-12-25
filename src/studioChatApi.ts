@@ -64,8 +64,9 @@ export function studioChatApi(settings: AppSettings, agent: StudioAgent) {
       return url.href;
     },
     pcm: async (signal: AbortSignal, reply: ChatReply, source?: (value: string | null) => void,
-      onHeaders?: (timing?: SpeechTiming) => void) => {
-      if (hasPhonePcm(reply)) return claimPhonePcm(reply, signal, phoneScope(settings, agent), source);
+      onHeaders?: (timing?: SpeechTiming, headersAt?: number) => void) => {
+      if (hasPhonePcm(reply)) return claimPhonePcm(reply, signal, phoneScope(settings, agent), source,
+        (at, timing) => onHeaders?.(readSpeechTiming(timing), at));
       const {sessionId,turn} = reply;
       return callStudio<ReadableStream<Uint8Array> | undefined>(settings, agent.companyId, root + "/speak", {
         method: "POST", signal, headers: { "Content-Type": "application/json", Accept: "application/octet-stream" },

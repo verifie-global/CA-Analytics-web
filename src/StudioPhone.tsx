@@ -12,6 +12,7 @@ import { StudioVoice, VoiceConsent, type SpeechMetrics, type VoiceControls, type
 import { EarlyModelNote, QuickReplyNote, StudioPhoneCheck } from "./StudioPhoneCheck";
 import { earlyModelTiming, studioPhoneApi, type CallDirection, type EarlyModelTiming, type PhoneCall, type PhoneEvent } from "./studioPhoneApi";
 import { phoneText, type PhoneLabel } from "./studioPhoneMessages";
+import { hasPhonePcm } from "./studioPhonePcm";
 import { PhoneIcon, PhonePanel, duration } from "./StudioPhonePanel";
 import "./studioChat.css";
 import "./studioPhone.css";
@@ -33,6 +34,7 @@ type Metrics = EarlyModelTiming & {
   reply?: Pick<ChatReply, "turn" | "elapsedMs" | "llmMs" | "source">;
   quickReply?: PhoneCall["quickReply"];
   textMs?: number;
+  combined?: boolean;
   synthesis?: SpeechMetrics;
   interruptions: number; greeting?: number; pause?: number; asr?: number; elapsed?: number; speech?: number;
 };
@@ -61,7 +63,7 @@ function CallMetrics({ values, voice }: { values: Metrics; voice: boolean }) {
     <QuickReplyNote kind={values.quickReply} />
     <EarlyModelNote timing={values} />
     {voice && textMs != null && <details className="sp-timing">
-      <summary>{t("speechTiming")}</summary>
+      <summary>{t("speechTiming")}{values.combined && <span> · {t("combinedSpeech")}</span>}</summary>
       <dl>
         {ms(t("sendText"), textMs)}
         {ms(t("requestHeaders"), synthesis?.headersMs)}
@@ -189,6 +191,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
   const validAgent = !!options && options.agentRevision === agent.revision && !agent.archived;
   const voiceAllowed = permits(settings, "studioVoice", "write");
   const withVoice = voiceAllowed && voice && !!options?.voiceReady;
+  const guidedSpeech = !conversation && withVoice && options?.voiceEngine === "pocket";
   const streamSpeech = withVoice && external && consent && options?.voiceEngine === "pocket" &&
     options.provider === "openrouter" && options.model === "google/gemini-3.5-flash-lite" &&
     options.consentRoute === `${options.provider}/${options.model}`;
@@ -328,7 +331,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
     if (event?.kind === "speech" && streamSpeech && !document.hidden && voiceControls.current?.autoPcm)
       event = { ...event, streamSpeech: true };
     // The read-aloud controls mount only once the call is answered.
-    if (event && !conversation && withVoice && options.voiceEngine === "pocket" && !document.hidden &&
+    if (event && guidedSpeech && !document.hidden &&
       (event.kind === "answer" ? typeof AudioContext !== "undefined" && typeof WebSocket !== "undefined"
         : (event.kind === "speech" || event.kind === "dtmf" || event.kind === "action") && voiceControls.current?.autoPcm))
       event = { ...event, preSpeak: true };
@@ -377,9 +380,12 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
         const { turn, elapsedMs, llmMs, source } = result.reply;
         setMetrics(previous => ({ ...previous, reply: { turn, elapsedMs, llmMs, source },
           textMs: !conversation && withVoice && result.reply?.messages.length ? Math.round(received - submitted) : undefined,
+          combined: !!result.reply && hasPhonePcm(result.reply),
           synthesis: undefined,
           quickReply: source === "local" ? result.quickReply : undefined,
-          ...earlyModelTiming(result, earlyModel),
+          // A direct workflow turn can report final ASR delivery, never Gemini lookahead.
+          ...earlyModelTiming(earlyModel ? result : { serverFinal: result.serverFinal },
+            earlyModel || (guidedSpeech && !!recognition)),
           elapsed: undefined, speech: undefined, asr: handsFree ? previous.asr : undefined,
           pause: handsFree ? previous.pause : undefined }));
       }
@@ -495,9 +501,12 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
           <small id="sp-early-disclosure">{t("earlyModelHint")}</small>
         </div>}
         <small>{safety}</small>
-        {conversation && canConverse && voiceAllowed && <StudioPhoneCheck settings={settings} agent={agent} language={language}
-          enabled={canStart && withVoice && useLlm && pending === undefined} externalConsent={external && consent}
-          consentRoute={options.consentRoute ?? undefined} streamSpeech={streamSpeech} earlyModel={earlyModel}
+        {voiceAllowed && (conversation ? canConverse : options.voiceEngine === "pocket" && options.workflowValid) &&
+          <StudioPhoneCheck settings={settings} agent={agent} language={language}
+          workflowRevision={conversation ? undefined : options.workflowRevision}
+          enabled={canStart && withVoice && (!conversation || useLlm) && pending === undefined}
+          externalConsent={external && consent} consentRoute={conversation ? options.consentRoute ?? undefined : undefined}
+          streamSpeech={streamSpeech} earlyModel={earlyModel}
           onBusy={setChecking} onUnauthorized={onUnauthorized} />}
         {alert}
         <button type="button" className="as-primary" disabled={busy || !canStart} onClick={() => void send()}>
@@ -540,7 +549,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
           {withVoice && !audioFailed &&
             <StudioVoice ref={voiceControls} api={chat} answer={answer} busy={busy} submitted={snapshot.submitted}
               onMetric={metric} phoneOutput={output} measureSpeech={!conversation}
-              onServerFinal={active && earlyModel && !busy ? (listenId, signal, final) =>
+              onServerFinal={active && !busy && (earlyModel || guidedSpeech) ? (listenId, signal, final) =>
                 void send({ kind: "speech", listenId, streamSpeech: true }, true, { signal, final }) : undefined}
               hasText={!!message} seconds={closing ? 60 : agent.draft.maxDurationSeconds}
               onFailure={reason => {

@@ -6,7 +6,9 @@ import type { PhoneCall } from "./studioPhoneApi";
 export const phonePcmType = "application/vnd.satisfai.phone-pcm";
 export class PhoneAudioTimeout extends Error {}
 const maxBytes = 24_000 * 2 * 90;
-type Playback = (signal: AbortSignal, scope: string, source?: (value: string) => void) => Promise<ReadableStream<Uint8Array>>;
+type CombinedTiming = (headersAt: number, timing: string | null) => void;
+type Playback = (signal: AbortSignal, scope: string, source?: (value: string) => void,
+  timing?: CombinedTiming) => Promise<ReadableStream<Uint8Array>>;
 // Only the exact validated reply may claim the response. A consumed or expired
 // offer stays marked so a failed stream cannot trigger another synthesis.
 const audio = new WeakMap<ChatReply, Playback | null>();
@@ -14,18 +16,20 @@ export const hasPhonePcm = (reply: ChatReply) => audio.has(reply);
 export const phoneScope = (settings: AppSettings, agent: StudioAgent) =>
   JSON.stringify([settings.baseUrl, settings.userId, settings.companyId, agent.companyId, agent.id, agent.revision]);
 
-export function claimPhonePcm(reply: ChatReply, signal: AbortSignal, scope: string, source?: (value: string) => void) {
+export function claimPhonePcm(reply: ChatReply, signal: AbortSignal, scope: string, source?: (value: string) => void,
+    timing?: CombinedTiming) {
   const play = audio.get(reply);
   if (!play) throw new Error("Phone audio unavailable");
   audio.set(reply, null);
-  return play(signal, scope, source);
+  return play(signal, scope, source, timing);
 }
 
 // The first LF ends the phone event. Deliver it to the UI immediately, even
 // when the server is still waiting for the first audio packet and source line.
 export async function readPhonePcm(response: Response, signal: AbortSignal, scope: string,
-    current: PhoneCall, validate: (call: PhoneCall) => void) {
+    current: PhoneCall, validate: (call: PhoneCall) => void, guided?: "answer" | "speech" | "dtmf" | "action") {
   if (!response.body) throw new Error("Missing phone response");
+  const headersAt = performance.now();
   const reader = response.body.getReader();
   let rest: Uint8Array = new Uint8Array();
   let playback: AbortSignal | undefined;
@@ -75,25 +79,37 @@ export async function readPhonePcm(response: Response, signal: AbortSignal, scop
     check();
     validate(call);
     const reply = call.reply;
-    if (call.state !== "connected" || call.turns !== current.turns + 1 || !reply || reply.turn !== call.turns ||
+    const opening = guided === "answer";
+    const closing = guided && !opening && call.state === "ended" &&
+      (call.reason === "completed" || call.reason === "declined" || call.reason === "cancelled") &&
+      (reply?.status === "completed" || reply?.status === "cancelled");
+    if ((opening ? current.state !== "ringing" || current.turns !== 0 : current.state !== "connected") ||
+        (call.state !== "connected" && !closing) || call.turns !== (opening ? 0 : current.turns + 1) ||
+        !reply || reply.turn !== call.turns ||
         reply.citation != null || !Array.isArray(reply.messages) || !reply.messages.length ||
         !reply.messages.every(message => typeof message === "string" && message.trim()))
       throw new Error("Invalid spoken turn");
     const { sessionId, turn } = reply;
     offered = reply;
     timer = setTimeout(stop, 10_000);
-    audio.set(reply, async (next, owner, identify) => {
+    audio.set(reply, async (next, owner, identify, timing) => {
       clearTimeout(timer);
       playback = next;
       next.addEventListener("abort", stop, { once: true });
       try {
         check();
         if (owner !== scope || reply.sessionId !== sessionId || reply.turn !== turn) throw new Error("Stale phone audio");
-        const source = await line(8);
+        // Only guided events negotiate a timing suffix. Free conversation keeps
+        // the original source line and byte limit. PCM can start in this chunk.
+        const metadata = await line(guided ? 265 : 8);
         check();
-        if (source === "timeout") throw new PhoneAudioTimeout("Pocket audio start timed out");
-        if (!["live", "prepared", "overlap"].includes(source)) throw new Error("Invalid phone audio source");
+        if (metadata === "timeout") throw new PhoneAudioTimeout("Pocket audio start timed out");
+        const separator = guided ? metadata.indexOf(";") : -1;
+        const source = separator < 0 ? metadata : metadata.slice(0, separator);
+        if (source !== "live" && source !== "prepared" && (guided || source !== "overlap"))
+          throw new Error("Invalid phone audio source");
         identify?.(source);
+        if (guided) timing?.(headersAt, separator < 0 ? null : metadata.slice(separator + 1));
         let bytes = 0;
         return new ReadableStream<Uint8Array>({
           async pull(controller) {

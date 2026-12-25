@@ -17,6 +17,7 @@ const labels = {
   speechMs: ["Speech end to audio", "От конца речи до звука", "Խոսքի ավարտից մինչև ձայնը"],
   sendMs: ["Send to audio", "От отправки до звука", "Ուղարկումից մինչև ձայնը"],
   speechTiming: ["Speech timing", "Время озвучки", "Ձայնարկման ժամանակը"],
+  combinedSpeech: ["Text and audio in one response", "Текст и звук в одном ответе", "Տեքստն ու ձայնը մեկ պատասխանում"],
   sendText: ["Send to text", "От отправки до текста", "Ուղարկումից մինչև տեքստը"],
   requestHeaders: ["Request to headers", "От запроса до заголовков", "Հարցումից մինչև վերնագրերը"],
   requestBlock: ["Request to first PCM block", "От запроса до первого блока PCM", "Հարցումից մինչև PCM-ի առաջին բլոկը"],

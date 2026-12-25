@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openAsr, type PrepareServerFinal } from "./studioAsr";
-import { checkPhone } from "./StudioPhoneCheck";
+import { checkPhone, recentChecks } from "./StudioPhoneCheck";
 import { samplesOf } from "./studioSpeechCheck";
 import type { StudioAgent } from "./agentStudioApi";
 import { studioPhoneApi } from "./studioPhoneApi";
@@ -43,9 +43,9 @@ function setup(source = "prepared", speechLeadMs?: number) {
   const stage = vi.fn();
   vi.mocked(samplesOf).mockReset().mockResolvedValue(Float32Array.from({length: 3200}, (_, i) => .1 * Math.sin(i * .18)));
   const run = async (route?: string, streamSpeech = false, earlyModel = false,
-      probe?: Parameters<typeof checkPhone>[10], cache?: Parameters<typeof checkPhone>[11]) => {
+      probe?: Parameters<typeof checkPhone>[10], cache?: Parameters<typeof checkPhone>[11], workflowRevision?: number) => {
     const pending = checkPhone({ start, event, close }, { speak, transcribe, pcm, listen } as unknown as Parameters<typeof checkPhone>[1],
-      2, "en", !!route, signal.signal, stage, route, streamSpeech, earlyModel, probe, cache);
+      2, "en", !!route, signal.signal, stage, route, streamSpeech, earlyModel, probe, cache, workflowRevision);
     void pending.catch(() => {});
     await vi.runAllTimersAsync();
     return pending;
@@ -58,6 +58,64 @@ describe("phone service check", () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
   const route = "openrouter/google/gemini-3.5-flash-lite";
   const listenId = "af2d5acf-54bc-4409-b258-e758cd11d57e";
+  it("runs a guided device probe without model flags and requests audio only for the workflow reply", async () => {
+    const test = setup();
+    test.finish.mockImplementationOnce(async (prepare: PrepareServerFinal) => {
+      prepare(listenId)!();
+      return "My laptop is overheating.";
+    });
+    const result = await test.run(route, true, true, "greeting", {}, 4);
+    expect(test.start.mock.calls[0][1]).toEqual({
+      mode: "workflow", agentRevision: 2, workflowRevision: 4, direction: "inbound",
+      language: "en", voiceConsent: true, quickProbe: "deviceIssue",
+    });
+    expect(test.event.mock.calls.map(call => call[2])).toEqual([
+      { kind: "answer" },
+      { kind: "speech", listenId, streamSpeech: true, preSpeak: true },
+    ]);
+    expect(test.speak).toHaveBeenCalledOnce();
+    expect(test.pcm).toHaveBeenCalledOnce();
+    expect(test.close).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({ usedModel: false, model: 0, mismatch: false });
+    expect(result.earlyModelStatus).toBeUndefined();
+  });
+  it("passes the actual recognized words on a guided probe without a direct ASR final", async () => {
+    const test = setup();
+    test.finish.mockResolvedValueOnce("Actual final words");
+    const result = await test.run(undefined, false, false, undefined, undefined, 4);
+    expect(test.event.mock.calls[1][2]).toEqual({ kind: "speech", value: "Actual final words", preSpeak: true });
+    expect(result.mismatch).toBe(true);
+  });
+  it.each([["hy", "Նոթբուքս շատ է տաքանում։"], ["ru", "Ноутбук сильно нагревается."]] as const)(
+    "compares the device issue to the localized %s phrase", async (language, text) => {
+      const test = setup();
+      test.finish.mockResolvedValueOnce(text);
+      const pending = checkPhone({ start: test.start, event: test.event, close: test.close },
+        { listen: test.listen, speak: test.speak, pcm: test.pcm } as unknown as Parameters<typeof checkPhone>[1],
+        2, language, false, test.signal.signal, test.stage, undefined, false, false, undefined, {}, 4);
+      await vi.runAllTimersAsync();
+      expect((await pending).mismatch).toBe(false);
+      expect(test.event.mock.calls[1][2].value).toBe(text);
+    });
+  it("isolates replay audio by mode and workflow revision even with the same device phrase", async () => {
+    const cache = {};
+    const free = setup();
+    await free.run(route, true, false, "deviceIssue", cache);
+    expect(free.start.mock.calls[0][1]).toMatchObject({ mode: "conversation", useLlm: true, quickProbe: "deviceIssue" });
+    for (const [revision, reused] of [[4, false], [4, true], [5, false]] as const) {
+      const test = setup();
+      const result = await test.run(undefined, false, false, undefined, cache, revision);
+      expect(result.reusedInput).toBe(reused);
+      expect(test.speak).toHaveBeenCalledTimes(reused ? 0 : 1);
+    }
+  });
+  it("counts only sub-second checks in the latest ten attempts, retaining slow and failed checks", () => {
+    const history = recentChecks(recentChecks(recentChecks([], 999), 1000));
+    expect(history).toEqual([true, false, false]);
+    let latest = history;
+    for (let i = 0; i < 8; i++) latest = recentChecks(latest, 1500);
+    expect(latest).toEqual(Array(10).fill(false));
+  });
   it("warms with explicit server support and measures readiness before replay without delaying speech", async () => {
     const test = setup();
     const claim = vi.fn();

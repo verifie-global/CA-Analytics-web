@@ -4,7 +4,7 @@ import type { studioChatApi, ChatOptions, ChatReply, SpeechTiming } from "./stud
 import { locales } from "./studioFlowModel";
 import { openAsr } from "./studioAsr";
 import { playPcm } from "./studioPlayback";
-import { PhoneAudioTimeout } from "./studioPhonePcm";
+import { hasPhonePcm, PhoneAudioTimeout } from "./studioPhonePcm";
 import { checkSpeech } from "./studioSpeechCheck";
 import { captureSpeech, QuietInput, LiveVad, openVoiceMic } from "./studioMicrophone";
 import { useI18n } from "./i18n";
@@ -353,7 +353,10 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
     try {
       if (answer.messages.length && (manual || read)) {
         setStatus("preparing");
-        const began = performance.now();
+        // A combined response starts at the phone event, before React receives
+        // the reply. A separate /speak request has its own timing origin.
+        const began = measureSpeech && !manual && submitted != null && hasPhonePcm(answer)
+          ? submitted : performance.now();
         const endpoint = speechEnd.current;
         speechEnd.current = undefined;
         let timing: SpeechMetrics | undefined;
@@ -385,9 +388,8 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
         if (!cached.current && live) {
           const clip = !manual && !answer.citation ? getClip?.() : undefined;
           if (clip) identify("preloaded");
-          // Only /speak has its own timing origin. Replays and preloaded clips skip it.
-          const headers = measureSpeech && !manual ? (server?: SpeechTiming) =>
-            report({ headersMs: Math.round(performance.now() - began), server }) : undefined;
+          const headers = measureSpeech && !manual ? (server?: SpeechTiming, at = performance.now()) =>
+            report({ headersMs: Math.round(at - began), server }) : undefined;
           const stream = clip?.stream ?? await api.pcm(signal, answer, identify, headers);
           if (signal.aborted) return;
           if (stream) {

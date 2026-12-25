@@ -42,6 +42,14 @@ const ring: PhoneCall = {
 const answered: PhoneCall = { ...ring, sequence: 1, state: "connected", ringMs: 2500, reply: greeting };
 const ok = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
+const spokenCall = (result: PhoneCall, metadata: string) => {
+  const line = new TextEncoder().encode(JSON.stringify(result) + "\n" + metadata + "\n");
+  const pcm = new Uint8Array(new Int16Array(960).fill(2048).buffer);
+  const body = new Uint8Array(line.length + pcm.length);
+  body.set(line);
+  body.set(pcm, line.length);
+  return new Response(body, { headers: { "Content-Type": "application/vnd.satisfai.phone-pcm" } });
+};
 const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
 const click = (name: string) => fireEvent.click(button(name));
 const appear = (name: string) => screen.findByRole("button", { name }, { timeout: 8000 });
@@ -173,7 +181,9 @@ describe("Studio phone simulator", () => {
     fireEvent.click(early()!);
     const phrase = screen.getByLabelText("Test phrase") as HTMLSelectElement;
     expect(phrase.value).toBe("");
-    expect(Array.from(phrase.options, o => o.text)).toEqual(["Agent greeting", "Բարև ձեզ։", "Ինձ լսո՞ւմ եք։"]);
+    expect(Array.from(phrase.options, o => o.text)).toEqual([
+      "Agent greeting", "Բարև ձեզ։", "Ինձ լսո՞ւմ եք։", "Նոթբուքս շատ է տաքանում։",
+    ]);
     const starts = () => calls.filter(c => c.url.endsWith("/phone/start"));
     for (const [n, quickProbe, label, source] of [
       [1, "greeting", "Greeting", /prepared audio/], [2, "soundCheck", "Sound check", /live synthesis/],
@@ -200,6 +210,44 @@ describe("Studio phone simulator", () => {
     click("Simulate call");
     await appear("Answer");
     expect(starts().at(-1)?.data).not.toHaveProperty("quickProbe");
+  });
+
+  it("offers only the localized device probe in a voice workflow and leaves model consent off", async () => {
+    const listenId = "af2d5acf-54bc-4409-b258-e758cd11d57e";
+    const mic = vi.spyOn(microphone, "openVoiceMic");
+    vi.spyOn(speechCheck, "samplesOf").mockResolvedValue(new Float32Array(320));
+    vi.spyOn(phoneReplay, "replayPhoneSpeech").mockImplementation(async (_samples, _api, _opening, _signal, prepare) => {
+      const endpoint = performance.now();
+      prepare?.(listenId)?.();
+      return { text: "Նոթբուքս շատ է տաքանում։", speechEnd: endpoint - 420, endpoint, fallback: false,
+        segmentMs: 490, draftMs: undefined };
+    });
+    const { calls, events } = mount(({ kind }) => kind === "answer" ? ok(answered)
+      : spokenCall({ ...answered, sequence: 2, turns: 1, serverFinal: true,
+        reply: { ...greeting, turn: 1, language: "hy", messages: ["Պատասխան"] } }, "prepared;voiced=0;parts=1;hits=1"),
+      gemini, ring, () => new Response(new Uint8Array(256), { headers: { "Content-Type": "audio/wav" } }));
+    const language = await screen.findByLabelText("Call language");
+    for (const [code, phrase] of [["en", "My laptop is overheating."], ["ru", "Ноутбук сильно нагревается."],
+      ["hy", "Նոթբուքս շատ է տաքանում։"]] as const) {
+      fireEvent.change(language, { target: { value: code } });
+      expect(screen.queryByRole("button", { name: "Check without microphone" })).toBeNull();
+      fireEvent.click(screen.getByRole("checkbox", { name: /Enable voice/ }));
+      expect(early()).toBeNull();
+      const choices = screen.getByLabelText("Test phrase") as HTMLSelectElement;
+      expect(Array.from(choices.options, option => option.text)).toEqual([phrase]);
+    }
+    expect(calls.every(c => c.url.endsWith("/chat"))).toBe(true);
+    click("Check without microphone");
+    await screen.findByText("Speech recognition and workflow reply audio verified");
+    expect(screen.getByText(/final transcript directly/)).toBeTruthy();
+    expect(screen.queryByText(/LLM/)).toBeNull();
+    expect(events()).toHaveLength(2);
+    expect(calls.filter(c => c.url.endsWith("/speak"))).toHaveLength(1);
+    const start = calls.find(c => c.url.endsWith("/phone/start"))?.data;
+    expect(start).toEqual({ mode: "workflow", direction: "inbound", language: "hy", agentRevision: 3,
+      workflowRevision: 2, quickProbe: "deviceIssue", voiceConsent: true });
+    expect(events()[1]).toEqual({ sessionId: "s1", sequence: 1, kind: "speech", streamSpeech: true, preSpeak: true, listenId });
+    expect(mic).not.toHaveBeenCalled();
   });
 
   it("reuses the fixed clip only until consent changes and opens a new listening session on each run", async () => {
@@ -229,8 +277,10 @@ describe("Studio phone simulator", () => {
     }
   });
 
-  it.each(["direct", "stop", "lost final", "muted", "dictate", "no opt-in"])(
+  it.each(["direct", "stop", "lost final", "muted", "dictate", "no opt-in",
+    "workflow", "workflow muted", "workflow no id", "workflow higgs"])(
     "submits only the authorized voice turn in %s mode", async mode => {
+      const workflow = mode.startsWith("workflow");
       vi.stubGlobal("AudioContext", class extends EventTarget {
         state = "running";
         close = vi.fn().mockResolvedValue(undefined);
@@ -240,7 +290,7 @@ describe("Studio phone simulator", () => {
       let fail!: (error: Error) => void;
       const final = new Promise<string>((resolve, reject) => { finish = resolve; fail = reject; });
       vi.spyOn(asr, "openAsr").mockReturnValue({ push: vi.fn(), finish: prepare => {
-        prepare?.(listenId)?.();
+        if (mode !== "workflow no id") prepare?.(listenId)?.();
         return final;
       } });
       vi.spyOn(microphone, "openVoiceMic").mockImplementation(async (_signal, frame, ready) => {
@@ -249,18 +299,28 @@ describe("Studio phone simulator", () => {
         for (let i = 0; i < 12; ++i) frame(voiced);
         for (let i = 0; i < 60; ++i) frame(new Float32Array(320));
       });
-      const direct = ["direct", "stop", "lost final"].includes(mode);
+      const direct = ["direct", "stop", "lost final", "workflow"].includes(mode);
       const { events, calls } = mount(({ kind }) => kind === "answer" ? ok(answered)
         : ok({ ...answered, sequence: 2, turns: 1, serverFinal: direct, earlyModelStatus: "reused",
-          reply: { ...greeting, source: "llm", turn: 1, visitorEcho: "Server echo", messages: ["Direct reply"] } }), gemini);
-      await enableConversation(true);
-      if (mode !== "no opt-in") fireEvent.click(early()!);
+          reply: { ...greeting, source: workflow ? "local" : "llm", turn: 1, visitorEcho: "Server echo", messages: ["Direct reply"] } }),
+        mode === "workflow higgs" ? { ...gemini, voiceEngine: "higgs" } : gemini);
+      if (workflow) {
+        fireEvent.click(await screen.findByRole("checkbox", { name: /Enable voice/ }));
+        expect(early()).toBeNull();
+      } else {
+        await enableConversation(true);
+        if (mode !== "no opt-in") fireEvent.click(early()!);
+      }
       await connect();
-      if (mode === "muted") fireEvent.click(screen.getByRole("checkbox", { name: "Read replies aloud" }));
+      if (workflow) expect(calls.find(c => c.url.endsWith("/phone/start"))?.data).toEqual({
+        direction: "inbound", language: "en", agentRevision: 3, voiceConsent: true, workflowRevision: 2,
+      });
+      if (mode.endsWith("muted")) fireEvent.click(screen.getByRole("checkbox", { name: "Read replies aloud" }));
       click(mode === "dictate" ? "Dictate" : "Hands-free");
       await screen.findByText("Transcribing…");
       expect(events()).toHaveLength(direct ? 2 : 1);
-      if (direct) expect(events()[1]).toEqual({ sessionId: "s1", sequence: 1, kind: "speech", streamSpeech: true, listenId });
+      if (direct) expect(events()[1]).toEqual({ sessionId: "s1", sequence: 1, kind: "speech", streamSpeech: true,
+        listenId, ...(workflow ? { preSpeak: true } : {}) });
       expect(screen.queryByText("Direct reply")).toBeNull();
       if (mode === "stop") click("Stop");
       await act(async () => { if (mode === "lost final") fail(new Error("Disconnected")); else finish("Local final"); });
@@ -275,7 +335,14 @@ describe("Studio phone simulator", () => {
         if (direct) {
           expect(screen.getByText(/final transcript directly/)).toBeTruthy();
           expect(screen.queryByText("Local final")).toBeNull();
-        } else expect(events()[1]?.value).toBe("Local final");
+          if (workflow) expect(screen.queryByText(/Gemini/)).toBeNull();
+        } else {
+          expect(events()[1]?.value).toBe("Local final");
+          if (workflow) {
+            expect(events()[1]?.preSpeak).toBe(mode === "workflow no id" ? true : undefined);
+            expect(screen.queryByText(/final transcript directly/)).toBeNull();
+          }
+        }
       }
       expect(events()).toHaveLength(mode === "dictate" ? 1 : 2);
     });
@@ -406,7 +473,7 @@ describe("Studio phone simulator", () => {
       .toEqual(["Speech timing", "Время озвучки", "Ձայնարկման ժամանակը"]);
   });
 
-  it("warms output only on Answer and uses one device through the final reply", async () => {
+  it.each([true, false])("uses one device and keeps workflow timings accurate (combined %s)", async combined => {
     const opened = vi.fn();
     const played = vi.fn();
     const closed = vi.fn().mockResolvedValue(undefined);
@@ -428,13 +495,15 @@ describe("Studio phone simulator", () => {
       }
     });
     let playedTurns = 0;
-    const { calls, unmount, events } = mount(({ kind }) => kind === "answer" ? ok(answered)
-      : ok({ ...answered, sequence: 2, state: "ended", reason: "completed", remainingMs: 0, turns: 1,
-        reply: { ...greeting, turn: 1, status: "completed", messages: ["Thank you"] } }),
+    const first = "start=0;headers=23;pcm=33;voiced=50;lead=8;parts=2;hits=1";
+    const last = "start=16;unknown=customer text";
+    const spoken = (result: PhoneCall) => combined ? spokenCall(result, "live;" + (result.turns ? last : first)) : ok(result);
+    const { calls, unmount, events } = mount(({ kind }) => kind === "answer" ? spoken(answered)
+      : spoken({ ...answered, sequence: 2, state: "ended", reason: "completed", remainingMs: 0, turns: 1,
+        reply: { ...greeting, turn: 1, status: "completed", language: "ru", messages: ["Спасибо"] } }),
       gemini, ring, () => new Response(new Int16Array(480).fill(2048), { headers: {
         "Content-Type": "application/octet-stream",
-        "X-Studio-Timing": ++playedTurns === 1 ? "start=0;headers=23;pcm=33;voiced=50;lead=8;parts=2;hits=1"
-          : "start=16;unknown=customer text",
+        "X-Studio-Timing": ++playedTurns === 1 ? first : last,
       } }));
     fireEvent.click(await screen.findByRole("checkbox", { name: /Enable voice/ }));
     click("Simulate call");
@@ -445,6 +514,7 @@ describe("Studio phone simulator", () => {
     await waitFor(() => expect(played).toHaveBeenCalledOnce());
     expect(events()[0]).toMatchObject({ kind: "answer", preSpeak: true });
     const summary = await screen.findByText("Speech timing");
+    expect(summary.textContent?.includes("Text and audio in one response")).toBe(combined);
     const timing = summary.closest("details")!;
     expect(timing.open).toBe(false);
     fireEvent.click(summary);
@@ -461,6 +531,12 @@ describe("Studio phone simulator", () => {
     await waitFor(() => expect(played).toHaveBeenCalledTimes(2));
     expect(events()[1]).toMatchObject({ kind: "speech", preSpeak: true });
     expect(screen.getByText("Send to audio")).toBeTruthy();
+    expect(screen.getByText("Спасибо").lang).toBe("ru");
+    expect(calls.filter(c => c.url.endsWith("/speak"))).toHaveLength(combined ? 0 : 2);
+    if (combined) {
+      expect(details.getByText("Request to sound").nextElementSibling?.textContent)
+        .toBe(screen.getByText("Send to audio").nextElementSibling?.textContent);
+    }
     expect(details.queryByText("Cache hits")).toBeNull();
     expect(timing.textContent).not.toContain("customer text");
     expect(calls.find(c => c.data?.kind === "speech")?.data).not.toHaveProperty("streamSpeech");
