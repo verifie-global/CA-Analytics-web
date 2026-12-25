@@ -94,7 +94,7 @@ export function DashboardInsights({kind,insights,settings,editing,explore,onUnau
     return <section className="db-brief" aria-busy={busy}>
       <div className="db-heading">
         <h3>{t(kind)}</h3>
-        {!brief&&ticket&&<button type="button" className="small-button db-primary"
+        {!brief&&ticket&&<button type="button" className="small-button"
           disabled={editing||busy||error==="staleBrief"} onClick={generate}>
           {t(busy?"generating":"generate")}</button>}
       </div>

@@ -222,7 +222,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
       if(data.contradictions!=null)rows.push({label:t("contradictions"),n:data.contradictions,filter:{onlyKnowledgeIssues:true}});
     }else if(k==="sentiment"||k==="processing"){
       const list:Metric[]=k==="sentiment"?["positive","neutral","negative"]:["completed","pending","failed"];
-      rows=list.map((m,index)=>({label:t(m),n:value(current,m)??0,filter:drill(m),tone:["good","muted","bad"][index]}));
+      rows=list.map((m,index)=>({label:t(m),n:value(current,m)??0,filter:drill(m),tone:["good",k==="sentiment"?"neutral":"muted","bad"][index]}));
     }else if(k==="agents"||k==="coaching"){
       const coaching=k==="coaching";
       const agents=coaching?data.agents.filter(a=>a.scored>=5&&a.qa!=null).sort((a,b)=>a.qa!-b.qa!):data.agents;
@@ -249,37 +249,52 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
       <option value="">{t(k==="agent"?"allAgent":"allDept")}</option>
       {[...new Set([scope[k],...(list??[]).map(x=>x.name)])].filter(Boolean).map(n=><option key={n}>{n}</option>)}
     </select>;
-  return <section className="db-page">
-    <div className="db-top">
-      <h1>{t("dashboard")}</h1>
-      <select aria-label={t("preset")} disabled={!!editing||busy||(!loaded&&!layoutError)} value={selected} onChange={e=>{
-        setSelected(e.target.value);setTrends({});setDeleting(false);if(loaded)setLayoutError("");
-      }}>{templates.map(id=><option key={id} value={id}>{t(id)}</option>)}
-        {prefs.boards.map(b=><option key={b.name} value={b.name}>{b.name}</option>)}</select>
-      <button className="secondary-button small-button" onClick={()=>setRev(rev+1)} disabled={!valid||result?.key!==key}>↻ {t("refresh")}</button>
-      {!editing&&<button className="small-button db-primary" disabled={!loaded} onClick={()=>{
-        setEditing(viewTiles);setName(board?.name??t(selected));setLayoutError("");setLibrary(true);
-      }}>{t("customize")}</button>}
-    </div>
-    <div className="db-controls">
-      <select aria-label={t("period")} value={custom?"custom":days} onChange={e=>{
-        setCustom(e.target.value==="custom");
-        if(e.target.value!=="custom")setScope({...range(Number(e.target.value)),agent:scope.agent,department:scope.department});
-      }}>
-        {[1,7,30,90].map(n=><option key={n} value={n}>{n===1?t("today"):n+" "+t("days")}</option>)}
-        <option value="custom">{t("custom")}</option>
-      </select>
+  return <section className="layout db-page" data-i18n-skip>
+    <header className="dashboard-head">
+      <div className="dashboard-head-title">
+        <span className="dashboard-head-icon" aria-hidden="true">
+          <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 20V9M10 20V4M16 20v-7M22 20H2" />
+          </svg>
+        </span>
+        <h1>{t("dashboard")}</h1>
+      </div>
+      <div className="db-controls">
+        <button className="secondary-button small-button" onClick={()=>setRev(rev+1)} disabled={!valid||result?.key!==key}>{t("refresh")}</button>
+        {!editing&&<button className="small-button" disabled={!loaded} onClick={()=>{
+          setEditing(viewTiles);setName(board?.name??t(selected));setLayoutError("");setLibrary(true);
+        }}>{t("customize")}</button>}
+      </div>
+    </header>
+    <div className="report-range db-filters">
+      <label>{t("preset")}
+        <select aria-label={t("preset")} disabled={!!editing||busy||(!loaded&&!layoutError)} value={selected} onChange={e=>{
+          setSelected(e.target.value);setTrends({});setDeleting(false);if(loaded)setLayoutError("");
+        }}>{templates.map(id=><option key={id} value={id}>{t(id)}</option>)}
+          {prefs.boards.map(b=><option key={b.name} value={b.name}>{b.name}</option>)}</select>
+      </label>
+      <label>{t("period")}
+        <select aria-label={t("period")} value={custom?"custom":days} onChange={e=>{
+          setCustom(e.target.value==="custom");
+          if(e.target.value!=="custom")setScope({...range(Number(e.target.value)),agent:scope.agent,department:scope.department});
+        }}>
+          {[1,7,30,90].map(n=><option key={n} value={n}>{n===1?t("today"):n+" "+t("days")}</option>)}
+          <option value="custom">{t("custom")}</option>
+        </select>
+      </label>
       {custom&&(["from","to"] as const).map(k=><label key={k}>{t(k)}
         <input type="date" value={scope[k]} aria-label={t(k)} onChange={e=>setScope({...scope,[k]:e.target.value})}/></label>)}
-      {options("department",data?.departments)}{options("agent",data?.agents)}
+      <label>{t("departments")}{options("department",data?.departments)}</label>
+      <label>{t("agents")}{options("agent",data?.agents)}</label>
+      {valid?<div className="db-sub"><span>{scope.from} – {scope.to} UTC · {t("previous")} {shift(scope.from,-days)} – {shift(scope.from,-1)}</span>
+        {data&&<span>{t("updated")} {new Date(data.asOf).toLocaleTimeString(locale)}</span>}</div>:<p role="alert">{t("rangeError")}</p>}
     </div>
-    {valid?<div className="db-sub"><span>{scope.from} – {scope.to} UTC · {t("previous")} {shift(scope.from,-days)} – {shift(scope.from,-1)}</span>
-      {data&&<span>{t("updated")} {new Date(data.asOf).toLocaleTimeString(locale)}</span>}</div>:<p role="alert">{t("rangeError")}</p>}
-    {editing&&<fieldset className="db-editor" disabled={busy}>
+    {editing&&<fieldset className="report-card db-editor" disabled={busy}>
       <div className="db-controls">
         <button className="secondary-button small-button" aria-expanded={library} onClick={()=>setLibrary(!library)}>＋ {t("library")}</button>
         {personal?<><input aria-label={t("name")} maxLength={64} value={name} onChange={e=>setName(e.target.value)}/>
-          <button className="small-button db-primary" onClick={()=>void save(false)}>{t("save")}</button>
+          <button className="small-button" onClick={()=>void save(false)}>{t("save")}</button>
           {board&&<><button className="secondary-button small-button" onClick={()=>void save(true)}>{t("saveCopy")}</button>
             <button className="secondary-button small-button" onClick={()=>{
               if(!deleting){setDeleting(true);return}
@@ -296,7 +311,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
     {valid&&!data&&<p role="status">{t(result?.key===key?"unavailable":"loading")}</p>}
     {valid&&data&&current.calls===0&&<p role="status">{t("noData")}</p>}
     <div className="db-grid">
-      {(editing||data?viewTiles:[]).map((item,i)=><article key={i+"-"+item.kind} className={"db-tile"+(isMetric(item.kind)?" db-small":"")+(item.width===12?" db-full":"")+(drag===i?" db-moving":"")}
+      {(editing||data?viewTiles:[]).map((item,i)=><article key={i+"-"+item.kind} className={"report-card db-tile"+(isMetric(item.kind)?" db-small":"")+(item.width===12?" db-full":"")+(drag===i?" db-moving":"")}
         style={{gridColumn:"span "+item.width}} onDragOver={e=>{if(editing)e.preventDefault()}}
         onDrop={e=>{e.preventDefault();if(editing&&drag!==null)setEditing(reorder(tiles,drag,i));setDrag(null)}}>
         {editing&&<div className="db-tools">
