@@ -3,8 +3,8 @@ import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StudioPhone from "./StudioPhone";
-import { EarlyModelNote } from "./StudioPhoneCheck";
-import { newAgentDraft, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
+import { EarlyModelNote, QuickReplyNote } from "./StudioPhoneCheck";
+import { newAgentDraft, type QuickReply, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
 import type { ChatOptions, ChatReply } from "./studioChatApi";
 import type { EarlyModelTiming, PhoneCall, PhoneEvent } from "./studioPhoneApi";
 import * as speechCheck from "./studioSpeechCheck";
@@ -93,6 +93,81 @@ afterEach(() => {
 
 describe("Studio phone simulator", () => {
   const early = () => screen.queryByRole("checkbox", { name: /Allow Gemini to start/ }) as HTMLInputElement | null;
+
+  it.each([
+    ["en", "Local quick reply · Sound check"],
+    ["ru", "Локальный быстрый ответ · Проверка связи"],
+    ["hy", "Տեղային արագ պատասխան · Կապի ստուգում"],
+  ] as const)("localizes only recognized quick reply kinds in %s", (locale, expected) => {
+    ui.locale = locale;
+    const { container, rerender } = render(<QuickReplyNote kind="soundCheck" />);
+    expect(container.textContent).toBe(expected);
+    rerender(<QuickReplyNote kind={"unrecognized" as QuickReply} />);
+    expect(container.textContent).toBe("");
+  });
+
+  it("clears a local quick reply from live metrics on a model turn", async () => {
+    mount(({ kind, sequence }) => kind === "answer" ? ok(answered)
+      : ok({ ...answered, sequence: sequence + 1, turns: sequence, quickReply: "greeting",
+        reply: { ...greeting, turn: sequence, source: sequence === 1 ? "local" : "llm", messages: ["Reply " + sequence] } }), gemini);
+    await enableConversation(false);
+    await connect();
+    for (const turn of [1, 2]) {
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "Test " + turn } });
+      click("Send");
+      await screen.findByText("Reply " + turn);
+      expect(!!screen.queryByText("Local quick reply · Greeting")).toBe(turn === 1);
+    }
+  });
+
+  it("checks fixed phrases by ID only, numbers each run and leaves normal calls unchanged", async () => {
+    const listenId = "af2d5acf-54bc-4409-b258-e758cd11d57e";
+    const mic = vi.spyOn(microphone, "openVoiceMic");
+    vi.spyOn(speechCheck, "samplesOf").mockResolvedValue(new Float32Array(320));
+    vi.spyOn(phoneReplay, "replayPhoneSpeech").mockImplementation(async (_samples, _api, _opening, _signal, prepare) => {
+      const endpoint = performance.now();
+      prepare?.(listenId)?.();
+      return { text: "Local final", speechEnd: endpoint - 480, endpoint, fallback: false };
+    });
+    let audio = 0;
+    let run = 0;
+    const { calls, events } = mount(({ kind }) => kind === "answer" ? ok(answered)
+      : ok({ ...answered, sequence: 2, turns: 1, serverFinal: true, quickReply: ++run === 1 ? "greeting" : "soundCheck",
+        reply: { ...greeting, turn: 1, messages: ["Test reply"] } }), gemini, ring, () => {
+      if (++audio % 2) return new Response(new Uint8Array(256), { headers: { "Content-Type": "audio/wav" } });
+      return new Response(new Int16Array(960).fill(2000), { headers: {
+        "Content-Type": "application/octet-stream", "X-Studio-Speech": audio === 2 ? "prepared" : "live",
+      } });
+    });
+    fireEvent.change(await screen.findByLabelText("Call language"), { target: { value: "hy" } });
+    await enableConversation(true);
+    fireEvent.click(early()!);
+    const phrase = screen.getByLabelText("Test phrase") as HTMLSelectElement;
+    expect(phrase.value).toBe("");
+    expect(Array.from(phrase.options, o => o.text)).toEqual(["Agent greeting", "Բարև ձեզ։", "Ինձ լսո՞ւմ եք։"]);
+    const starts = () => calls.filter(c => c.url.endsWith("/phone/start"));
+    for (const [n, quickProbe, label, source] of [
+      [1, "greeting", "Greeting", /prepared audio/], [2, "soundCheck", "Sound check", /live synthesis/],
+    ] as const) {
+      fireEvent.change(phrase, { target: { value: quickProbe } });
+      expect(screen.queryByText(/Check #/)).toBeNull();
+      click("Check without microphone");
+      expect(phrase.disabled).toBe(true);
+      const result = within(await screen.findByRole("region", { name: "Speech end to first audio received" }));
+      expect(screen.getByText("Check #" + n)).toBeTruthy();
+      expect(screen.getByText("Speech recognition and quick reply audio verified")).toBeTruthy();
+      expect(result.getByText("Local quick reply · " + label)).toBeTruthy();
+      expect(result.getByText(/final transcript directly/)).toBeTruthy();
+      expect(result.getByText(/LLM —/)).toBeTruthy();
+      expect(result.getByText(source)).toBeTruthy();
+      expect(starts().at(-1)?.data).toMatchObject({ quickProbe, language: "hy", earlyModel: true });
+      expect(events().at(-1)).toEqual({ sessionId: "s1", sequence: 1, kind: "speech", streamSpeech: true, listenId });
+    }
+    expect(mic).not.toHaveBeenCalled();
+    click("Simulate call");
+    await appear("Answer");
+    expect(starts().at(-1)?.data).not.toHaveProperty("quickProbe");
+  });
 
   it.each(["direct", "stop", "lost final", "muted", "dictate", "no opt-in"])(
     "submits only the authorized voice turn in %s mode", async mode => {
@@ -459,6 +534,7 @@ describe("Studio phone simulator", () => {
     fireEvent.click(early()!);
     click("Check without microphone");
     const result = within(await screen.findByRole("region", { name: "Speech end to first audio received" }));
+    expect(calls.find(c => c.url.endsWith("/phone/start"))?.data).not.toHaveProperty("quickProbe");
     expect(calls.find(c => c.url.endsWith("/phone/start"))?.data).toMatchObject({
       earlyModel: true, voiceConsent: true, externalConsent: true, consentRoute: gemini.consentRoute,
     });

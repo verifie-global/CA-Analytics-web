@@ -282,8 +282,7 @@ describe("Common phrases", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("distinct");
     expect(edits).toEqual([]);
     change("Phrase 2", "Բարև ձեզ։");
-    const selects = screen.getAllByRole("combobox");
-    fireEvent.change(selects[selects.length - 1], { target: { value: "hy" } });
+    change("Message language 2", "hy");
     click("Save draft");
     fireEvent.click(await screen.findByText("Publish phrases"));
     expect(edits).toEqual([[{ language: "en", text: "Hello!" }, { language: "hy", text: "Բարև ձեզ։" }]]);
@@ -293,6 +292,63 @@ describe("Common phrases", () => {
     expect(screen.getByText("Verified · 1/2")).toBeTruthy();
     click("Remove phrase 2");
     expect(screen.queryByText("Retry failed phrases")).toBeNull();
+  });
+
+  it("assigns each quick reply once per language and clears assignments without losing text", async () => {
+    const edits: unknown[] = [];
+    const draft = { ...initial.draft, supportedLanguages: ["en", "hy"], commonPhrases: [
+      { language: "en", text: "Hi!", quickReply: "greeting" }, { language: "en", text: "Բարև։" },
+    ] };
+    mount((_path, init) => {
+      if (init.method !== "PUT") return json([{ ...initial, draft }]);
+      const value = JSON.parse(String(init.body));
+      edits.push(value.commonPhrases);
+      return json({ ...initial, draft: value, revision: initial.revision + edits.length });
+    });
+    await screen.findByDisplayValue("Help desk");
+    click("Common phrases");
+    const option = (label: string, name: string) =>
+      within(screen.getByLabelText(label)).getByRole("option", { name }) as HTMLOptionElement;
+    expect(option("Quick reply 1", "Greeting").selected).toBe(true);
+    expect(option("Quick reply 2", "Audio only").selected).toBe(true);
+    expect(option("Quick reply 2", "Greeting").disabled).toBe(true);
+    expect(within(screen.getByLabelText("Quick reply 2")).getAllByRole("option")
+      .map(item => (item as HTMLOptionElement).value))
+      .toEqual(["", "greeting", "thanks", "soundCheck", "wellbeing", "identity"]);
+    change("Message language 2", "hy");
+    expect(option("Quick reply 2", "Greeting").disabled).toBe(false);
+    change("Quick reply 2", "greeting");
+    expect(option("Message language 1", "Armenian").disabled).toBe(true);
+    expect(option("Message language 2", "English").disabled).toBe(true);
+    change("Phrase 1", "Welcome!");
+    click("Save draft");
+    await screen.findByText("Draft saved.");
+    expect(edits[0]).toEqual([
+      { language: "en", text: "Welcome!", quickReply: "greeting" },
+      { language: "hy", text: "Բարև։", quickReply: "greeting" },
+    ]);
+    expect(option("Quick reply 2", "Greeting").selected).toBe(true);
+    change("Quick reply 2", "");
+    expect(option("Message language 1", "Armenian").disabled).toBe(false);
+    click("Save draft");
+    await screen.findByText("Draft saved.");
+    expect(edits[1]).toEqual([
+      { language: "en", text: "Welcome!", quickReply: "greeting" }, { language: "hy", text: "Բարև։" },
+    ]);
+  });
+
+  it.each(["thanks", "unsupported"])("blocks duplicate or unknown quick replies (%s) before saving", async quickReply => {
+    const draft = { ...initial.draft, commonPhrases: [
+      { language: "en", text: "My pleasure!", quickReply: "thanks" },
+      { language: "en", text: "Anytime!", quickReply },
+    ] };
+    const { fetchMock } = mount(() => json([{ ...initial, draft }]));
+    await screen.findByDisplayValue("Help desk");
+    click("Common phrases");
+    change("Phrase 2", "You're welcome!");
+    click("Save draft");
+    expect((await screen.findByRole("alert")).textContent).toContain("only once per language");
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
   });
 
   it("does not offer synthesis for local-only drafts or accept a template", async () => {

@@ -1,14 +1,16 @@
-import { callStudio, StudioError, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
+import { callStudio, StudioError, type QuickReply, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
 import type { ChatReply } from "./studioChatApi";
 import { phonePcmType, phoneScope, readPhonePcm } from "./studioPhonePcm";
 import type { AppSettings } from "./types";
 
 export type CallDirection = "inbound" | "outbound";
+export type QuickProbe = "greeting" | "soundCheck";
 export type PhoneStart = {
   agentRevision: number; workflowRevision: number; language: StudioLanguage;
   direction: CallDirection; voiceConsent: boolean;
 } & ({ mode?: "workflow"; useLlm?: false; externalConsent?: false } |
-  { mode: "conversation"; workflowRevision: 0; useLlm: boolean; externalConsent: boolean; consentRoute?: string; earlyModel?: true });
+  { mode: "conversation"; workflowRevision: 0; useLlm: boolean; externalConsent: boolean; consentRoute?: string;
+    earlyModel?: true; quickProbe?: QuickProbe });
 
 const outcomes = [
   "busy", "noAnswer", "abandoned", "hangup", "completed", "declined", "cancelled", "limit", "transferred", "timeout",
@@ -46,6 +48,7 @@ export type PhoneCall = EarlyModelTiming & {
   reason: typeof outcomes[number] | null;
   ringMs: number; talkMs: number; remainingMs: number; turns: number; reply: ChatReply | null;
   speechLeadMs?: number | null;
+  quickReply?: QuickReply | null;
 };
 
 export function studioPhoneApi(settings: AppSettings, agent: StudioAgent) {

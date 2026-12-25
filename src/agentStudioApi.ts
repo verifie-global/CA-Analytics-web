@@ -2,6 +2,8 @@ import { request, type RequestError } from "./api";
 import type { AppSettings } from "./types";
 
 export type StudioLanguage = "en" | "hy" | "ru";
+export const quickReplies = ["greeting", "thanks", "soundCheck", "wellbeing", "identity"] as const;
+export type QuickReply = typeof quickReplies[number];
 export type StudioCompany = { id: number; name: string };
 export type AgentDraft = {
   name: string;
@@ -14,7 +16,7 @@ export type AgentDraft = {
   autoDetectLanguage: boolean;
   greeting: Record<StudioLanguage, string>;
   goodbye: Record<StudioLanguage, string>;
-  commonPhrases?: { language: StudioLanguage; text: string }[];
+  commonPhrases?: { language: StudioLanguage; text: string; quickReply?: QuickReply }[];
   temperature: number;
   maxTurns: number;
   maxDurationSeconds: number;

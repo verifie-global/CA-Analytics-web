@@ -9,7 +9,7 @@ import { flowText } from "./studioFlowMessages";
 import { chatText } from "./studioChatMessages";
 import { studioChatApi, type ChatOptions, type ChatReply } from "./studioChatApi";
 import { StudioVoice, VoiceConsent, type VoiceControls, type VoiceMetric } from "./StudioVoice";
-import { EarlyModelNote, StudioPhoneCheck } from "./StudioPhoneCheck";
+import { EarlyModelNote, QuickReplyNote, StudioPhoneCheck } from "./StudioPhoneCheck";
 import { earlyModelTiming, studioPhoneApi, type CallDirection, type EarlyModelTiming, type PhoneCall, type PhoneEvent } from "./studioPhoneApi";
 import { phoneText, type PhoneLabel } from "./studioPhoneMessages";
 import { PhoneIcon, PhonePanel, duration } from "./StudioPhonePanel";
@@ -31,6 +31,7 @@ type Entry = {
 type Snapshot = { call: PhoneCall; received: number; submitted: number };
 type Metrics = EarlyModelTiming & {
   reply?: Pick<ChatReply, "turn" | "elapsedMs" | "llmMs" | "source">;
+  quickReply?: PhoneCall["quickReply"];
   interruptions: number; greeting?: number; pause?: number; asr?: number; elapsed?: number; speech?: number;
 };
 
@@ -54,6 +55,7 @@ function CallMetrics({ values, voice }: { values: Metrics; voice: boolean }) {
       {ms(t("speechMs"), speech)}
       {voice && <div><dt>{t("interruptCount")}</dt><dd>{interruptions}</dd></div>}
     </dl>
+    <QuickReplyNote kind={values.quickReply} />
     <EarlyModelNote timing={values} />
     {voice && <small>{t("timingHint")}</small>}
   </section>;
@@ -341,6 +343,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
       if (result.reply) {
         const { turn, elapsedMs, llmMs, source } = result.reply;
         setMetrics(previous => ({ ...previous, reply: { turn, elapsedMs, llmMs, source },
+          quickReply: source === "local" ? result.quickReply : undefined,
           ...earlyModelTiming(result, earlyModel),
           elapsed: undefined, speech: undefined, asr: handsFree ? previous.asr : undefined,
           pause: handsFree ? previous.pause : undefined }));

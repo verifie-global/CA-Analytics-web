@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import type { AppSettings } from "./types";
-import { StudioError, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
+import { quickReplies, StudioError, type QuickReply, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
+import { studioMessages } from "./agentStudioMessages";
 import { studioChatApi } from "./studioChatApi";
-import { earlyModelTiming, studioPhoneApi, type EarlyModelTiming } from "./studioPhoneApi";
+import { earlyModelTiming, studioPhoneApi, type EarlyModelTiming, type QuickProbe } from "./studioPhoneApi";
 import { locales } from "./studioFlowModel";
 import { samplesOf } from "./studioSpeechCheck";
 import { replayPhoneSpeech } from "./studioPhoneReplay";
@@ -15,7 +16,23 @@ type Props = {
   streamSpeech: boolean; earlyModel: boolean; onBusy: (busy: boolean) => void; onUnauthorized: () => void;
 };
 
+const samples = {
+  en: { greeting: "Hello!", soundCheck: "Can you hear me?" },
+  ru: { greeting: "Здравствуйте!", soundCheck: "Вы меня слышите?" },
+  hy: { greeting: "Բարև ձեզ։", soundCheck: "Ինձ լսո՞ւմ եք։" },
+} as const satisfies Record<StudioLanguage, Record<QuickProbe, string>>;
+
 const strings = {
+  phrase: ["Test phrase", "Тестовая фраза", "Փորձնական արտահայտություն"],
+  original: ["Agent greeting", "Приветствие агента", "Օգնականի ողջույնը"],
+  synthetic: ["This check uses a synthesized test phrase. Voice and model charges may apply.",
+    "Проверка использует синтезированную фразу. Возможна плата за синтез речи и модель.",
+    "Ստուգման համար օգտագործվում է սինթեզված արտահայտություն։ Խոսքի և մոդելի ծառայությունները կարող են վճարովի լինել։"],
+  preparing: ["Preparing the test phrase", "Подготовка тестовой фразы", "Փորձնական արտահայտության պատրաստում"],
+  check: ["Check #{n}", "Проверка №{n}", "Ստուգում №{n}"],
+  quick: ["Local quick reply", "Локальный быстрый ответ", "Տեղային արագ պատասխան"],
+  quickComplete: ["Speech recognition and quick reply audio verified", "Распознавание и озвучка быстрого ответа проверены",
+    "Խոսքի ճանաչումը և արագ պատասխանի ձայնը ստուգված են։"],
   serverFinal: ["The agent received the final transcript directly from the speech server.",
     "Агент получил итоговый текст напрямую от сервера распознавания.",
     "Օգնականը վերջնական տեքստը ստացավ անմիջապես խոսքի ճանաչման սերվերից։"],
@@ -119,6 +136,12 @@ const changes = {
   protected: ["The text required extra safeguards.", "Текст требовал дополнительной защиты.", "Տեքստը լրացուցիչ պաշտպանության կարիք ուներ։"],
 } as const satisfies Record<NonNullable<EarlyModelTiming["earlyModelChange"]>, Localized>;
 
+export function QuickReplyNote({ kind }: { kind?: QuickReply | null }) {
+  const { locale } = useI18n();
+  if (!kind || !quickReplies.includes(kind)) return null;
+  return <small>{strings.quick[locales[locale]]} · {studioMessages(locale)(kind)}</small>;
+}
+
 export function EarlyModelNote({ timing }: { timing: EarlyModelTiming }) {
   const { locale } = useI18n();
   const t = (key: keyof typeof strings) => strings[key][locales[locale]];
@@ -156,19 +179,21 @@ export function EarlyModelNote({ timing }: { timing: EarlyModelTiming }) {
 type Step = "opening" | "speech" | "model" | "voice";
 type Report = EarlyModelTiming & {
   first: number; pause: number; stt: number; turn: number; model: number; tts: number; full: number;
-  usedModel: boolean; cached: boolean; combined: boolean; fallback: boolean; heard: string; answer: string;
+  usedModel: boolean; cached: boolean; live: boolean; combined: boolean; fallback: boolean; heard: string; answer: string;
+  quickReply?: QuickReply;
   speechLeadMs?: number;
 };
 
-// Only the agent's own opening is fed back. No microphone, arbitrary file or
+// Only the agent's opening or a fixed test phrase is fed back. No microphone, arbitrary file or
 // browser audio output is used. This measures arrival, not device playback.
 export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio: ReturnType<typeof studioChatApi>,
     revision: number, language: StudioLanguage, externalConsent: boolean, signal: AbortSignal, stage: (step: Step) => void,
-    consentRoute?: string, streamSpeech = false, earlyModel = false): Promise<Report> {
+    consentRoute?: string, streamSpeech = false, earlyModel = false, quickProbe?: QuickProbe): Promise<Report> {
   stage("opening");
   const early = earlyModel && streamSpeech && externalConsent && consentRoute === "openrouter/google/gemini-3.5-flash-lite";
   const ring = await phone.start(signal, { mode: "conversation", agentRevision: revision, workflowRevision: 0,
     direction: "inbound", language, voiceConsent: true, useLlm: true, externalConsent,
+    ...(quickProbe ? { quickProbe } : {}),
     ...(early ? { earlyModel: true as const } : {}),
     ...(externalConsent && consentRoute ? { consentRoute } : {}) });
   const delivery = new AbortController();
@@ -202,9 +227,11 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     stage("voice");
     const requested = performance.now();
     let cached = false;
+    let live = false;
     let speechLeadMs: number | undefined;
     const stream = await audio.pcm(signal, reply, source => {
       cached = source === "prepared";
+      live = source === "live";
       // A prefetched phrase can be discarded. Only the audio response confirms it was used.
       if (source === "overlap") {
         const lead = result.speechLeadMs;
@@ -222,7 +249,9 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     const tts = first - requestedAt;
     return { first, pause, stt: recognizedAt - pause, turn: requestedAt - recognizedAt, fallback,
       ...earlyModelTiming(result, early),
-      model: reply.llmMs, tts, full: Math.max(full, tts), usedModel: reply.source === "llm", cached, speechLeadMs,
+      quickReply: reply.source === "local" && result.quickReply && quickReplies.includes(result.quickReply)
+        ? result.quickReply : undefined,
+      model: reply.llmMs, tts, full: Math.max(full, tts), usedModel: reply.source === "llm", cached, live, speechLeadMs,
       combined: hasPhonePcm(reply), heard: reply.visitorEcho ?? "", answer: reply.messages.join(" ") };
   } finally {
     signal.removeEventListener("abort", cancel);
@@ -239,6 +268,8 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
   const [step, setStep] = useState<Step>();
   const [failed, setFailed] = useState<Step | "audioTimeout">();
   const [report, setReport] = useState<Report>();
+  const [probe, setProbe] = useState<QuickProbe | "">("");
+  const [runNumber, setRunNumber] = useState(0);
   useEffect(() => {
     setFailed(undefined); setReport(undefined); setStep(undefined);
     return () => {
@@ -248,10 +279,11 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
         onBusy(false);
       }
     };
-  }, [agent.id, agent.revision, settings.companyId, settings.userId, language, enabled, externalConsent, consentRoute, streamSpeech, earlyModel, onBusy]);
+  }, [agent.id, agent.revision, settings.companyId, settings.userId, language, enabled, externalConsent, consentRoute, streamSpeech, earlyModel, onBusy, probe]);
   async function run() {
     if (!enabled || active.current) return;
     const ctl = new AbortController();
+    setRunNumber(n => n + 1);
     active.current = ctl;
     let current: Step = "opening";
     const timer = window.setTimeout(() => ctl.abort(new Error("Timeout")), 110000);
@@ -259,7 +291,7 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
     try {
       const out = await checkPhone(studioPhoneApi(settings, agent), studioChatApi(settings, agent),
         agent.revision, language, externalConsent, ctl.signal, s => { current = s; if (active.current === ctl) setStep(s); },
-        consentRoute, streamSpeech, earlyModel);
+        consentRoute, streamSpeech, earlyModel, probe || undefined);
       if (active.current === ctl && !ctl.signal.aborted) setReport(out);
     } catch (e) {
       if (active.current !== ctl) return;
@@ -274,31 +306,43 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
     }
   }
   if (!enabled && !step) return null;
+  const stepLabel = (s: Step) => t(s === "opening" && probe ? "preparing" : s);
   return <div className="sp-check">
+    <label>{t("phrase")}
+      <select disabled={!!step} value={probe} onChange={e => setProbe(e.target.value as QuickProbe | "")}>
+        <option value="">{t("original")}</option>
+        {(["greeting", "soundCheck"] as const).map(key =>
+          <option key={key} value={key} lang={language}>{samples[language][key]}</option>)}
+      </select>
+    </label>
     <button className="as-secondary" type="button" onClick={() => step ? active.current?.abort() : void run()}>
       {t(step ? "cancel" : "start")}
     </button>
-    <p className="as-hint">{t("note")}</p>
+    <p className="as-hint">{t(probe ? "synthetic" : "note")}</p>
     <div aria-live="polite">
-      {step && <p role="status">{t(step)}…</p>}
-      {failed && <p role="alert">{failed === "audioTimeout" ? t(failed) : <>{t("failed")} · {t(failed)}</>}</p>}
+      {(step || failed || report) && <small>{t("check").replace("{n}", String(runNumber))}</small>}
+      {step && <p role="status">{stepLabel(step)}…</p>}
+      {failed && <p role="alert">{failed === "audioTimeout" ? t(failed) : <>{t("failed")} · {stepLabel(failed)}</>}</p>}
       {report && <>
-        <strong>{t(report.usedModel ? "complete" : "partial")}</strong>
+        <strong>{t(report.quickReply ? "quickComplete" : report.usedModel ? "complete" : "partial")}</strong>
         <section className="sp-metrics" aria-label={t("first")}>
           <p>{t("first")} <strong>{report.first} {t("ms")}</strong> · {t("target")}</p>
           <dl>
             <div><dt>{t("pause")}</dt><dd>{report.pause} {t("ms")}</dd></div>
             <div><dt>{t("stt")} · {report.fallback ? t("fallback") : "WebSocket"}</dt><dd>{report.stt} {t("ms")}</dd></div>
             <div><dt>{t("turn")}</dt><dd>{report.turn} {t("ms")}</dd></div>
-            <div><dt>{t(report.combined || report.speechLeadMs != null ? "wait" : "tts")}</dt><dd>{report.tts} {t("ms")}{report.cached && !report.combined && " · " + t("cached")}</dd></div>
+            <div><dt>{t(report.combined || report.speechLeadMs != null ? "wait" : "tts")}</dt>
+              <dd>{report.tts} {t("ms")}{!report.combined && (report.cached ? " · " + t("cached") :
+                report.quickReply && report.live ? " · " + t("live") : null)}</dd></div>
           </dl>
           <small>LLM {report.usedModel || report.model > 0 ? report.model + " " + t("ms") : "—"} · {t("full")} {report.full} {t("ms")}</small>
+          <QuickReplyNote kind={report.quickReply} />
           <EarlyModelNote timing={report} />
           {report.combined && <small>{t("combined")} · {t(report.cached ? "cached" : report.speechLeadMs != null ? "parallel" : "live")}</small>}
           {report.speechLeadMs != null && report.speechLeadMs > 0 &&
             <small>{t("overlap").replace("{ms}", String(report.speechLeadMs))}</small>}
           {!report.combined && report.speechLeadMs === 0 && <small>{t("early")}</small>}
-          <small>{t(report.earlyModelStatus ? "arrival" : "hint")}</small>
+          <small>{t(report.earlyModelStatus || report.quickReply ? "arrival" : "hint")}</small>
         </section>
         {report.heard && <p dir="auto">«{report.heard}»</p>}
         <p dir="auto">{report.answer}</p>

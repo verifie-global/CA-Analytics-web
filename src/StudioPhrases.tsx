@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { callStudio, StudioError, type AgentDraft, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
+import { callStudio, quickReplies, StudioError, type AgentDraft, type QuickReply, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
 import { studioMessages } from "./agentStudioMessages";
 import { useI18n } from "./i18n";
 import type { AppSettings } from "./types";
@@ -10,7 +10,15 @@ type StatusProps = { settings: AppSettings; agent: StudioAgent; onUnauthorized: 
 
 export function validPhrases(draft: AgentDraft) {
   const list = draft.commonPhrases ?? [];
-  return list.length <= 20 && list.every(({ text, language }) =>
+  if (list.length > 20) return false;
+  const assigned = new Set<string>();
+  for (const { language, quickReply } of list) {
+    if (quickReply == null) continue;
+    const key = language + "|" + quickReply;
+    if (!quickReplies.includes(quickReply) || assigned.has(key)) return false;
+    assigned.add(key);
+  }
+  return list.every(({ text, language }) =>
     draft.supportedLanguages.includes(language) && text.length <= 180 && /\p{L}/u.test(text) &&
     !/[{}<>[\]•\p{Cc}]/u.test(text) && !/(?:\d[\s().-]*){7,}|\S+@\S+\.\S+|(?:bearer\s+|sk-|api[_-]?key\s*[:=]\s*)[\w./+=-]+/i.test(text)) &&
     new Set(list.map(p => p.language + "|" + p.text.trim().normalize())).size === list.length;
@@ -98,9 +106,18 @@ export function StudioPhrases({ draft, change, disabled }: {
   const list = draft.commonPhrases ?? [];
   const [language, setLanguage] = useState<StudioLanguage>(draft.defaultLanguage);
   function add(text = "") { change({ commonPhrases: [...list, { language, text }] }); }
+  function taken(index: number, code: StudioLanguage, kind?: QuickReply) {
+    return !!kind && list.some((p, i) => i !== index && p.language === code && p.quickReply === kind);
+  }
+  function assign(index: number, value: string) {
+    const quickReply = quickReplies.find(kind => kind === value);
+    change({ commonPhrases: list.map((p, i) => i !== index ? p :
+      quickReply ? { ...p, quickReply } : { language: p.language, text: p.text }) });
+  }
   return <fieldset className="as-fields" disabled={disabled}>
     <div className="as-row"><h3>{t("phrases")}</h3><small>{list.length} / 20</small></div>
     <p className="as-hint">{t("phraseHint")}</p>
+    <p className="as-hint">{t("quickReplyHint")}</p>
     <div className="as-actions">
       <select aria-label={t("messageLanguage")} value={language} onChange={e => setLanguage(e.target.value as StudioLanguage)}>
         {draft.supportedLanguages.map(code => <option key={code} value={code}>{t(code)}</option>)}
@@ -114,15 +131,27 @@ export function StudioPhrases({ draft, change, disabled }: {
       })}
     </div>
     {list.map((item, index) => <div className="as-phrase-row" key={index}>
-      <select aria-label={t("messageLanguage") + " " + (index + 1)} value={item.language}
-        onChange={event => change({ commonPhrases: list.map((p, i) => i !== index ? p :
-          { ...p, language: event.target.value as StudioLanguage }) })}>
-        {[...new Set([item.language, ...draft.supportedLanguages])].map(code =>
-          <option key={code} value={code}>{t(code)}</option>)}
-      </select>
-      <input aria-label={t("phraseLine") + " " + (index + 1)} lang={item.language} maxLength={180}
-        value={item.text} placeholder={t("phraseLine")} onChange={e => change({
-          commonPhrases: list.map((p, i) => i === index ? { ...p, text: e.target.value } : p) })} />
+      <label>{t("messageLanguage")}
+        <select aria-label={t("messageLanguage") + " " + (index + 1)} value={item.language}
+          onChange={event => change({ commonPhrases: list.map((p, i) => i !== index ? p :
+            { ...p, language: event.target.value as StudioLanguage }) })}>
+          {[...new Set([item.language, ...draft.supportedLanguages])].map(code =>
+            <option key={code} value={code} disabled={taken(index, code, item.quickReply)}>{t(code)}</option>)}
+        </select>
+      </label>
+      <label>{t("quickReply")}
+        <select aria-label={t("quickReply") + " " + (index + 1)} value={item.quickReply ?? ""}
+          onChange={e => assign(index, e.target.value)}>
+          <option value="">{t("audioOnly")}</option>
+          {quickReplies.map(kind => <option key={kind} value={kind}
+            disabled={taken(index, item.language, kind)}>{t(kind)}</option>)}
+        </select>
+      </label>
+      <label className="as-phrase-text">{t("phraseLine")}
+        <input aria-label={t("phraseLine") + " " + (index + 1)} lang={item.language} maxLength={180}
+          value={item.text} placeholder={t("phraseLine")} onChange={e => change({
+            commonPhrases: list.map((p, i) => i === index ? { ...p, text: e.target.value } : p) })} />
+      </label>
       <button type="button" aria-label={t("phraseDelete") + " " + (index + 1)}
         onClick={() => change({ commonPhrases: list.filter((_, i) => i !== index) })}>×</button>
     </div>)}
