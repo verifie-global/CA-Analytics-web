@@ -3,7 +3,7 @@ import { callStudio, type StudioAgent, type StudioLanguage } from "./agentStudio
 import type { FlowKind } from "./studioFlowModel";
 import { claimPhonePcm, hasPhonePcm, phoneScope } from "./studioPhonePcm";
 
-export type ChatOptions = { consentRoute?: string|null; agentRevision:number; workflowRevision:number; workflowValid:boolean; knowledgeReady?:boolean; llmReady:boolean; model:string|null; external:boolean; provider:string|null; reason:string|null; voiceReady?:boolean; voiceReason?:string|null; voiceEngine?:string|null; };
+export type ChatOptions = { serverCheck?: boolean; consentRoute?: string|null; agentRevision:number; workflowRevision:number; workflowValid:boolean; knowledgeReady?:boolean; llmReady:boolean; model:string|null; external:boolean; provider:string|null; reason:string|null; voiceReady?:boolean; voiceReason?:string|null; voiceEngine?:string|null; };
 export type ChatStart = { agentRevision:number; workflowRevision:number; mode:"workflow"|"conversation"; language:StudioLanguage; useLlm:boolean; externalConsent:boolean; voiceConsent?:boolean };
 export type CallScenario = "ring" | "immediate" | "abandon";
 export type IncomingResult = {

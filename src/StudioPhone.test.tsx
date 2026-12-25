@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StudioPhone from "./StudioPhone";
 import type { AppSettings } from "./types";
-import { AsrRelayNote, EarlyModelNote, QuickReplyNote } from "./StudioPhoneCheck";
+import { AsrRelayNote, EarlyModelNote, QuickReplyNote, StudioPhoneCheck } from "./StudioPhoneCheck";
 import { newAgentDraft, type QuickReply, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
 import { readSpeechTiming, type ChatOptions, type ChatReply } from "./studioChatApi";
 import { phoneText } from "./studioPhoneMessages";
@@ -57,7 +57,7 @@ const appear = (name: string) => screen.findByRole("button", { name }, { timeout
 
 type Request = { url: string; signal: AbortSignal; data?: Record<string, unknown> };
 function mount(event: (input: PhoneEvent & { sequence: number }) => Response | Promise<Response>, opts = options,
-  initial = ring, speech?: () => Response, session: AppSettings = settings) {
+  initial = ring, speech?: () => Response, session: AppSettings = settings, server?: () => Response | Promise<Response>) {
   const calls: Request[] = [];
   const onUnauthorized = vi.fn();
   const onDirtyChange = vi.fn();
@@ -67,6 +67,7 @@ function mount(event: (input: PhoneEvent & { sequence: number }) => Response | P
     calls.push({ url: path, signal: init.signal!, data });
     if (path.endsWith("/chat")) return ok(opts);
     if (path.endsWith("/listen")) return ok({ticket: "test-only"});
+    if (path.endsWith("/phone/server-check") && server) return server();
     if (path.endsWith("/phone/start")) return ok(initial);
     if (path.endsWith("/phone/event")) return event(data);
     if (path.endsWith("/speak") && speech) return speech();
@@ -271,6 +272,86 @@ describe("Studio phone simulator", () => {
   const prepareWorkflow = () => screen.queryByRole("checkbox", { name: /Prepare fixed workflow/ }) as HTMLInputElement | null;
   const externalConsent = () => fireEvent.click(screen.getByRole("checkbox", { name: /I agree to send test messages/ }));
   const toggleVoice = () => fireEvent.click(screen.getByRole("checkbox", { name: /Enable voice/ }));
+
+  const serverResult = {
+    totalMs: 873, pauseMs: 315, asrMs: 163, replyMs: 335, audioMs: 60, fullMs: 1050,
+    modelMs: 547, cacheHits: 2, contextMs: 320, stopToFinalMs: 161, source: "live",
+    transcript: "Ноутбук сильно нагревается.", reply: "Всё верно?", reused: true, early: "reused:endpoint",
+  };
+  const serverButton = "Check on server";
+  const readyForServer = async () => {
+    await chooseHybrid();
+    fireEvent.change(screen.getByLabelText("Call language"), { target: { value: "ru" } });
+    externalConsent();
+    toggleVoice();
+    fireEvent.click(prepareWorkflow()!);
+    expect(screen.queryByText(serverButton)).toBeNull();
+    fireEvent.click(early()!);
+  };
+
+  it("sends only the selected synthetic server probe once with consent, and keeps local results separate", async () => {
+    const mic = vi.spyOn(microphone, "openVoiceMic");
+    const { calls } = mount(() => ok(answered), { ...gemini, serverCheck: true }, ring, undefined, settings, () => ok(serverResult));
+    await readyForServer();
+    fireEvent.change(screen.getByLabelText("Test phrase"), { target: { value: "detailedIssue" } });
+    expect(calls.every(c => !c.data)).toBe(true);
+    click(serverButton);
+    const report = await screen.findByRole("region", { name: "Server check" });
+    expect(report.textContent).toContain("873 ms");
+    expect(report.textContent).toContain("Model lookahead 320 ms");
+    expect(report.textContent).toContain("LLM 547 ms");
+    expect(report.textContent).toContain("Reused test audio");
+    expect(screen.getByText("Всё верно?")).toBeTruthy();
+    expect(screen.queryByText(/Under 1 s in recent checks/)).toBeNull();
+    expect(calls.filter(c => c.data).map(c => [c.url, c.data])).toEqual([
+      ["/api/companies/7/agent-studio/agents/test-agent/chat/phone/server-check", {
+        mode: "hybrid", workflowRevision: 2, agentRevision: 3, direction: "inbound", language: "ru",
+        voiceConsent: true, useLlm: true, externalConsent: true, consentRoute: gemini.consentRoute,
+        earlyModel: true, prepareWorkflow: true, quickProbe: "detailedIssue",
+      }],
+    ]);
+    expect(mic).not.toHaveBeenCalled();
+    fireEvent.click(early()!);
+    expect(screen.queryByText("Всё верно?")).toBeNull();
+    expect(screen.queryByText(serverButton)).toBeNull();
+  });
+
+  it("does not offer the server test without explicit server support", async () => {
+    mount(() => ok(answered), gemini);
+    await readyForServer();
+    expect(button("Check without microphone").disabled).toBe(false);
+    expect(screen.queryByText(serverButton)).toBeNull();
+  });
+
+  it("aborts the server check without retrying or rendering late results", async () => {
+    let finish!: (r: Response) => void;
+    const { calls } = mount(() => ok(answered), { ...gemini, serverCheck: true }, ring, undefined, settings,
+      () => new Promise(resolve => { finish = resolve; }));
+    await readyForServer();
+    click(serverButton);
+    expect(button("Simulate call").disabled).toBe(true);
+    expect(screen.queryByText("Check without microphone")).toBeNull();
+    expect(screen.queryByText(serverButton)).toBeNull();
+    click("Stop check");
+    expect(calls.at(-1)?.signal.aborted).toBe(true);
+    await act(async () => finish(ok(serverResult)));
+    expect(button(serverButton).disabled).toBe(false);
+    expect(screen.queryByText("Всё верно?")).toBeNull();
+    expect(calls.filter(c => c.data)).toHaveLength(1);
+  });
+
+  it.each([["ru", "Проверить на сервере", "Серверная проверка"], ["hy", "Ստուգել սերվերում", "Ստուգում սերվերում"]] as const)(
+    "localizes server measurements in %s", async (locale, label, heading) => {
+      ui.locale = locale;
+      vi.stubGlobal("fetch", vi.fn(() => ok(serverResult)));
+      render(<StudioPhoneCheck settings={settings} agent={agent} language={locale} enabled externalConsent
+        consentRoute={gemini.consentRoute!} streamSpeech earlyModel workflowRevision={2} hybrid prepareWorkflow serverCheck
+        onBusy={vi.fn()} onUnauthorized={vi.fn()} />);
+      click(label);
+      const report = await screen.findByRole("region", { name: heading });
+      expect(report.textContent).toContain(phoneText(locale)("hits"));
+      expect(report.textContent).not.toContain("Reply preparation");
+    });
 
   it.each([{ workflowValid: false }, { workflowRevision: 0 }, { llmReady: false }, { external: false },
     { provider: "other" }, { model: "other" }, { consentRoute: null }, { consentRoute: "different" }])(

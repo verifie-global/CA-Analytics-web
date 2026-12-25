@@ -532,6 +532,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
           workflowRevision={conversation ? undefined : options.workflowRevision}
           enabled={canStart && withVoice && (!conversation || useLlm) && pending === undefined}
           hybrid={hybrid} prepareWorkflow={prepareWorkflow}
+          serverCheck={direction === "inbound" && options.serverCheck === true}
           externalConsent={external && consent} consentRoute={conversation || hybrid ? options.consentRoute ?? undefined : undefined}
           streamSpeech={streamSpeech} earlyModel={earlyModel}
           onBusy={setChecking} onUnauthorized={onUnauthorized} />}
