@@ -132,7 +132,8 @@ describe("embeddable Agent Studio chat", () => {
     button("Confirm").click();
     await flush();
     expect(body(2).action).toBe("accepted");
-    expect(root.textContent).toContain("real change");
+    expect(find(".warning").textContent).toContain("Outside a simulation");
+    expect(find(".warning").textContent).toContain("real change");
     expect(root.querySelector("textarea")).toBeNull();
     button("Minimize chat").click();
     button("Chat with us").click();
