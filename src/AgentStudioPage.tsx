@@ -186,7 +186,7 @@ function SettingsFields({ draft, change }: FieldsProps) {
       <label>{t("voice")}
         <select value={draft.voiceEngine} onChange={e => change({ voiceEngine: e.target.value as AgentDraft["voiceEngine"] })}>
           <option value="company">{t("companyDefault")}</option>
-          <option value="pocket">Pocket TTS</option><option value="higgs">Higgs TTS</option>
+          <option value="pocket">TTS Engine</option><option value="higgs">Higgs TTS</option>
         </select>
       </label>
     </div>

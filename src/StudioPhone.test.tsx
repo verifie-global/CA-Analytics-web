@@ -317,7 +317,7 @@ describe("Studio phone simulator", () => {
     expect(prepareWorkflow()).toBeNull();
     toggleVoice();
     expect(prepareWorkflow()?.checked).toBe(false);
-    expect(screen.getByText(/Pocket may charge.*never played/)).toBeTruthy();
+    expect(screen.getByText(/TTS Engine may charge.*never played/)).toBeTruthy();
     fireEvent.click(prepareWorkflow()!);
     toggleVoice();
     toggleVoice();
@@ -727,7 +727,7 @@ describe("Studio phone simulator", () => {
     await details.findByText("Request to sound");
     for (const label of ["Send to text", "Request to headers", "Request to first PCM block", "Request to sound"])
       expect(details.getByText(label).nextElementSibling?.textContent).toMatch(/^\d+ ms$/);
-    expect(details.getByText("Pocket headers").nextElementSibling?.textContent).toBe("23 ms");
+    expect(details.getByText("TTS Engine headers").nextElementSibling?.textContent).toBe("23 ms");
     expect(details.getByText("First speech frame").nextElementSibling?.textContent).toBe("50 ms");
     expect(details.getByText("Cache hits").nextElementSibling?.textContent).toBe("1");
     expect(closed).not.toHaveBeenCalled();

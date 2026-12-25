@@ -42,9 +42,9 @@ const labels = {
   sending: ["Transcribing…", "Распознаю речь…", "Ճանաչում եմ խոսքը…"],
   preparing: ["Preparing audio…", "Готовлю озвучку…", "Պատրաստում եմ ձայնը…"],
   playing: ["Playing reply", "Агент говорит", "Գործակալը խոսում է"],
-  audioTimeout: ["Pocket did not return speech within 3 seconds. You can read the reply in the chat.",
-    "За 3 секунды от Pocket не поступила речь. Ответ доступен в чате.",
-    "Pocket-ից 3 վայրկյանում խոսք չստացվեց։ Պատասխանը կարող եք կարդալ զրույցում։"],
+  audioTimeout: ["TTS Engine did not return speech within 3 seconds. You can read the reply in the chat.",
+    "За 3 секунды от TTS Engine не поступила речь. Ответ доступен в чате.",
+    "TTS Engine-ից 3 վայրկյանում խոսք չստացվեց։ Պատասխանը կարող եք կարդալ զրույցում։"],
   quiet: ["No speech detected. Try again.", "Речь не распознана. Повторите попытку.", "Խոսք չի հայտնաբերվել։ Փորձեք կրկին։"],
   mic: ["Check microphone access or type a message.", "Проверьте доступ к микрофону или напишите сообщение.", "Ստուգեք խոսափողի թույլտվությունը կամ գրեք հաղորդագրություն։"],
   retry: ["Voice is unavailable. Continue by typing.", "Голос недоступен. Можно продолжить текстом.", "Ձայնը հասանելի չէ։ Շարունակեք գրելով։"],
@@ -65,7 +65,7 @@ export function VoiceConsent({options, enabled, disabled, change}: {
     <label className="as-check">
       <input type="checkbox" checked={enabled} disabled={disabled} onChange={e => change(e.target.checked)}
         aria-describedby="sc-voice-disclosure" />
-      {t("consent")} · {options.voiceEngine === "higgs" ? "Higgs" : "Pocket"}
+      {t("consent")} · {options.voiceEngine === "higgs" ? "Higgs" : "TTS Engine"}
     </label>
     <small id="sc-voice-disclosure">{t("disclosure")}</small>
   </div>;
