@@ -181,6 +181,7 @@ const words:Record<string,[string,string,string]>={
   bar:["Bars","Սյուներ","Столбцы"],
   chart:["Chart type","Գրաֆիկի տեսակ","Тип графика"],
   callsWith:["Calls flagged","Նշված զանգեր","Отмеченные звонки"],
+  filters:["Filters","Զտիչներ","Фильтры"],
   agentFilter:["Agent","Աշխատակից","Оператор"],
   scoredCalls:["Scored calls","Գնահատված զանգեր","Оценено звонков"],
   shareOfCalls:["Share of calls","Զանգերի բաժինը","Доля звонков"],

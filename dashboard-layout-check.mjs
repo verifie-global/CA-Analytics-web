@@ -50,7 +50,14 @@ try{
      kpiValues:[...document.querySelectorAll(".db-reading strong")].map(n=>Math.round(n.getBoundingClientRect().y))};
    });
    console.log("SCREEN",width,JSON.stringify(metrics));
-   assert.ok(metrics.width<=width&&metrics.firstTop<height);
+   assert.ok(metrics.width<=width&&metrics.firstTop<height&&metrics.clipped.length===0);
+   if(width<=390){
+    assert.ok(metrics.minutes<=height);
+    await page.getByRole("button",{name:"Filters",exact:true}).click();
+    assert.ok(await page.getByLabel("Agent",{exact:true}).isVisible());
+    await page.getByRole("button",{name:"Filters",exact:true}).click();
+    assert.equal(await page.getByLabel("Agent",{exact:true}).isVisible(),false);
+   }
    if(width===1366||width===390){
     const data=(await page.screenshot({type:"jpeg",quality:67})).toString("base64");
     for(let i=0;i<data.length;i+=3000)console.log("SHOT"+width+" "+data.slice(i,i+3000));

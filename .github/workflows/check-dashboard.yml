@@ -17,6 +17,7 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm run build
+      - run: npm test -- src/DashboardPage.test.tsx src/App. src/AlertsPage.test.tsx src/AlertLinks.test.tsx src/ChurnPanel.test.tsx --maxWorkers=2
       - run: npm install --no-save --ignore-scripts playwright-core@1.55.0
       - name: Check dashboard rendering against synthetic calls
         run: |

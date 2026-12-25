@@ -317,7 +317,8 @@ body:has(.db-tv) { overflow:hidden; }
   .app-shell:has(.db-page) .topbar { flex-wrap:nowrap; gap:.55rem; }
   .app-shell:has(.db-page) .topbar-search { flex:1 1 0; }
   .app-shell:has(.db-page) .topbar-user { flex-shrink:0; gap:.5rem; max-width:48%; }
-  .app-shell:has(.db-page) .topbar-user-text { max-width:18vw; overflow-wrap:anywhere; }
+  .app-shell:has(.db-page) .topbar-user-text { max-width:22vw; }
+  .app-shell:has(.db-page) .topbar-user-text strong { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:.78rem; }
 }
 @container dashboard (max-width:890px) {
   .db-page .db-grid .db-tile:not(.db-small) { grid-column:1/-1!important; }
@@ -350,7 +351,7 @@ body:has(.db-tv) { overflow:hidden; }
 }
 @container dashboard (min-width:301px) and (max-width:480px) {
   .db-page .db-grid { gap:.6rem; }
-  .db-page .db-kpi-label { min-height:3.35rem; line-height:1.25; }
+  .db-page .db-kpi-label { min-height:3.55rem; line-height:1.25; font-size:.8rem; }
   .db-page .db-reading { flex-direction:column; align-items:start; justify-content:start; }
   .db-page .db-context { flex-direction:row; align-items:center; font-size:.73rem; gap:.32rem; }
   .db-page .db-foot, .db-page button.db-minutes {
@@ -362,4 +363,24 @@ body:has(.db-tv) { overflow:hidden; }
 }
 @container dashboard (max-width:300px) {
   .db-page .db-filters, .db-page .db-nav { grid-template-columns:minmax(0,1fr); }
+}
+
+.db-page .db-mobile-scope, .db-page .db-selected-filters { display:none; }
+@container dashboard (max-width:620px) {
+  .db-page .db-mobile-scope {
+    display:flex; justify-content:space-between; gap:.55rem; grid-column:1/-1;
+    align-items:center; font-size:.77rem; color:var(--db-muted); text-align:right;
+  }
+  .db-page .db-mobile-scope button {
+    display:flex; align-items:center; flex:none; gap:.35rem; padding:.35rem .5rem;
+    background:var(--surface); color:var(--blue-ink); font:500 .8rem var(--font-sans);
+    min-height:40px; border:0; border-radius:8px;
+  }
+  .db-page .db-mobile-scope button[aria-expanded=true] { background:var(--blue-soft); }
+  .db-page .db-selected-filters { display:block; grid-column:1/-1; font-size:.8rem; color:var(--blue-ink); }
+  .db-page .db-filters[data-expanded=false] :is(.db-extra,.db-sub) { display:none; }
+  .db-page .db-filters .db-extra { grid-column:1/-1; }
+  .db-page .db-filters { padding-block:.65rem; gap:.5rem; }
+  .db-page .db-filters .db-date-field input { padding-inline:.25rem; }
+  .db-page .db-nav button { min-height:44px; }
 }
