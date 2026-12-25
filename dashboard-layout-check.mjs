@@ -64,7 +64,7 @@ try{
        const x=Math.min(...rects.map(b=>b.left)),y=Math.min(...rects.map(b=>b.top));
        return {x:x+window.scrollX,y:y+window.scrollY,width:Math.max(...rects.map(b=>b.right))-x,height:Math.max(...rects.map(b=>b.bottom))-y};
      });
-     const data=(await page.screenshot({clip,type:"jpeg",quality:80})).toString("base64");
+     const data=(await page.screenshot({clip,fullPage:true,type:"jpeg",quality:80})).toString("base64");
      for(let i=0;i<data.length;i+=3000)console.log("SHOT"+width+" "+data.slice(i,i+3000));
    }
  }
