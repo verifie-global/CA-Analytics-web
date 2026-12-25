@@ -6,14 +6,15 @@ import { studioMessages } from "./agentStudioMessages";
 import { studioChatApi, type SpeechTiming } from "./studioChatApi";
 import { phoneText } from "./studioPhoneMessages";
 import type { AsrRelayTiming } from "./studioAsr";
-import { earlyModelTiming, studioPhoneApi, type EarlyModelTiming, type QuickProbe } from "./studioPhoneApi";
+import { earlyModelTiming, geminiRoute, studioPhoneApi, type EarlyModelTiming, type QuickProbe } from "./studioPhoneApi";
 import { locales } from "./studioFlowModel";
 import { samplesOf } from "./studioSpeechCheck";
 import { preparePhoneReplay, replayPhoneSpeech } from "./studioPhoneReplay";
 import { readPhoneSignal } from "./studioPhoneSignal";
 import { hasPhonePcm, PhoneAudioTimeout } from "./studioPhonePcm";
 
-type Props = {
+type WorkflowOptions = { hybrid?: boolean; prepareWorkflow?: boolean };
+type Props = WorkflowOptions & {
   workflowRevision?: number;
   settings: AppSettings; agent: StudioAgent; language: StudioLanguage; enabled: boolean; externalConsent: boolean; consentRoute?: string;
   streamSpeech: boolean; earlyModel: boolean; onBusy: (busy: boolean) => void; onUnauthorized: () => void;
@@ -31,6 +32,9 @@ const strings = {
   workflow: ["This check sends a synthesized phrase through speech recognition and the saved workflow without a microphone or language model. Speech charges may apply.",
     "Синтезированная фраза проходит распознавание и сохранённый сценарий без микрофона и языковой модели. Возможна плата за обработку речи.",
     "Սինթեզված խոսքը ճանաչվում է և փոխանցվում պահպանված սցենարին՝ առանց խոսափողի կամ լեզվային մոդելի։ Խոսքի մշակումը կարող է վճարովի լինել։"],
+  hybrid: ["This check sends a synthesized phrase through speech recognition and the saved workflow with Gemini. Voice and model charges may apply.",
+    "Синтезированная фраза проходит распознавание и сохранённый сценарий с Gemini. Возможна плата за обработку речи и модель.",
+    "Սինթեզված խոսքը ճանաչվում է և փոխանցվում Gemini-ով աշխատող պահպանված սցենարին։ Խոսքի և մոդելի ծառայությունները կարող են վճարովի լինել։"],
   workflowComplete: ["Speech recognition and workflow reply audio verified",
     "Распознавание и озвучка ответа сценария проверены", "Խոսքի ճանաչումը և սցենարի պատասխանի ձայնը ստուգված են։"],
   recent: ["Under 1 s in recent checks, including failures", "Менее 1 с в последних проверках, включая неудачные",
@@ -235,7 +239,7 @@ type Step = "opening" | "speech" | "model" | "voice";
 // Only a fixed synthetic probe can be repeated. Scope the samples to this
 // mounted simulator and reset them on identity, consent or settings changes.
 type ProbeCache = {
-  clip?: { workflowRevision?: number; probe: QuickProbe; language: StudioLanguage; revision: number; until: number; frames: Float32Array };
+  clip?: { workflowRevision?: number; hybrid: boolean; probe: QuickProbe; language: StudioLanguage; revision: number; until: number; frames: Float32Array };
 };
 
 // Diagnostic only. Never use expected words to replace or route a transcript.
@@ -265,16 +269,21 @@ type Report = EarlyModelTiming & {
 export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio: ReturnType<typeof studioChatApi>,
     revision: number, language: StudioLanguage, externalConsent: boolean, signal: AbortSignal, stage: (step: Step) => void,
     consentRoute?: string, streamSpeech = false, earlyModel = false, quickProbe?: QuickProbe,
-    cache?: ProbeCache, workflowRevision?: number): Promise<Report> {
+    cache?: ProbeCache, workflowRevision?: number, { hybrid = false, prepareWorkflow = false }: WorkflowOptions = {}): Promise<Report> {
   stage("opening");
   const guided = workflowRevision !== undefined;
   const probe = guided ? "deviceIssue" : quickProbe;
-  const early = !guided && earlyModel && streamSpeech && externalConsent && consentRoute === "openrouter/google/gemini-3.5-flash-lite";
+  const modelMode = !guided || hybrid;
+  const authorized = streamSpeech && externalConsent && consentRoute === geminiRoute;
+  if (hybrid && (!guided || workflowRevision <= 0 || !authorized)) throw new Error("Invalid hybrid check");
+  const early = modelMode && earlyModel && authorized;
+  const start = { agentRevision: revision, direction: "inbound", language, voiceConsent: true } as const;
   const ring = await phone.start(signal, guided ? {
-    mode: "workflow", agentRevision: revision, workflowRevision, direction: "inbound",
-    language, voiceConsent: true, quickProbe: "deviceIssue"
-  } : { mode: "conversation", agentRevision: revision, workflowRevision: 0,
-    direction: "inbound", language, voiceConsent: true, useLlm: true, externalConsent,
+    ...start, workflowRevision, quickProbe: "deviceIssue",
+    ...(prepareWorkflow ? { prepareWorkflow: true as const } : {}),
+    ...(hybrid ? { mode: "hybrid" as const, useLlm: true as const, externalConsent: true as const, consentRoute: geminiRoute,
+      ...(early ? { earlyModel: true as const } : {}) } : { mode: "workflow" as const }),
+  } : { ...start, mode: "conversation", workflowRevision: 0, useLlm: true, externalConsent,
     ...(quickProbe ? { quickProbe } : {}),
     ...(early ? { earlyModel: true as const } : {}),
     ...(externalConsent && consentRoute ? { consentRoute } : {}) });
@@ -289,7 +298,8 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     const ticketAt = performance.now();
     const take = preparePhoneReplay(audio, answered.reply, delivery.signal);
     const clip = cache?.clip;
-    const reuse = probe && clip && clip.probe === probe && clip.workflowRevision === workflowRevision && clip.language === language &&
+    const reuse = probe && clip && clip.probe === probe && clip.workflowRevision === workflowRevision &&
+      clip.hybrid === hybrid && clip.language === language &&
       clip.revision === revision && clip.until > ticketAt ? clip : undefined;
     let frames: Float32Array;
     if (reuse) frames = reuse.frames;
@@ -316,7 +326,8 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     const recognized = performance.now();
     stage("model");
     const result = await (pending ?? phone.event(signal, answered, { kind: "speech", value: text,
-      ...(guided ? { preSpeak: true as const } : streamSpeech && externalConsent && consentRoute ? { streamSpeech: true } : {}) }));
+      ...(guided ? { preSpeak: true as const } : {}),
+      ...(modelMode && streamSpeech && externalConsent && consentRoute ? { streamSpeech: true } : {}) }));
     signal.throwIfAborted();
     const reply = result.reply;
     if (!reply?.messages.length || result.state === "transferring") throw new Error("No spoken reply");
@@ -330,7 +341,7 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
       cached = source === "prepared";
       live = source === "live";
       // A prefetched phrase can be discarded. Only the audio response confirms it was used.
-      if (!guided && source === "overlap") {
+      if (modelMode && source === "overlap") {
         const lead = result.speechLeadMs;
         speechLeadMs = lead != null && Number.isSafeInteger(lead) && lead > 0 ? lead : 0;
       }
@@ -352,14 +363,14 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
       : undefined;
     signal.throwIfAborted();
     if (cache && probe && !reuse)
-      cache.clip = { probe, language, revision, workflowRevision, until: performance.now() + 120_000, frames };
+      cache.clip = { probe, language, revision, workflowRevision, hybrid, until: performance.now() + 120_000, frames };
     return { first, pause, stt: recognizedAt - pause, turn: requestedAt - recognizedAt, fallback, asrTiming,
       segmentMs, draftMs, relay: fallback ? undefined : relay, reusedInput: !!reuse,
       mismatch: !!probe && probeWords(text) !== probeWords(samples[language][probe]),
-      ...(guided ? { serverFinal: result.serverFinal } : earlyModelTiming(result, early)),
-      quickReply: !guided && reply.source === "local" && result.quickReply && quickReplies.includes(result.quickReply)
+      ...earlyModelTiming(early ? result : { serverFinal: result.serverFinal }, guided || early),
+      quickReply: modelMode && reply.source === "local" && result.quickReply && quickReplies.includes(result.quickReply)
         ? result.quickReply : undefined,
-      model: guided ? 0 : reply.llmMs, tts, full: Math.max(full, tts), usedModel: !guided && reply.source === "llm",
+      model: modelMode ? reply.llmMs : 0, tts, full: Math.max(full, tts), usedModel: modelMode && reply.source === "llm",
       cached, live, speechLeadMs, server,
       combined: hasPhonePcm(reply), heard: reply.visitorEcho ?? "", answer: reply.messages.join(" ") };
   } finally {
@@ -370,10 +381,11 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
 }
 
 export function StudioPhoneCheck({ settings, agent, language, enabled, externalConsent, consentRoute, streamSpeech, earlyModel,
-    workflowRevision, onBusy, onUnauthorized }: Props) {
+    workflowRevision, hybrid = false, prepareWorkflow = false, onBusy, onUnauthorized }: Props) {
   const { locale } = useI18n();
   const phoneLabel = phoneText(locale);
   const guided = workflowRevision !== undefined;
+  const workflowOnly = guided && !hybrid;
   const t = (key: keyof typeof strings) => strings[key][locales[locale]];
   const active = useRef<AbortController | null>(null);
   const [step, setStep] = useState<Step>();
@@ -395,7 +407,8 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
       }
     };
   }, [agent.id, agent.companyId, agent.revision, settings.baseUrl, settings.companyId, settings.userId, settings.accessToken,
-    settings.apiToken, language, enabled, externalConsent, consentRoute, streamSpeech, earlyModel, onBusy, probe, workflowRevision]);
+    settings.apiToken, language, enabled, externalConsent, consentRoute, streamSpeech, earlyModel, onBusy, probe, workflowRevision,
+    hybrid, prepareWorkflow]);
   async function run() {
     if (!enabled || active.current) return;
     const ctl = new AbortController();
@@ -407,7 +420,7 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
     try {
       const out = await checkPhone(studioPhoneApi(settings, agent), studioChatApi(settings, agent),
         agent.revision, language, externalConsent, ctl.signal, s => { current = s; if (active.current === ctl) setStep(s); },
-        consentRoute, streamSpeech, earlyModel, probe || undefined, cache.current, workflowRevision);
+        consentRoute, streamSpeech, earlyModel, probe || undefined, cache.current, workflowRevision, { hybrid, prepareWorkflow });
       if (active.current === ctl && !ctl.signal.aborted) {
         setReport(out);
         setHistory(previous => recentChecks(previous, out.first));
@@ -438,14 +451,14 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
     <button className="as-secondary" type="button" onClick={() => step ? active.current?.abort() : void run()}>
       {t(step ? "cancel" : "start")}
     </button>
-    <p className="as-hint">{t(guided ? "workflow" : probe ? "synthetic" : "note")}</p>
+    <p className="as-hint">{t(hybrid ? "hybrid" : guided ? "workflow" : probe ? "synthetic" : "note")}</p>
     <div aria-live="polite">
       {!!history.length && <small>{t("recent")} · {history.filter(Boolean).length}/{history.length}</small>}
       {(step || failed || report) && <small>{t("check").replace("{n}", String(runNumber))}</small>}
       {step && <p role="status">{stepLabel(step)}…</p>}
       {failed && <p role="alert">{failed === "audioTimeout" ? t(failed) : <>{t("failed")} · {stepLabel(failed)}</>}</p>}
       {report && <>
-        <strong>{t(guided ? "workflowComplete" : report.quickReply ? "quickComplete" : report.usedModel ? "complete" : "partial")}</strong>
+        <strong>{t(workflowOnly ? "workflowComplete" : report.quickReply ? "quickComplete" : report.usedModel ? "complete" : "partial")}</strong>
         <section className="sp-metrics" aria-label={t("first")}>
           <p>{t("first")} <strong>{report.first} {t("ms")}</strong> · {t("target")}</p>
           <dl>
@@ -457,7 +470,7 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
                 report.quickReply && report.live ? " · " + t("live") : null)}</dd></div>
           </dl>
           <small>{t("afterAsr")} {report.turn + report.tts} {t("ms")}</small>
-          <small>{!guided && <>LLM {report.usedModel || report.model > 0 ? report.model + " " + t("ms") : "—"} · </>}{t("full")} {report.full} {t("ms")}</small>
+          <small>{!workflowOnly && <>LLM {report.usedModel || report.model > 0 ? report.model + " " + t("ms") : "—"} · </>}{t("full")} {report.full} {t("ms")}</small>
           {report.server && <details className="sp-timing">
             <summary>{phoneLabel("speechTiming")}</summary>
             <small>{phoneLabel("synthesisClock")}</small>
@@ -486,7 +499,7 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
           {report.speechLeadMs != null && report.speechLeadMs > 0 &&
             <small>{t("overlap").replace("{ms}", String(report.speechLeadMs))}</small>}
           {!report.combined && report.speechLeadMs === 0 && <small>{t("early")}</small>}
-          <small>{t(guided || !report.usedModel || report.earlyModelStatus || report.quickReply ? "arrival" : "hint")}</small>
+          <small>{t(workflowOnly || !report.usedModel || report.earlyModelStatus || report.quickReply ? "arrival" : "hint")}</small>
         </section>
         {report.heard && <p dir="auto">«{report.heard}»</p>}
         <p dir="auto">{report.answer}</p>

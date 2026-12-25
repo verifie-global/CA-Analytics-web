@@ -3,6 +3,17 @@ import { locales } from "./studioFlowModel";
 
 const labels = {
   title: ["Phone simulator", "Симулятор звонков", "Զանգի սիմուլյատոր"],
+  hybrid: ["Workflow + Gemini", "Сценарий + Gemini", "Սցենար + Gemini"],
+  hybridHint: ["Gemini helps the agent follow the saved workflow. Only simulated API actions are available.",
+    "Gemini помогает агенту вести диалог по сохранённому сценарию. Действия через API только имитируются.",
+    "Gemini-ն օգնում է զրույցը վարել պահպանված սցենարով։ API-ի գործողությունները միայն նմանակվում են։"],
+  pocketOnly: ["Voice in this mode requires Pocket.", "Для озвучки в этом режиме нужен Pocket.",
+    "Այս ռեժիմում ձայնարկման համար անհրաժեշտ է Pocket։"],
+  prepareWorkflow: ["Prepare fixed workflow phrases in advance", "Заранее озвучить готовые фразы сценария",
+    "Նախապես ձայնարկել սցենարի պատրաստի արտահայտությունները"],
+  prepareHint: ["At the start of a call or check, Pocket may charge for synthesizing phrases even if they are never played.",
+    "При запуске звонка или проверки Pocket может взимать плату за синтез фраз, даже если они не прозвучат.",
+    "Զանգը կամ ստուգումը սկսելիս Pocket-ը կարող է վճար գանձել արտահայտությունների սինթեզի համար, նույնիսկ եթե դրանք չհնչեն։"],
   earlyModel: ["Allow Gemini to start before speech recognition finishes",
     "Разрешить Gemini начать ответ до завершения распознавания речи",
     "Թույլատրել Gemini-ին սկսել պատասխանը մինչև խոսքի ճանաչման ավարտը"],

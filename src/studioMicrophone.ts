@@ -63,11 +63,12 @@ export type VoiceFrame =
 
 // Punctuation alone is weak evidence. A recognizer may punctuate hesitation
 // sounds or a dangling conjunction, and Armenian ՞ occurs inside a word.
-function completePartial(text: string): boolean {
-  if (!/[a-zа-яёա-և][.!?։]$/iu.test(text)) return false;
-  const words = text.slice(0, -1).toLowerCase().split(/\s+/u);
+function completePartial(text: string, allowBare = false): boolean {
+  const punctuated = /[a-zа-яёա-և][.!?։]$/iu.test(text);
+  if (!punctuated && !(allowBare && /[a-zа-яёա-և]$/iu.test(text))) return false;
+  const words = (punctuated ? text.slice(0, -1) : text).toLowerCase().split(/\s+/u);
   if (words.length < 3 || !words.every(word => /[a-zа-яёա-և]/u.test(word))) return false;
-  return !/^(?:u+h+|u+m+|e+r+m*|h*m+|and|or|but|because|э+м*|м+|ну|и|или|но|что|ը+մ*|մ+|ու|և|եւ|կամ|բայց|որ)$/u.test(words[words.length - 1]);
+  return !/^(?:u+h+|u+m+|e+r+m*|h*m+|and|or|but|because|with|for|to|if|э+м*|м+|ну|а|и|или|но|что|если|чтобы|в|на|для|по|при|за|из|к|с|со|ը+մ*|մ+|ու|և|եւ|եվ|կամ|բայց|որ|եթե|թե|երբ)$/u.test(words[words.length - 1]);
 }
 
 // These short, self-contained phrases can shorten the phone pause. Only
@@ -102,9 +103,13 @@ export class LiveVad {
   private recordedPause = false;
   private sent = 0;
   private onset = 0;
+  private turnOnset = 0;
+  private phonePause = 0;
   private partialText = "";
   private partialSince = 0;
   private partialAt = 0;
+  private previousDraftAt = 0;
+  private extendedPrefix = false;
   private done = false;
   private pending: Uint8Array[] = [];
 
@@ -117,12 +122,16 @@ export class LiveVad {
   // frames, independent of network jitter or the browser's wall clock.
   partial(text: string): void {
     if (!this.sent || this.done) return;
-    this.partialAt = this.sent + this.pending.length;
+    const at = this.sent + this.pending.length;
     const next = text.trim();
     if (next !== this.partialText) {
+      this.previousDraftAt = this.partialAt;
+      this.extendedPrefix = this.phone && at - this.partialSince >= 5 &&
+        /^\S+\s+\S+/u.test(this.partialText) && next.startsWith(this.partialText + " ");
       this.partialText = next;
-      this.partialSince = this.partialAt;
+      this.partialSince = at;
     }
+    this.partialAt = at;
   }
 
   private flush(): Uint8Array {
@@ -165,7 +174,7 @@ export class LiveVad {
         else this.noise = estimate;
       }
       if (this.streak >= (playing ? 6 : 4)) {
-        this.onset = this.pending.length - this.streak;
+        this.turnOnset = this.onset = this.pending.length - this.streak;
         this.playbackOnset = playing;
         return {event: "start", pcm: this.flush()};
       }
@@ -180,7 +189,12 @@ export class LiveVad {
     // the pause budget for slow speakers after a gap of at least 240 ms.
     const total = this.sent + this.pending.length;
     if (this.streak >= 2) {
-      if (this.gap >= 7) this.fluentSince = total - 2;
+      if (this.gap >= 7) {
+        this.fluentSince = total - 2;
+        // Count at most one hesitation across the whole turn, even when a
+        // prerecorded sentence break resets the reported segment below.
+        this.phonePause = this.phonePause ? Infinity : this.gap - 1;
+      }
       if (this.recordedPause) {
         // Only the diagnostic knows that more speech follows. Start a new
         // sentence budget after two voiced frames, keeping every PCM frame.
@@ -222,6 +236,18 @@ export class LiveVad {
     // 200–400 ms delivery delay, still requiring 140 ms of unchanged text
     // and 400 ms of silence. Repeats cannot move a stale draft into range.
     const delayed = phrase && length < 24 && draftDelay >= 10 && draftDelay <= 20;
+    // A complete phone sentence can arrive 280–300 ms after speech ends.
+    // Allow one pause up to 320 ms with at least 500 ms of speech after it.
+    // Require 1 s excluding that pause. Bare text needs 140 ms unchanged or
+    // an extension of a recent two-word prefix. A conflicting correction
+    // during silence requires 160 ms. Always observe two more quiet frames.
+    const stable = total - this.partialSince;
+    const extended = this.extendedPrefix && this.previousDraftAt >= lastVoice - 20;
+    const phoneSentence = this.phone && !playing && !this.playbackOnset && this.gap >= 13 &&
+      this.phonePause <= 16 && lastVoice - this.turnOnset - this.phonePause >= 50 &&
+      lastVoice - this.fluentSince >= 25 && draftDelay >= -8 && draftDelay <= 15 &&
+      stable >= (this.previousDraftAt > lastVoice && !extended ? 8 : 2) &&
+      completePartial(this.partialText, extended || stable >= 7);
     const normal = confirmed || (fresh && repeated) ? 13 : fresh ? 16 : delayed ? 20 :
       length < 24 ? 34 : fast ? 17 : 24;
     // A single old hesitation need not extend the final pause indefinitely.
@@ -230,7 +256,8 @@ export class LiveVad {
     const completed = this.slowGaps === 1 && this.gap >= 24 && lastVoice - this.fluentSince >= 60 &&
       this.partialSince >= lastVoice - 10 && total - this.partialSince >= 15 &&
       /[\p{L}\p{N}][.!?։]$/u.test(this.partialText);
-    const pause = this.longestPause >= 12 && !completed ? Math.min(64, Math.max(40, this.longestPause + 15)) : normal;
+    const budget = this.longestPause >= 12 && !completed ? Math.min(64, Math.max(40, this.longestPause + 15)) : normal;
+    const pause = phoneSentence ? Math.min(budget, this.phonePause ? 17 : 16) : budget;
     if (total >= maxFrames || (!moreRecordedSpeech && this.gap >= pause && this.streak === 0)) {
       this.done = true;
       return {event: "end", pcm: this.flush(), trailingMs: this.streak ? 0 : this.gap * 20};

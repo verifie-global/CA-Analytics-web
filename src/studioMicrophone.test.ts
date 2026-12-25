@@ -321,6 +321,90 @@ describe("short phone pauses", () => {
     expect(vad.push(silence, false)).toMatchObject({event: "end", trailingMs: frames * 20});
   }
 
+  it.each([
+    { text: "Խնդրում եմ ստուգել սարքը։", pause: 0, delay: 14, end: 16, replay: false },
+    { text: "Не работает зарядка.", pause: 0, delay: 15, end: 17, replay: true },
+    { text: "Հեռախոսս չի միանում։", pause: 7, delay: 14, end: 17, replay: false },
+    { text: "Не включается экран.", pause: 14, delay: 15, end: 17, replay: false },
+    { text: "Не включается экран.", pause: 14, delay: 15, end: 17, replay: true },
+  ])("waits for a late phone sentence and retains all PCM ($text, pause=$pause, replay=$replay)",
+    ({ text, pause, delay, end, replay }) => {
+      const vad = new LiveVad(true);
+      let bytes = 0;
+      const push = (frame: Float32Array, more = false) => {
+        const result = vad.push(frame, false, more);
+        bytes += result.pcm?.byteLength ?? 0;
+        return result;
+      };
+      for (let i = 0; i < 35; i++) push(voice, replay);
+      for (let i = 0; i < pause; i++) push(silence, replay);
+      for (let i = 0; i < 30; i++) push(voice, replay);
+      for (let i = 0; i < end - 1; i++) {
+        if (i === delay) vad.partial(text);
+        expect(push(silence).event).toBe("speech");
+      }
+      expect(push(silence)).toMatchObject({event: "end", trailingMs: end * 20});
+      expect(vad.segmentMs).toBe((replay && pause >= 12 ? 30 : 65 + pause) * 20);
+      expect(bytes).toBe((65 + pause + end) * 640);
+    });
+
+  it.each([
+    { prefix: "Հեռախոսս չի", draft: "Հեռախոսս չի միանում", delay: 14, end: 17 },
+    { prefix: "У меня", draft: "У меня сломался телефон", delay: 15, end: 17 },
+    { prefix: "", draft: "Հեռախոսս չի միանում", delay: 10, end: 17 },
+    { prefix: "", draft: "Не включается телефон", delay: 15, end: 22 },
+    { prefix: "Мне нужен", draft: "Мне нужны запчасти", delay: 15, end: 22 },
+    { prefix: "Мне нужен", draft: "Мне нужен кабель для", delay: 15, end: 40 },
+    { prefix: "Ինձ ասեք", draft: "Ինձ ասեք եթե", delay: 15, end: 40 },
+  ])("requires a recent prefix or stable words for a bare phone draft ($draft, delay=$delay)",
+    ({ prefix, draft, delay, end }) => {
+      const vad = new LiveVad(true);
+      for (let i = 0; i < 30; i++) vad.push(voice, false);
+      for (let i = 0; i < 13; i++) vad.push(silence, false);
+      for (let i = 0; i < 35; i++) {
+        if (prefix && i === 33) vad.partial(prefix);
+        vad.push(voice, false);
+      }
+      for (let i = 0; i < delay; i++) vad.push(silence, false);
+      vad.partial(draft);
+      expectPause(vad, end, delay);
+    });
+
+  it.each(["chat", "overlap", "late", "short", "recent pause", "long pause", "two pauses",
+    "stale repeat", "correction", "missing", "unfinished", "hesitation", "conjunction"])(
+    "preserves the existing budget for a phone sentence with %s", reason => {
+      const vad = new LiveVad(reason !== "chat");
+      const text = "Мне нужна помощь.";
+      for (let i = 0; i < 30; i++) vad.push(voice, reason === "overlap");
+      if (reason === "stale repeat") vad.partial(text);
+      const gap = reason === "long pause" ? 17 : 12;
+      for (let i = 0; i < gap; i++) vad.push(silence, false);
+      const tail = reason === "short" ? 19 : reason === "recent pause" ? 24 : 35;
+      for (let i = 0; i < tail; i++) {
+        if (reason === "two pauses" && i === 5) for (let j = 0; j < 12; j++) vad.push(silence, false);
+        vad.push(voice, false);
+      }
+      for (let i = 0; i < 17; i++) {
+        if (i === 12 && reason === "correction") vad.partial("Мне нужно другое.");
+        if (i === (reason === "late" ? 16 : 15) && reason !== "missing")
+          vad.partial(reason === "unfinished" ? "Мне нужна помощь," : reason === "hesitation" ?
+            "Ինձ պետք է ըըը։" : reason === "conjunction" ? "Мне нужно и." : text);
+        expect(vad.push(silence, false).event).toBe("speech");
+      }
+      expectPause(vad, reason === "correction" ? 23 : 40, 17);
+    });
+
+  it("keeps the phone turn open if speech resumes exactly at the accelerated endpoint", () => {
+    const vad = new LiveVad(true);
+    for (let i = 0; i < 65; i++) vad.push(voice, false);
+    for (let i = 0; i < 15; i++) {
+      if (i === 14) vad.partial("Սարքը չի աշխատում։");
+      expect(vad.push(silence, false).event).toBe("speech");
+    }
+    for (let i = 0; i < 35; i++) expect(vad.push(voice, false).event).toBe("speech");
+    expectPause(vad, 40);
+  });
+
   it.each(["Բարեւ ձեզ։", "Բարև ձեզ:", "բարեվ ձեզ", "Ինձ լսո՞ւմ եք։", "Շնորհակալ եմ",
     "Здравствуйте!", "Вы меня слышите?", "Спасибо", "Hello!", "Thank you", "Can you hear me?"])(
     "keeps every PCM frame and waits 260 ms for a repeated phone phrase (%s)", text => {

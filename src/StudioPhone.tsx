@@ -10,7 +10,8 @@ import { chatText } from "./studioChatMessages";
 import { studioChatApi, type ChatOptions, type ChatReply } from "./studioChatApi";
 import { StudioVoice, VoiceConsent, type SpeechMetrics, type VoiceControls, type VoiceMetric } from "./StudioVoice";
 import { EarlyModelNote, QuickReplyNote, StudioPhoneCheck } from "./StudioPhoneCheck";
-import { earlyModelTiming, studioPhoneApi, type CallDirection, type EarlyModelTiming, type PhoneCall, type PhoneEvent } from "./studioPhoneApi";
+import { earlyModelTiming, geminiRoute, studioPhoneApi, type CallDirection, type EarlyModelTiming,
+  type PhoneCall, type PhoneEvent, type PhoneStart } from "./studioPhoneApi";
 import { phoneText, type PhoneLabel } from "./studioPhoneMessages";
 import { hasPhonePcm } from "./studioPhonePcm";
 import { PhoneIcon, PhonePanel, duration } from "./StudioPhonePanel";
@@ -165,7 +166,10 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
   const [language, setLanguage] = useState(agent.draft.defaultLanguage);
   const [direction, setDirection] = useState<CallDirection>("inbound");
   const [voice, setVoice] = useState(false);
-  const [conversation, setConversation] = useState(false);
+  const [mode, setMode] = useState<NonNullable<PhoneStart["mode"]>>("workflow");
+  const conversation = mode === "conversation";
+  const hybrid = mode === "hybrid";
+  const [prepare, setPrepare] = useState(false);
   const [useLlm, setUseLlm] = useState(false);
   const [consent, setConsent] = useState(false);
   const [earlyRoute, setEarlyRoute] = useState<string>();
@@ -187,22 +191,30 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
   const live = !!call && !stopped && call.state !== "ended";
   const active = live && call.state === "connected";
   const busy = pending !== undefined || checking;
-  const external = conversation && useLlm && !!options?.external;
+  const external = (hybrid || (conversation && useLlm)) && !!options?.external;
   const validAgent = !!options && options.agentRevision === agent.revision && !agent.archived;
   const voiceAllowed = permits(settings, "studioVoice", "write");
-  const withVoice = voiceAllowed && voice && !!options?.voiceReady;
-  const guidedSpeech = !conversation && withVoice && options?.voiceEngine === "pocket";
-  const streamSpeech = withVoice && external && consent && options?.voiceEngine === "pocket" &&
-    options.provider === "openrouter" && options.model === "google/gemini-3.5-flash-lite" &&
-    options.consentRoute === `${options.provider}/${options.model}`;
+  const pocket = options?.voiceEngine === "pocket";
+  const withVoice = voiceAllowed && voice && !!options?.voiceReady && (!hybrid || pocket);
+  const guidedSpeech = !conversation && withVoice && pocket;
+  const gemini = options?.provider === "openrouter" && options.model === "google/gemini-3.5-flash-lite" &&
+    options.consentRoute === geminiRoute;
+  const streamSpeech = withVoice && external && consent && pocket && gemini;
   const canConverse = permits(settings, "studioChat", "write");
-  const canStart = validAgent && permits(settings, "agentStudio") && permits(settings, "studioPhone", "write") &&
-    (conversation ? canConverse && (useLlm ? !!options?.llmReady && (!external || consent) : !!options?.knowledgeReady)
-      : !!options?.workflowValid);
+  const canPhone = validAgent && permits(settings, "agentStudio") && permits(settings, "studioPhone", "write");
+  const canHybrid = canPhone && canConverse && options.workflowValid && options.workflowRevision > 0 &&
+    options.llmReady && options.external && gemini;
+  const canStart = hybrid ? canHybrid && consent : canPhone &&
+    (conversation ? canConverse && (useLlm ? !!options.llmReady && (!external || consent) : !!options.knowledgeReady)
+      : !!options.workflowValid);
+  const offerPrepare = canStart && guidedSpeech;
+  const prepareWorkflow = offerPrepare && prepare;
   const offerEarly = canStart && streamSpeech;
   const earlyModel = offerEarly && earlyRoute === options?.consentRoute;
-  const safety = t(conversation ? "conversationSafety" : "safety");
-  function resetConsent() { setConsent(false); setVoice(false); setEarlyRoute(undefined); setError(""); }
+  const safety = t(conversation || hybrid ? "conversationSafety" : "safety");
+  function resetConsent() {
+    setConsent(false); setVoice(false); setPrepare(false); setEarlyRoute(undefined); setError("");
+  }
   function metric(event: VoiceMetric) {
     setMetrics(old => {
       if (event.kind === "interrupt") return { ...old, interruptions: old.interruptions + 1 };
@@ -350,7 +362,11 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
         ? phone.event(controller.signal, call, event)
         : phone.start(controller.signal, {
           direction, language, agentRevision: options.agentRevision, voiceConsent: withVoice,
-          ...(conversation ? { mode: "conversation" as const, workflowRevision: 0 as const, useLlm,
+          ...(prepareWorkflow ? { prepareWorkflow: true as const } : {}),
+          ...(hybrid ? { mode: "hybrid" as const, workflowRevision: options.workflowRevision,
+            useLlm: true as const, externalConsent: true as const, consentRoute: geminiRoute,
+            ...(earlyModel ? { earlyModel: true as const } : {}) } :
+            conversation ? { mode: "conversation" as const, workflowRevision: 0 as const, useLlm,
             externalConsent: external && consent,
             ...(earlyModel ? { earlyModel: true as const } : {}),
             ...(useLlm && external && consent && options.consentRoute ? { consentRoute: options.consentRoute } : {}) } :
@@ -383,7 +399,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
           combined: !!result.reply && hasPhonePcm(result.reply),
           synthesis: undefined,
           quickReply: source === "local" ? result.quickReply : undefined,
-          // A direct workflow turn can report final ASR delivery, never Gemini lookahead.
+          // Direct ASR delivery is independent of permission to send an early draft.
           ...earlyModelTiming(earlyModel ? result : { serverFinal: result.serverFinal },
             earlyModel || (guidedSpeech && !!recognition)),
           elapsed: undefined, speech: undefined, asr: handsFree ? previous.asr : undefined,
@@ -438,7 +454,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
         <div className="as-truncate"><h2>{agent.draft.name}</h2><small>{t("title")} · {wf("simulation")}</small></div>
       </div>
       {options && <span className="as-badge">{conversation ? c("conversation") :
-        <>{wf("workflow")} · v{options.workflowRevision}</>}</span>}
+        <>{hybrid ? t("hybrid") : wf("workflow")} · v{options.workflowRevision}</>}</span>}
     </header>
     {!options ? alert || <p role="status">{s("loading")}</p> : !call ? <section className="sc-card sp-setup">
       <div className="sp-cover">
@@ -457,9 +473,10 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
         </div>
         <div className="as-pair">
           <label>{c("mode")}
-            <select value={conversation ? "conversation" : "workflow"} disabled={busy}
-              onChange={e => { setConversation(e.target.value === "conversation"); setUseLlm(false); resetConsent(); }}>
+            <select value={mode} disabled={busy}
+              onChange={e => { setMode(e.target.value as typeof mode); setUseLlm(false); resetConsent(); }}>
               <option value="workflow">{wf("workflow")}</option>
+              <option value="hybrid" disabled={!canHybrid}>{t("hybrid")}</option>
               <option value="conversation" disabled={!canConverse}>{c("conversation")}</option>
             </select>
           </label>
@@ -470,28 +487,37 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
             </select>
           </label>
         </div>
-        {conversation && canConverse && validAgent && <div className="sc-model">
-          <label className="as-check">
+        {(hybrid || conversation) && canConverse && validAgent && <div className="sc-model">
+          {conversation && <label className="as-check">
             <input type="checkbox" disabled={busy || !options.llmReady} checked={useLlm}
               onChange={e => { setUseLlm(e.target.checked); setConsent(false); setEarlyRoute(undefined); setError(""); }} />
             {c("useLlm")}
-          </label>
+          </label>}
           {options.llmReady && <small>{[options.external && c("external"), options.provider, options.model].filter(Boolean).join(" · ")}</small>}
           {!options.llmReady && <small>{options.reason === "openrouter_key_missing" ? t("routerKey") :
             c(options.reason === "local_only" || options.reason === "unconfigured" ||
             options.reason === "model_denied" ? options.reason : "llm_unavailable")}</small>}
-          <small>{c(useLlm ? "free" : options.knowledgeReady ? "knowledgeChat" : "needsModel")}</small>
+          <small>{hybrid ? t("hybridHint") : c(useLlm ? "free" : options.knowledgeReady ? "knowledgeChat" : "needsModel")}</small>
           {external && <label className="as-check sc-consent">
             <input type="checkbox" checked={consent} disabled={busy}
-              onChange={e => { setConsent(e.target.checked); setEarlyRoute(undefined); }} />
+              onChange={e => { setConsent(e.target.checked); setEarlyRoute(undefined); setPrepare(false); }} />
             {c("consent")}
           </label>}
         </div>}
         {!validAgent || (!conversation && !options.workflowValid) ? <p className="as-notice">
           {c(agent.archived ? "archived" : options.agentRevision !== agent.revision ? "configuration_changed"
             : options.workflowRevision ? "invalid_workflow" : "no_workflow")}
-        </p> : voiceAllowed && <VoiceConsent options={options} enabled={voice} disabled={busy}
-          change={next => { setVoice(next); setEarlyRoute(undefined); }} />}
+        </p> : voiceAllowed && (hybrid && !pocket ? <small>{t("pocketOnly")}</small> :
+          <VoiceConsent options={options} enabled={voice} disabled={busy}
+            change={next => { setVoice(next); setEarlyRoute(undefined); setPrepare(false); }} />)}
+        {offerPrepare && <div className="sc-model">
+          <label className="as-check">
+            <input type="checkbox" checked={prepareWorkflow} disabled={busy} aria-describedby="sp-prepare-disclosure"
+              onChange={e => setPrepare(e.target.checked)} />
+            {t("prepareWorkflow")}
+          </label>
+          <small id="sp-prepare-disclosure">{t("prepareHint")}</small>
+        </div>}
         {offerEarly && <div className="sc-model">
           <label className="as-check">
             <input type="checkbox" checked={earlyModel} disabled={busy} aria-describedby="sp-early-disclosure"
@@ -505,7 +531,8 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
           <StudioPhoneCheck settings={settings} agent={agent} language={language}
           workflowRevision={conversation ? undefined : options.workflowRevision}
           enabled={canStart && withVoice && (!conversation || useLlm) && pending === undefined}
-          externalConsent={external && consent} consentRoute={conversation ? options.consentRoute ?? undefined : undefined}
+          hybrid={hybrid} prepareWorkflow={prepareWorkflow}
+          externalConsent={external && consent} consentRoute={conversation || hybrid ? options.consentRoute ?? undefined : undefined}
           streamSpeech={streamSpeech} earlyModel={earlyModel}
           onBusy={setChecking} onUnauthorized={onUnauthorized} />}
         {alert}
@@ -541,7 +568,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
           <small>{t("mode")} · {t("line")}</small>
         </div>
         <Transcript entries={entries} />
-        {(conversation || withVoice) && <CallMetrics values={metrics} voice={withVoice} />}
+        {(conversation || hybrid || withVoice) && <CallMetrics values={metrics} voice={withVoice} />}
         {call.state === "ringing" && live && <p className="as-hint sp-empty">{t("empty")}</p>}
         {(active || closing) && answer && snapshot ? <div className="sc-compose">
           {alert}

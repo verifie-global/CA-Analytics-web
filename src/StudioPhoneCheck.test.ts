@@ -43,9 +43,10 @@ function setup(source = "prepared", speechLeadMs?: number) {
   const stage = vi.fn();
   vi.mocked(samplesOf).mockReset().mockResolvedValue(Float32Array.from({length: 3200}, (_, i) => .1 * Math.sin(i * .18)));
   const run = async (route?: string, streamSpeech = false, earlyModel = false,
-      probe?: Parameters<typeof checkPhone>[10], cache?: Parameters<typeof checkPhone>[11], workflowRevision?: number) => {
+      probe?: Parameters<typeof checkPhone>[10], cache?: Parameters<typeof checkPhone>[11], workflowRevision?: number,
+      workflowOptions?: Parameters<typeof checkPhone>[13]) => {
     const pending = checkPhone({ start, event, close }, { speak, transcribe, pcm, listen } as unknown as Parameters<typeof checkPhone>[1],
-      2, "en", !!route, signal.signal, stage, route, streamSpeech, earlyModel, probe, cache, workflowRevision);
+      2, "en", !!route, signal.signal, stage, route, streamSpeech, earlyModel, probe, cache, workflowRevision, workflowOptions);
     void pending.catch(() => {});
     await vi.runAllTimersAsync();
     return pending;
@@ -109,6 +110,30 @@ describe("phone service check", () => {
       expect(test.speak).toHaveBeenCalledTimes(reused ? 0 : 1);
     }
   });
+  it("uses the actual transcript and streams a hybrid fallback even when no ASR id is available", async () => {
+    const cache = {};
+    const guided = setup();
+    await guided.run(undefined, false, false, undefined, cache, 4);
+    const test = setup();
+    test.finish.mockResolvedValueOnce("Actual final words");
+    const result = await test.run(route, true, true, "greeting", cache, 4, { hybrid: true, prepareWorkflow: true });
+    expect(test.start.mock.calls[0][1]).toEqual({
+      mode: "hybrid", agentRevision: 2, workflowRevision: 4, direction: "inbound",
+      language: "en", voiceConsent: true, quickProbe: "deviceIssue", useLlm: true, externalConsent: true,
+      consentRoute: route, earlyModel: true, prepareWorkflow: true,
+    });
+    expect(test.event.mock.calls[1][2]).toEqual({
+      kind: "speech", value: "Actual final words", preSpeak: true, streamSpeech: true,
+    });
+    expect(result).toMatchObject({ usedModel: true, model: 34, reusedInput: false, mismatch: true,
+      earlyModelStatus: "discarded", earlyModelReason: "partialChanged", modelLeadMs: 310 });
+  });
+  it.each([[undefined, true, 4], ["other", true, 4], [route, false, 4], [route, true, undefined], [route, true, 0]] as const)(
+    "rejects an unauthorized hybrid check before start (%s, %s, %s)", async (consented, stream, revision) => {
+      const test = setup();
+      await expect(test.run(consented, stream, false, undefined, {}, revision, { hybrid: true })).rejects.toThrow("Invalid hybrid check");
+      expect(test.start).not.toHaveBeenCalled();
+    });
   it("counts only sub-second checks in the latest ten attempts, retaining slow and failed checks", () => {
     const history = recentChecks(recentChecks(recentChecks([], 999), 1000));
     expect(history).toEqual([true, false, false]);

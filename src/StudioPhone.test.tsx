@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StudioPhone from "./StudioPhone";
+import type { AppSettings } from "./types";
 import { AsrRelayNote, EarlyModelNote, QuickReplyNote } from "./StudioPhoneCheck";
 import { newAgentDraft, type QuickReply, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
 import { readSpeechTiming, type ChatOptions, type ChatReply } from "./studioChatApi";
@@ -56,7 +57,7 @@ const appear = (name: string) => screen.findByRole("button", { name }, { timeout
 
 type Request = { url: string; signal: AbortSignal; data?: Record<string, unknown> };
 function mount(event: (input: PhoneEvent & { sequence: number }) => Response | Promise<Response>, opts = options,
-  initial = ring, speech?: () => Response) {
+  initial = ring, speech?: () => Response, session: AppSettings = settings) {
   const calls: Request[] = [];
   const onUnauthorized = vi.fn();
   const onDirtyChange = vi.fn();
@@ -72,7 +73,7 @@ function mount(event: (input: PhoneEvent & { sequence: number }) => Response | P
     if (path.endsWith("/close") || path.endsWith("/speak")) return new Response(null, { status: 204 });
     throw new Error("Unexpected route");
   }));
-  const view = (a: StudioAgent) => <StrictMode><StudioPhone settings={settings} agent={a}
+  const view = (a: StudioAgent) => <StrictMode><StudioPhone settings={session} agent={a}
     onExit={vi.fn()} onUnauthorized={onUnauthorized} onDirtyChange={onDirtyChange} /></StrictMode>;
   const rendered = render(view(agent));
   return {
@@ -250,6 +251,131 @@ describe("Studio phone simulator", () => {
     expect(mic).not.toHaveBeenCalled();
   });
 
+  const chooseHybrid = async () => fireEvent.change(await screen.findByLabelText("Mode"), { target: { value: "hybrid" } });
+  const prepareWorkflow = () => screen.queryByRole("checkbox", { name: /Prepare fixed workflow/ }) as HTMLInputElement | null;
+  const externalConsent = () => fireEvent.click(screen.getByRole("checkbox", { name: /I agree to send test messages/ }));
+  const toggleVoice = () => fireEvent.click(screen.getByRole("checkbox", { name: /Enable voice/ }));
+
+  it.each([{ workflowValid: false }, { workflowRevision: 0 }, { llmReady: false }, { external: false },
+    { provider: "other" }, { model: "other" }, { consentRoute: null }, { consentRoute: "different" }])(
+    "disables the hybrid route on incompatible setup %o", async override => {
+      mount(() => ok(answered), { ...gemini, ...override });
+      expect((await screen.findByRole("option", { name: "Workflow + Gemini" }) as HTMLOptionElement).disabled).toBe(true);
+    });
+
+  it.each(["studioChat", "studioPhone"])("requires write permission for %s in hybrid mode", async missing => {
+    mount(() => ok(answered), gemini, ring, undefined, { ...settings, userRole: "User",
+      permissions: { agentStudio: "read", studioChat: "write", studioPhone: "write", [missing]: "read" } });
+    expect((await screen.findByRole("option", { name: "Workflow + Gemini" }) as HTMLOptionElement).disabled).toBe(true);
+  });
+
+  it("allows a hybrid text call with consent only, including keypad and mock actions", async () => {
+    const { calls, events } = mount(({ kind, sequence }) => kind === "answer" ? ok(answered) :
+      ok({ ...answered, sequence: sequence + 1, turns: sequence, reply: { ...greeting, turn: sequence,
+        actions: kind === "dtmf" ? ["success"] : [], messages: ["Response " + sequence] } }),
+      { ...gemini, voiceEngine: "higgs" });
+    await chooseHybrid();
+    expect(screen.getByText(/Only simulated API actions/)).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: /Enable voice/ })).toBeNull();
+    expect(button("Simulate call").disabled).toBe(true);
+    expect(early()).toBeNull();
+    expect(prepareWorkflow()).toBeNull();
+    externalConsent();
+    expect(calls.every(c => c.url.endsWith("/chat"))).toBe(true);
+    await connect();
+    expect(calls.find(c => c.url.endsWith("/phone/start"))?.data).toEqual({
+      mode: "hybrid", workflowRevision: 2, agentRevision: 3, direction: "inbound", language: "en",
+      voiceConsent: false, useLlm: true, externalConsent: true, consentRoute: gemini.consentRoute,
+    });
+    click("2");
+    click("# · Send digits");
+    fireEvent.click(await appear("API success"));
+    await screen.findByText("Response 2");
+    expect(events().map(e => e?.kind)).toEqual(["answer", "dtmf", "action"]);
+    expect(events().every(e => !e?.preSpeak && !e?.streamSpeech)).toBe(true);
+  });
+
+  it("keeps warming opt-in for plain workflows and resets it on changes to voice and mode", async () => {
+    const { calls } = mount(() => ok(answered), gemini);
+    await appear("Simulate call");
+    expect(prepareWorkflow()).toBeNull();
+    toggleVoice();
+    expect(prepareWorkflow()?.checked).toBe(false);
+    expect(screen.getByText(/Pocket may charge.*never played/)).toBeTruthy();
+    fireEvent.click(prepareWorkflow()!);
+    toggleVoice();
+    toggleVoice();
+    expect(prepareWorkflow()?.checked).toBe(false);
+    fireEvent.click(prepareWorkflow()!);
+    await chooseHybrid();
+    expect(prepareWorkflow()).toBeNull();
+    toggleVoice();
+    externalConsent();
+    expect(prepareWorkflow()?.checked).toBe(false);
+    fireEvent.click(prepareWorkflow()!);
+    fireEvent.click(early()!);
+    externalConsent();
+    externalConsent();
+    expect(prepareWorkflow()?.checked).toBe(false);
+    expect(early()?.checked).toBe(false);
+    fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "workflow" } });
+    toggleVoice();
+    fireEvent.click(prepareWorkflow()!);
+    expect(calls.every(c => c.url.endsWith("/chat"))).toBe(true);
+    await connect();
+    expect(calls.find(c => c.url.endsWith("/phone/start"))?.data).toEqual({
+      workflowRevision: 2, agentRevision: 3, direction: "inbound", language: "en", voiceConsent: true, prepareWorkflow: true,
+    });
+  });
+
+  it.each([["hy", "Նոթբուքս շատ է տաքանում։", true], ["ru", "Ноутбук сильно нагревается.", false]] as const)(
+    "checks hybrid %s over direct ASR and reports actual Gemini use with Pocket timings", async (language, phrase, used) => {
+      const listenId = "af2d5acf-54bc-4409-b258-e758cd11d57e";
+      const mic = vi.spyOn(microphone, "openVoiceMic");
+      vi.spyOn(speechCheck, "samplesOf").mockResolvedValue(new Float32Array(320));
+      vi.spyOn(phoneReplay, "replayPhoneSpeech").mockImplementation(async (_samples, _api, _opening, _signal, prepare) => {
+        const endpoint = performance.now();
+        prepare?.(listenId)?.();
+        return { text: phrase, speechEnd: endpoint - 300, endpoint, fallback: false, segmentMs: 490, draftMs: -30 };
+      });
+      const { calls, events } = mount(({ kind }) => kind === "answer" ? ok(answered)
+        : spokenCall({ ...answered, sequence: 2, turns: 1, serverFinal: true,
+          earlyModelStatus: "reused", earlyModelReason: "exact", earlyModelTrigger: "pause", earlyModelPauseMs: 80,
+          reply: { ...greeting, turn: 1, language, source: used ? "llm" : "local", llmMs: used ? 284 : 0,
+            messages: [used ? "Պատասխան" : "Ответ"] } }, "prepared;voiced=12;parts=2;hits=1"),
+        gemini, ring, () => new Response(new Uint8Array(256), { headers: { "Content-Type": "audio/wav" } }));
+      fireEvent.change(await screen.findByLabelText("Call language"), { target: { value: language } });
+      await chooseHybrid();
+      externalConsent();
+      toggleVoice();
+      expect(early()?.checked).toBe(false);
+      expect(prepareWorkflow()?.checked).toBe(false);
+      if (used) { fireEvent.click(early()!); fireEvent.click(prepareWorkflow()!); }
+      const choices = screen.getByLabelText("Test phrase") as HTMLSelectElement;
+      expect(Array.from(choices.options, option => option.text)).toEqual([phrase]);
+      expect(screen.getByText(/saved workflow with Gemini/)).toBeTruthy();
+      click("Check without microphone");
+      await screen.findByText(used ? "Speech, language model and reply audio verified" : "Audio verified. The model did not supply this reply.");
+      const result = within(screen.getByRole("region", { name: "Speech end to first audio received" }));
+      expect(result.getByText(/final transcript directly/)).toBeTruthy();
+      expect(result.getByText(/Last speech segment 490 ms.*-30 ms/)).toBeTruthy();
+      expect(!!result.queryByText(/matched exactly.*80 ms/)).toBe(used);
+      expect(result.getByText(used ? /LLM 284 ms/ : /LLM —/)).toBeTruthy();
+      expect(result.getByText(/Reply and audio in one request.*prepared audio/)).toBeTruthy();
+      expect(result.getByText("Cache hits")).toBeTruthy();
+      expect(calls.filter(c => c.url.endsWith("/speak"))).toHaveLength(1);
+      const settings = { mode: "hybrid", direction: "inbound", language, agentRevision: 3, workflowRevision: 2,
+        voiceConsent: true, useLlm: true, externalConsent: true, consentRoute: gemini.consentRoute,
+        ...(used ? { prepareWorkflow: true, earlyModel: true } : {}) };
+      const starts = () => calls.filter(c => c.url.endsWith("/phone/start")).map(c => c.data);
+      expect(starts()).toEqual([{ ...settings, quickProbe: "deviceIssue" }]);
+      expect(events()[1]).toEqual({ sessionId: "s1", sequence: 1, kind: "speech", streamSpeech: true, preSpeak: true, listenId });
+      expect(mic).not.toHaveBeenCalled();
+      click("Simulate call");
+      await appear("Answer");
+      expect(starts()[1]).toEqual(settings);
+    });
+
   it("reuses the fixed clip only until consent changes and opens a new listening session on each run", async () => {
     const decode = vi.spyOn(speechCheck, "samplesOf").mockResolvedValue(new Float32Array(320));
     vi.spyOn(phoneReplay, "replayPhoneSpeech").mockImplementation(async () => {
@@ -278,9 +404,10 @@ describe("Studio phone simulator", () => {
   });
 
   it.each(["direct", "stop", "lost final", "muted", "dictate", "no opt-in",
-    "workflow", "workflow muted", "workflow no id", "workflow higgs"])(
+    "workflow", "workflow muted", "workflow no id", "workflow higgs", "hybrid", "hybrid no id"])(
     "submits only the authorized voice turn in %s mode", async mode => {
       const workflow = mode.startsWith("workflow");
+      const hybrid = mode.startsWith("hybrid");
       vi.stubGlobal("AudioContext", class extends EventTarget {
         state = "running";
         close = vi.fn().mockResolvedValue(undefined);
@@ -290,7 +417,7 @@ describe("Studio phone simulator", () => {
       let fail!: (error: Error) => void;
       const final = new Promise<string>((resolve, reject) => { finish = resolve; fail = reject; });
       vi.spyOn(asr, "openAsr").mockReturnValue({ push: vi.fn(), finish: prepare => {
-        if (mode !== "workflow no id") prepare?.(listenId)?.();
+        if (!mode.endsWith("no id")) prepare?.(listenId)?.();
         return final;
       } });
       vi.spyOn(microphone, "openVoiceMic").mockImplementation(async (_signal, frame, ready) => {
@@ -299,12 +426,17 @@ describe("Studio phone simulator", () => {
         for (let i = 0; i < 12; ++i) frame(voiced);
         for (let i = 0; i < 60; ++i) frame(new Float32Array(320));
       });
-      const direct = ["direct", "stop", "lost final", "workflow"].includes(mode);
+      const direct = ["direct", "stop", "lost final", "workflow", "hybrid"].includes(mode);
       const { events, calls } = mount(({ kind }) => kind === "answer" ? ok(answered)
         : ok({ ...answered, sequence: 2, turns: 1, serverFinal: direct, earlyModelStatus: "reused",
           reply: { ...greeting, source: workflow ? "local" : "llm", turn: 1, visitorEcho: "Server echo", messages: ["Direct reply"] } }),
         mode === "workflow higgs" ? { ...gemini, voiceEngine: "higgs" } : gemini);
-      if (workflow) {
+      if (hybrid) {
+        await chooseHybrid();
+        externalConsent();
+        toggleVoice();
+        expect(early()?.checked).toBe(false);
+      } else if (workflow) {
         fireEvent.click(await screen.findByRole("checkbox", { name: /Enable voice/ }));
         expect(early()).toBeNull();
       } else {
@@ -320,7 +452,7 @@ describe("Studio phone simulator", () => {
       await screen.findByText("Transcribing…");
       expect(events()).toHaveLength(direct ? 2 : 1);
       if (direct) expect(events()[1]).toEqual({ sessionId: "s1", sequence: 1, kind: "speech", streamSpeech: true,
-        listenId, ...(workflow ? { preSpeak: true } : {}) });
+        listenId, ...(workflow || hybrid ? { preSpeak: true } : {}) });
       expect(screen.queryByText("Direct reply")).toBeNull();
       if (mode === "stop") click("Stop");
       await act(async () => { if (mode === "lost final") fail(new Error("Disconnected")); else finish("Local final"); });
@@ -338,6 +470,7 @@ describe("Studio phone simulator", () => {
           if (workflow) expect(screen.queryByText(/Gemini/)).toBeNull();
         } else {
           expect(events()[1]?.value).toBe("Local final");
+          if (hybrid) expect(events()[1]).toMatchObject({ preSpeak: true, streamSpeech: true });
           if (workflow) {
             expect(events()[1]?.preSpeak).toBe(mode === "workflow no id" ? true : undefined);
             expect(screen.queryByText(/final transcript directly/)).toBeNull();
