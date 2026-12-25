@@ -70,14 +70,15 @@ it("marks only current problem calls and opens the contradiction with its eviden
   await waitFor(() => expect(screen.queryByText("There is no fee")).toBeNull());
 });
 
-it("applies the issue filter with the current search to rows and sentiment data, and clears it", async () => {
+it("applies the issue filter with the current search once without loading dashboard data, and clears it", async () => {
   const requests = mount();
   await screen.findByText("Card replacement", {}, { timeout: 6000 });
   fireEvent.change(screen.getByPlaceholderText("Search transcript or metadata"), { target: { value: "fee" } });
   fireEvent.click(getToggle());
   await waitFor(() => expect(screen.queryByText("Card replacement")).toBeNull());
   const filtered = requests.filter(url => url.pathname === base && url.searchParams.get("onlyKnowledgeIssues") === "true");
-  expect(filtered.length).toBeGreaterThanOrEqual(4);
+  expect(filtered).toHaveLength(1);
+  expect(requests.some(url => url.pathname.endsWith("/dashboard"))).toBe(false);
   for (const url of filtered) {
     expect(url.searchParams.get("Search")).toBe("fee");
     expect(url.searchParams.get("Page")).toBe("1");

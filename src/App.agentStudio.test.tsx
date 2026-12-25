@@ -14,6 +14,8 @@ function mount(role: string, path = "/") {
   const api = vi.fn(async (input: RequestInfo | URL) => {
     const path = new URL(String(input)).pathname;
     if (path === "/api/auth/me") return Response.json(identity);
+    if (path.endsWith("/dashboard/layouts")) return Response.json({ version: 0, selected: "", boards: [] });
+    if (path.endsWith("/dashboard")) return Response.json({ asOf: new Date().toISOString(), days: [], unresolved: [], agents: [], departments: [], languages: [] });
     if (path.endsWith("/users")) return Response.json({}, { status: role === "Admin" ? 200 : 403 });
     if (path.endsWith("/stt-settings")) return Response.json({ companyId: 42, provider: "custom", defaultLanguage: "auto" });
     if (path.endsWith("/agent-studio/companies")) return Response.json([{ id: 42, name: "Example" }]);
@@ -54,7 +56,8 @@ describe("Agent Studio in CallAnalytics", () => {
     expect(screen.getByDisplayValue("Local draft")).toBeTruthy();
     fireEvent.click(nav.getByRole("button", { name: "Dashboard" }));
     fireEvent.click(discardDialog().getByRole("button", { name: "Discard changes" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/"));
+    await waitFor(() => expect(window.location.pathname).toBe("/dashboard"));
+    expect(await screen.findByRole("heading",{name:"Dashboard"})).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.mock.calls.some(([url]) => String(url).endsWith("/api/companies/42/agent-studio/agents"))).toBe(true);
   }, 20000);

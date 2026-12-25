@@ -1,6 +1,12 @@
 export type Sentiment = "positive" | "neutral" | "negative" | string;
 
 export type CallFilters = {
+  dashboardMetric?: string;
+  dashboardDepartment?: string;
+  dashboardAgent?: string;
+  dashboardTopic?: string;
+  language?: string;
+  dashboardLabel?: string;
   alertStatus?: string;
   alertSeverity?: string;
   alertRuleId?: number;

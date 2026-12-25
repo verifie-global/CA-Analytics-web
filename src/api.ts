@@ -1639,6 +1639,11 @@ const buildCallsFilterQuery = (filters: CallFilters, includePagination = true) =
   if (filters.createdToUtc) query.set("createdToUtc", filters.createdToUtc);
   if (filters.status) query.set("Status", filters.status);
   if (filters.sentiment) query.set("Sentiment", filters.sentiment);
+  if (filters.dashboardMetric) query.set("dashboardMetric", filters.dashboardMetric);
+  if (filters.dashboardDepartment) query.set("dashboardDepartment", filters.dashboardDepartment);
+  if (filters.dashboardAgent) query.set("dashboardAgent", filters.dashboardAgent);
+  if (filters.dashboardTopic) query.set("dashboardTopic", filters.dashboardTopic);
+  if (filters.language) query.set("language", filters.language);
   if (filters.onlyKnowledgeIssues) query.set("onlyKnowledgeIssues", "true");
   if (filters.alertStatus) query.set("alertStatus", filters.alertStatus);
   if (filters.alertSeverity) query.set("alertSeverity", filters.alertSeverity);
@@ -1710,6 +1715,11 @@ const setAskFilterValue = (
 
 const buildAskFilters = (filters: CallFilters) => {
   const askFilters: Record<string, string | number | string[] | boolean> = {};
+  if (filters.dashboardMetric) askFilters.dashboardMetric = filters.dashboardMetric;
+  if (filters.dashboardDepartment) askFilters.dashboardDepartment = filters.dashboardDepartment;
+  if (filters.dashboardAgent) askFilters.dashboardAgent = filters.dashboardAgent;
+  if (filters.dashboardTopic) askFilters.dashboardTopic = filters.dashboardTopic;
+  if (filters.language) askFilters.language = filters.language;
   if (filters.onlyKnowledgeIssues) askFilters.onlyKnowledgeIssues = true;
   if (filters.alertStatus) askFilters.alertStatus = filters.alertStatus;
   if (filters.alertSeverity) askFilters.alertSeverity = filters.alertSeverity;
