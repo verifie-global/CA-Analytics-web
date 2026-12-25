@@ -1,0 +1,26 @@
+name: Check dashboard theme
+on:
+  push:
+    branches: [verify/dashboard-widget-icons-20261225]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npm test -- src/DashboardPage.test.tsx src/App. src/AlertsPage.test.tsx src/AlertLinks.test.tsx src/ChurnPanel.test.tsx --maxWorkers=2
+      - run: npm install --no-save --ignore-scripts playwright-core@1.55.0
+      - name: Check dashboard rendering against synthetic calls
+        run: |
+          npm run preview -- --host 127.0.0.1 &
+          export CHROME_PATH="$(which google-chrome)"
+          node dashboard-layout-check.mjs

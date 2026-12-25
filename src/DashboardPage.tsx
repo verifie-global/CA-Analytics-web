@@ -6,6 +6,7 @@ import { isCompanyAdmin, permits } from "./permissions";
 import { allowed, drill, isMetric, kinds, lengthOf, measures, periods, presets, range, reorder,
   shift, sum, tile, value, visibleTiles } from "./dashboardModel";
 import type { Day, Layouts, Metric, Report, Scope, Tile } from "./dashboardModel";
+import { DashboardWidgetTitle } from "./DashboardWidgetTitle";
 import { dashboardText } from "./dashboardText";
 import { DashboardInsights } from "./DashboardInsights";
 import { DashboardChart, ChartBuilder } from "./DashboardChart";
@@ -354,7 +355,9 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
       rows=(data[k]??[]).slice(0,5).map(g=>({label:g.name,n:g.count,filter:{[key]:g.name}}));
     }
     const max=k==="sentiment"||k==="processing"?current.calls:Math.max(1,...rows.map(r=>r.n));
-    return <><h3>{t(k)}</h3>{k==="coaching"&&<p>{t("coachingNote")}</p>}{k==="attention"&&<p>{t("callsWith")}</p>}
+    return <>
+      {k==="topics"||k==="coaching"?<DashboardWidgetTitle kind={k} label={t(k)}/>:<h3>{t(k)}</h3>}
+      {k==="coaching"&&<p>{t("coachingNote")}</p>}{k==="attention"&&<p>{t("callsWith")}</p>}
       {!rows.length?<p>{t("noData")}</p>:<div className="db-list">{rows.map(r=>
         <button key={r.label} type="button" disabled={!!editing} className={"db-row "+(r.n===0?"muted":r.tone??"")} onClick={()=>explore(r.label,r.filter)}>
           {k==="attention"&&<b>{fmt(r.n)}</b>}

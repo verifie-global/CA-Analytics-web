@@ -4,6 +4,7 @@ import { useI18n } from "./i18n";
 import type { AppSettings, CallFilters } from "./types";
 import type { Fact, Insights } from "./dashboardModel";
 import { drill } from "./dashboardModel";
+import { DashboardWidgetTitle } from "./DashboardWidgetTitle";
 import { dashboardText } from "./dashboardText";
 
 type Props = {
@@ -87,7 +88,10 @@ export function DashboardInsights({kind,insights,settings,editing,explore,onUnau
     </button>;
   }
 
-  if(!insights || !insights.current)return <><h3>{t(kind)}</h3><p>{t(insights?"noData":"unavailable")}</p></>;
+  if(!insights || !insights.current)return <>
+    {kind==="briefing"?<h3>{t(kind)}</h3>:<DashboardWidgetTitle kind={kind} label={t(kind)}/>}
+    <p>{t(insights?"noData":"unavailable")}</p>
+  </>;
   const {facts,ticket,current,prior,tagged,priorTagged,incomplete}=insights;
   if(kind==="briefing"){
     const highlights=[...facts].sort((a,b)=>Number(b.unusual)-Number(a.unusual)).slice(0,3);
@@ -117,7 +121,7 @@ export function DashboardInsights({kind,insights,settings,editing,explore,onUnau
   const message=topics?((tagged??0)<10||(priorTagged??0)<10?"fewTopics":"noTopics"):
     (current<30||prior<30?"sparse":"noAnomalies");
   return <section className="db-signals">
-    <div className="db-heading"><h3>{t(kind)}</h3>
+    <div className="db-heading"><DashboardWidgetTitle kind={kind} label={t(kind)}/>
       {!!items.length&&<span className="db-count">{items.length}</span>}</div>
     <p>{topics?t("tagged")+" · "+fmt(tagged??0)+" · "+t("previous")+" "+fmt(priorTagged??0):
       t("calls")+" · "+fmt(current)+" · "+t("previous")+" "+fmt(prior)}</p>

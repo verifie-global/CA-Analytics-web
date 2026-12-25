@@ -79,13 +79,16 @@
   flex:none; display:grid; place-items:center; width:2rem; height:2rem;
   background:var(--blue-soft); color:var(--blue-ink); border-radius:10px;
 }
-.db-page :is([data-metric=qa],[data-metric=friendliness],[data-metric=coverage]) .db-icon {
+.db-page .db-widget-title {
+  display:flex; align-items:center; gap:.6rem; min-width:0;
+}
+.db-page :is([data-widget=coaching],[data-metric=qa],[data-metric=friendliness],[data-metric=coverage]) .db-icon {
   background:#f3edfc; color:var(--purple-ink);
 }
-.db-page :is([data-metric=satisfaction],[data-metric=positive]) .db-icon {
+.db-page :is([data-widget=emerging],[data-metric=satisfaction],[data-metric=positive]) .db-icon {
   background:#e5f5ec; color:#237049;
 }
-.db-page :is([data-metric=unresolved],[data-metric=pending]) .db-icon {
+.db-page :is([data-widget=anomalies],[data-metric=unresolved],[data-metric=pending]) .db-icon {
   background:#fff3db; color:#945900;
 }
 .db-page :is([data-metric=negative],[data-metric=failed]) .db-icon {

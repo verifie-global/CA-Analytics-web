@@ -286,3 +286,21 @@ it("shows a period total until a day is focused, then restores it on blur",async
   expect(legend.textContent).toContain("Selected period 100");
   expect(writes).toEqual([]);
 });
+
+it("keeps the four topic, anomaly and coaching headings accessible even without calls",async()=>{
+  vi.stubGlobal("fetch",vi.fn(async(input:RequestInfo|URL)=>{
+    const path=new URL(String(input)).pathname;
+    if(path.endsWith("/layouts"))return Response.json({version:0,selected:"",boards:[]});
+    if(path.endsWith("/operations"))return Response.json({targets:[],shared:[],shares:[],groups:[],schedules:[]});
+    return Response.json({...insightReport(),days:[],insights:undefined});
+  }));
+  render(<DashboardPage settings={settings} onUnauthorized={vi.fn()} onExplore={vi.fn()} onChurn={vi.fn()}/>);
+  const paths=new Set<string|null>();
+  for(const name of ["Emerging topics","Anomaly detection","Main topics","Coaching opportunities"]){
+    const heading=await screen.findByRole("heading",{name,level:3});
+    const path=heading.querySelector('[aria-hidden="true"] svg path');
+    expect(path).toBeTruthy();
+    paths.add(path!.getAttribute("d"));
+  }
+  expect(paths.size).toBe(4);
+});
