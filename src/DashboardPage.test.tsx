@@ -148,3 +148,50 @@ it("keeps evidence available when a briefing snapshot has expired",async()=>{
   expect(screen.getAllByText("mobile login").length).toBeGreaterThan(0);
   expect(posts).toHaveLength(1);
 });
+
+it("shows timed completed minutes across saved layouts and saves a chart without its prompt or records",async()=>{
+  const plan={metric:"processedMinutes",groupBy:"department",days:30,sentiment:"any",unresolved:false,topic:""};
+  const prompts:string[]=[];
+  let saved:unknown;
+  const onExplore=vi.fn();
+  vi.stubGlobal("fetch",vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=new URL(String(input));
+    if(url.pathname.endsWith("/layouts")){
+      if(init?.method==="PUT"){saved=JSON.parse(String(init.body));return Response.json(saved)}
+      return Response.json({version:0,selected:"",boards:[]});
+    }
+    if(url.pathname.endsWith("/chart-plan")){
+      prompts.push(JSON.parse(String(init?.body)).prompt);return Response.json(plan);
+    }
+    if(url.pathname.endsWith("/chart-data")){
+      return Response.json({from:range(30).from,to:range(30).to,limited:false,rows:[
+        {name:"Billing team",count:2,value:5.5,dashboardMetric:"processedMinutes"}]});
+    }
+    return Response.json({...insightReport(),days:[{day:range(7).to,calls:4,completed:3,
+      timed:2,processedSeconds:330,seconds:510}]});
+  }));
+  render(<DashboardPage settings={settings} onUnauthorized={vi.fn()} onExplore={onExplore} onChurn={vi.fn()}/>);
+  fireEvent.click(await screen.findByRole("button",{name:/Processed minutes 5.5/}));
+  expect(onExplore).toHaveBeenCalledWith(expect.objectContaining({dashboardMetric:"processedMinutes"}));
+  fireEvent.click(screen.getByRole("button",{name:"Create with AI"}));
+  fireEvent.change(screen.getByLabelText("Describe a chart"),{target:{value:"Processed time by branch for the last 30 days"}});
+  expect(prompts).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button",{name:"Preview chart"}));
+  await screen.findByText("Billing team");
+  expect(saved).toBeUndefined();
+  fireEvent.click(screen.getByRole("button",{name:"New dashboard"}));
+  fireEvent.change(screen.getByLabelText("Dashboard name"),{target:{value:"Usage"}});
+  fireEvent.click(screen.getByRole("button",{name:"Save layout"}));
+  await waitFor(()=>expect(saved).toMatchObject({selected:"Usage",boards:[{name:"Usage",tiles:[{kind:"customChart",chart:plan}]}]}));
+  expect(JSON.stringify(saved)).not.toMatch(/Billing team|Processed time by branch|5\.5/);
+  fireEvent.click(await screen.findByRole("button",{name:/Billing team/}));
+  expect(onExplore).toHaveBeenCalledWith(expect.objectContaining({dashboardDepartment:"Billing team",
+    dashboardMetric:"processedMinutes",createdFromUtc:range(30).from}));
+  expect(prompts).toHaveLength(1);
+});
+it("hides generated charts after a permission change",()=>{
+  const chart={metric:"qa",groupBy:"topic",days:0,sentiment:"any",unresolved:false,topic:""} as const;
+  const saved={version:1,selected:"Desk",boards:[{name:"Desk",tiles:[{...tile("customChart"),chart}]}]};
+  expect(visibleTiles({...settings,userRole:"User",permissions:{calls:"read",ask:"read"}},saved,"Desk")).toEqual([]);
+  expect(visibleTiles(settings,saved,"Desk")).toHaveLength(1);
+});

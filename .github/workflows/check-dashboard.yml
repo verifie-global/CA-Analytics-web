@@ -1,0 +1,21 @@
+name: Check dashboard theme
+on:
+  push:
+    branches: [verify/dashboard-chart-builder-20261225]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npm test -- src/DashboardPage.test.tsx src/App. src/AlertsPage.test.tsx src/AlertLinks.test.tsx src/ChurnPanel.test.tsx --maxWorkers=2
+        if: always()

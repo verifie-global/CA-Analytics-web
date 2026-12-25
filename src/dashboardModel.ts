@@ -1,18 +1,23 @@
 import type { AppSettings, CallFilters } from "./types";
 import { permits } from "./permissions";
 
-export const measures = ["calls","completed","coverage","minutes","qa","satisfaction","friendliness",
+export const measures = ["calls","completed","coverage","minutes","processedMinutes","qa","satisfaction","friendliness",
   "unresolved","positive","negative","neutral","failed","pending"] as const;
 export const kinds = [...measures,"trend","attention","sentiment","topics","agents","coaching",
-  "languages","departments","processing","churn","briefing","emerging","anomalies"] as const;
+  "languages","departments","processing","churn","briefing","emerging","anomalies","customChart"] as const;
 export type Metric = typeof measures[number];
 export type Kind = typeof kinds[number];
-export type Tile = {kind: Kind; width: number; metric?: Metric | null; style?: "line"|"bar"|null};
+export type ChartSpec = {
+  metric:"calls"|"completed"|"failed"|"minutes"|"processedMinutes"|"qa"|"satisfaction";
+  groupBy:"department"|"agent"|"day"|"topic"|"language"|"sentiment"|"total";
+  days:number;sentiment:"any"|"negative"|"positive"|"neutral";unresolved:boolean;topic:string;
+};
+export type Tile = {chart?:ChartSpec|null;kind: Kind; width: number; metric?: Metric | null; style?: "line"|"bar"|null};
 export type Board = {name:string; tiles:Tile[]};
 export type Layouts = {version:number; selected:string; boards:Board[]};
 export type Scope = {from:string; to:string; department:string; agent:string};
 export type Day = {day:string; calls:number; completed:number; failed:number; positive:number; negative:number;
-  neutral:number; seconds:number; satisfaction:number; satisfactionN:number; friendliness:number; friendlinessN:number;
+  neutral:number; seconds:number; processedSeconds:number; timed:number; satisfaction:number; satisfactionN:number; friendliness:number; friendlinessN:number;
   qa:number; qaN:number; unresolved:number};
 type Group = {name:string; count:number};
 export type Fact = {
@@ -38,7 +43,7 @@ export const presets:Record<string,Kind[]> = {
 export const isMetric = (kind:Kind):kind is Metric => (measures as readonly string[]).includes(kind);
 export function allowed(s:AppSettings,k:Kind) {
   if(k==="qa" || k==="coaching") return permits(s,"qaReviews");
-  if(k==="briefing") return !!s.userId && !s.apiToken && permits(s,"ask") && permits(s,"calls");
+  if(k==="briefing"||k==="customChart") return !!s.userId && !s.apiToken && permits(s,"ask") && permits(s,"calls");
   if(k==="anomalies") return permits(s,"calls");
   if(k==="topics" || k==="emerging") return permits(s,"calls.details");
   if(k==="churn") return !!s.userId && permits(s,"calls.details") && permits(s,"alerts") && permits(s,"alerts.churn");
@@ -50,7 +55,9 @@ export const tile = (kind:Kind):Tile=>({kind,width:kind==="briefing"?12:isMetric
 export function visibleTiles(settings:AppSettings,layouts:Layouts,selected:string) {
   const items = layouts.boards.find(b=>b.name===selected)?.tiles ??
     (presets[selected] ?? presets["@supervisor"]).map(tile);
-  return items.filter(t=>kinds.includes(t.kind)&&allowed(settings,t.kind)).map(t=>
+  return items.filter(t=>kinds.includes(t.kind)&&allowed(settings,t.kind)&&
+    (t.kind!=="customChart" || (t.chart && allowed(settings,t.chart.metric) &&
+      (!(t.chart.topic||t.chart.groupBy==="topic")||permits(settings,"calls.details"))))).map(t=>
     t.kind==="trend" && (!t.metric || !allowed(settings,t.metric)) ? {...t,metric:"calls" as const}:t);
 }
 export function shift(date:string,n:number) {
@@ -62,7 +69,7 @@ export const range = (n:number):Scope=>{
   const to=new Date().toISOString().slice(0,10);
   return {from:shift(to,1-n),to,department:"",agent:""};
 };
-const blank = ():Day=>({day:"",calls:0,completed:0,failed:0,positive:0,negative:0,neutral:0,seconds:0,
+const blank = ():Day=>({day:"",calls:0,completed:0,failed:0,positive:0,negative:0,neutral:0,seconds:0,processedSeconds:0,timed:0,
   satisfaction:0,satisfactionN:0,friendliness:0,friendlinessN:0,qa:0,qaN:0,unresolved:0});
 export function periods(data:Report,scope:Scope) {
   const byDay=new Map<string,Day>();
@@ -85,6 +92,7 @@ export function sum(days:Day[]){
 export function value(d:Day,k:Metric):number|null{
   if(k==="pending")return d.calls-d.completed-d.failed;
   if(k==="minutes")return d.seconds/60;
+  if(k==="processedMinutes")return d.timed?d.processedSeconds/60:d.completed?null:0;
   if(k==="coverage")return d.calls?100*d.completed/d.calls:null;
   if(k==="qa"||k==="satisfaction"||k==="friendliness"){
     const n=d[k==="qa"?"qaN":k==="satisfaction"?"satisfactionN":"friendlinessN"];
