@@ -15,8 +15,8 @@ export function preparePhoneReplay(api: ReturnType<typeof studioChatApi>, openin
   let started = false, expired = false;
   let warm: ReturnType<typeof openAsr> | undefined;
   function connect(early: boolean) {
-    return openAsr(api, opening, signal, text => {
-      vad.partial(text);
+    return openAsr(api, opening, signal, (text, endMs) => {
+      vad.partial(text, endMs);
       if (text.trim() !== hypothesis) {
         hypothesis = text.trim();
         state.partialAt = hypothesis ? performance.now() : undefined;

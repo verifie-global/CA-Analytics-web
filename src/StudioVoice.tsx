@@ -203,9 +203,9 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
 
   function connectInput(detector: LiveVad, signal: AbortSignal, warm: boolean) {
     const {api, answer} = current.current;
-    const input = openAsr(api, answer, signal, text => {
+    const input = openAsr(api, answer, signal, (text, endMs) => {
       if (signal.aborted || vad.current !== detector) return;
-      detector.partial(text);
+      detector.partial(text, endMs);
       setPreview(text);
     }, true, undefined, warm ? () => {
       // After prolonged silence, only the next confirmed onset may reconnect.

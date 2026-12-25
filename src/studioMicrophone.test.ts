@@ -321,6 +321,58 @@ describe("short phone pauses", () => {
     expect(vad.push(silence, false)).toMatchObject({event: "end", trailingMs: frames * 20});
   }
 
+  it.each([
+    {text: "У меня сломался телефон.", gap: 0, end: 12},
+    {text: "Նոթբուքս շատ է տաքանում։", gap: 0, end: 12},
+    {text: "У меня сломался телефон", gap: 0, end: 13},
+    {text: "Իմ հեռախոսը չի միանում։", gap: 8, end: 14},
+    {text: "Իմ հեռախոսը չի միանում", gap: 8, end: 15},
+  ])("only accelerates stable, fully covered phone audio ($text, gap=$gap)", ({text, gap, end}) => {
+    const vad = new LiveVad(true);
+    for (let i = 0; i < 5; i++) vad.push(silence, false);
+    for (let i = 0; i < 35; i++) vad.push(voice, false);
+    for (let i = 0; i < gap; i++) vad.push(silence, false);
+    for (let i = 0; i < 35; i++) vad.push(voice, false);
+    for (let i = 0; i < 3; i++) vad.push(silence, false);
+    vad.partial(text, (75 + gap) * 20);
+    expectPause(vad, end, 3);
+  });
+
+  it.each([undefined, NaN, -20, 0, 1399, 1400.1, 1461])("does not accelerate from invalid or stale coverage %s", end => {
+    const vad = new LiveVad(true);
+    for (let i = 0; i < 70; i++) vad.push(voice, false);
+    for (let i = 0; i < 3; i++) vad.push(silence, false);
+    vad.partial("У меня сломался телефон.", end);
+    expectPause(vad, 14, 3);
+  });
+
+  it.each(["Իմ հեռախոսը չի։", "Но телефон не.", "У меня телефон не", "Իմ նոթբուքը չի"])(
+    "keeps the longer pause for a trailing negation even with coverage (%s)", text => {
+      const vad = new LiveVad(true);
+      for (let i = 0; i < 70; i++) vad.push(voice, false);
+      for (let i = 0; i < 3; i++) vad.push(silence, false);
+      vad.partial(text, 1400);
+      expectPause(vad, 24, 3);
+    });
+
+  it.each(["missing", "regressed"])("does not inherit coverage after a %s update", reason => {
+    const vad = new LiveVad(true);
+    for (let i = 0; i < 70; i++) vad.push(voice, false);
+    for (let i = 0; i < 3; i++) vad.push(silence, false);
+    vad.partial("Я хочу телефон.", 1460);
+    vad.partial("Я хочу планшет.", reason === "missing" ? undefined : 1400);
+    expectPause(vad, 14, 3);
+  });
+
+  it("keeps listening when speech resumes on the fully covered endpoint", () => {
+    const vad = new LiveVad(true);
+    for (let i = 0; i < 70; i++) vad.push(voice, false);
+    vad.partial("У меня сломался телефон.", 1400);
+    for (let i = 0; i < 11; i++) expect(vad.push(silence, false).event).toBe("speech");
+    for (let i = 0; i < 30; i++) expect(vad.push(voice, false).event).toBe("speech");
+    expectPause(vad, 40);
+  });
+
   it("releases each phone frame immediately after the onset gate with unchanged PCM and timing", () => {
     const phone = new LiveVad(true), normal = new LiveVad();
     const phoneBytes: number[] = [], normalBytes: number[] = [];

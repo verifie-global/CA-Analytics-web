@@ -61,6 +61,10 @@ export type VoiceFrame =
   | { event: "quiet" | "start" | "speech" | "timeout"; pcm?: Uint8Array; trailingMs?: undefined }
   | { event: "end"; pcm: Uint8Array; trailingMs: number };
 
+// A trailing negation cannot be the last word of a stable report,
+// even if the recognizer supplied a full stop during the hesitation.
+const openNegation = /(?:^|\s)(?:не|ни|չի|չէ|չեմ|չենք|չես|չեք|չեն|not|without)[.!?։]?$/iu;
+
 // Punctuation alone is weak evidence. A recognizer may punctuate hesitation
 // sounds or a dangling conjunction, and Armenian ՞ occurs inside a word.
 function completePartial(text: string, allowBare = false): boolean {
@@ -107,6 +111,8 @@ export class LiveVad {
   private phonePause = 0;
   private partialText = "";
   private partialSince = 0;
+  private partialEndMs = 0;
+  private coveredThrough = 0;
   private partialAt = 0;
   private previousDraftAt = 0;
   private extendedPrefix = false;
@@ -120,10 +126,15 @@ export class LiveVad {
 
   // The recognizer may repeat the same hypothesis. Track stability in captured
   // frames, independent of network jitter or the browser's wall clock.
-  partial(text: string): void {
+  partial(text: string, endMs?: number): void {
     if (!this.sent || this.done) return;
     const at = this.sent + this.pending.length;
+    // The offset is measured against PCM sent to the recognizer, not
+    // wall time. A changed draft must earn coverage again on its own.
     const next = text.trim();
+    this.partialEndMs = this.phone && endMs !== undefined && Number.isInteger(endMs) &&
+      endMs >= this.coveredThrough && endMs > 0 && endMs <= this.sent * 20 ? endMs : 0;
+    this.coveredThrough = Math.max(this.coveredThrough, this.partialEndMs);
     if (next !== this.partialText) {
       this.previousDraftAt = this.partialAt;
       this.extendedPrefix = this.phone && at - this.partialSince >= 5 &&
@@ -216,11 +227,13 @@ export class LiveVad {
     }
     const lastVoice = total - this.gap;
     const length = lastVoice - this.onset;
+    const unfinished = this.phone && openNegation.test(this.partialText);
     // For general speech, only shorten fluent turns of at least one second. Require a recent
     // hypothesis unchanged for 200 ms, and no internal pause of 120 ms or more.
     // The gap includes the first frame of resumed speech until it is confirmed.
     const fast = this.gap >= 13 && length >= 50 && this.longestPause < 7 &&
       this.partialSince >= this.onset && this.partialAt >= lastVoice - 20 && total - this.partialSince >= 10 &&
+      !unfinished &&
       /[\p{L}\p{N}]/u.test(this.partialText) && !/[,;:…–—-]$|\.\.$/u.test(this.partialText);
     // For fluent turns of 1.2 s or longer, finish at 260 ms only if the
     // sentence became stable near the last voice frame and was confirmed
@@ -250,7 +263,7 @@ export class LiveVad {
     const stable = total - this.partialSince;
     const extended = this.extendedPrefix && this.previousDraftAt >= lastVoice - 20;
     const sustained = lastVoice - this.turnOnset - this.phonePause >= 60;
-    const phoneSentence = this.phone && !playing && !this.playbackOnset && this.gap >= 13 &&
+    const phoneSentence = this.phone && !playing && !this.playbackOnset && !unfinished && this.gap >= 13 &&
       this.phonePause <= 16 && lastVoice - this.turnOnset - this.phonePause >= 50 &&
       lastVoice - this.fluentSince >= 25 && draftDelay >= -8 && draftDelay <= (sustained ? 35 : 15) &&
       stable >= (this.previousDraftAt > lastVoice && !extended ? 8 : 2) &&
@@ -267,7 +280,17 @@ export class LiveVad {
     // With at least 180 ms of stable, corroborated text, leave 280 ms of
     // silence (300 ms with one hesitation). Otherwise retain 320–340 ms.
     const strong = phoneSentence && sustained && stable >= 9 && (extended || completePartial(this.partialText));
-    const pause = phoneSentence ? Math.min(budget, (strong ? 14 : 16) + (this.phonePause ? 1 : 0)) : budget;
+    const adaptive = phoneSentence ? Math.min(budget, (strong ? 14 : 16) + (this.phonePause ? 1 : 0)) : budget;
+    // Only explicit ASR coverage of every voiced frame allows 240 ms of
+    // silence (260 ms without punctuation). Retain another 40 ms after a
+    // hesitation. Speech resuming on the boundary still prevents a stop.
+    const covered = this.phone && !playing && !this.playbackOnset && !unfinished && this.gap >= 12 &&
+      sustained && this.phonePause <= 16 && lastVoice - this.fluentSince >= 25 &&
+      this.partialEndMs >= lastVoice * 20 && draftDelay >= 0 &&
+      stable >= (this.previousDraftAt > lastVoice && !extended ? 8 : 5) &&
+      completePartial(this.partialText, extended || repeated || stable >= 9);
+    const pause = covered ? Math.min(adaptive, (completePartial(this.partialText) ? 12 : 13) +
+      (this.phonePause ? 2 : 0)) : adaptive;
     if (total >= maxFrames || (!moreRecordedSpeech && this.gap >= pause && this.streak === 0)) {
       this.done = true;
       return {event: "end", pcm: this.flush(), trailingMs: this.streak ? 0 : this.gap * 20};

@@ -67,7 +67,7 @@ export type PrepareServerFinal = (listenId: string) => (() => void) | undefined;
 // utterance via HTTP. No provisional text is ever submitted as a chat turn.
 export function openAsr(
   api: ReturnType<typeof studioChatApi>, answer: ChatReply, signal: AbortSignal,
-  onPartial: (text: string) => void, allowFallback = true, onFallback?: () => void, onIdle?: () => void,
+  onPartial: (text: string, endMs?: number) => void, allowFallback = true, onFallback?: () => void, onIdle?: () => void,
   phone?: PhoneInput,
 ): {
   push: (pcm: Uint8Array) => void;
@@ -174,7 +174,12 @@ export function openAsr(
       }
       if (!ready || typeof message.text !== "string" || message.text.length > 2048) throw unavailable();
       if (message.type === "partial") {
-        if (sent > 0) onPartial(message.text);
+        // Audio coordinates are relative to the submitted PCM, including
+        // pre-roll. Missing or malformed timing never invalidates the text.
+        const end = message.endMs;
+        if (phone && Number.isInteger(end) && end > 0 && end * 32 <= sent)
+          onPartial(message.text, end);
+        else if (sent > 0) onPartial(message.text);
         return;
       }
       if (message.type === "final" && stopped) {

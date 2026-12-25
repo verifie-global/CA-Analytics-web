@@ -43,6 +43,25 @@ describe("Studio streaming ASR", () => {
     firstPartialFromStopMs: -25, stopToFinalMs: 15, finalToDoneMs: 1,
   };
 
+  it.each([true, false])("forwards only bounded phone partial offsets, without trusting their text (phone=%s)", async phone => {
+    const {api, controller, partial} = setup();
+    const input = openAsr(api, answer, controller.signal, partial, true, undefined, undefined, phone ? {} : undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    ws!.event({type:"ready"});
+    ws!.event({type:"partial", text:"empty", endMs:20});
+    expect(partial).not.toHaveBeenCalled();
+    input.push(frame());
+    for (const endMs of [undefined, null, 0, -1, "20", 60.1, 101]) {
+      ws!.event({type:"partial", text:"draft", endMs});
+      expect(partial).toHaveBeenLastCalledWith("draft");
+    }
+    ws!.event({type:"partial", text:"draft", endMs:100, privateData:"ignore"});
+    expect(partial.mock.calls.at(-1)).toEqual(phone ? ["draft",100] : ["draft"]);
+    const result = input.finish();
+    ws!.event({type:"final", text:"different final"});
+    await expect(result).resolves.toBe("different final");
+  });
+
   it.each(["connecting", "ready"])("claims a %s phone stream and keeps only final timing fields", async stage => {
     const {api, controller, partial} = setup();
     const idle = vi.fn();
