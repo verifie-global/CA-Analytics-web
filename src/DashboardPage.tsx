@@ -251,7 +251,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
         setSelected(e.target.value);setTrends({});setDeleting(false);if(loaded)setLayoutError("");
       }}>{templates.map(id=><option key={id} value={id}>{t(id)}</option>)}
         {prefs.boards.map(b=><option key={b.name} value={b.name}>{b.name}</option>)}</select>
-      <button className="secondary-button small-button" onClick={()=>setRev(rev+1)} disabled={!valid}>↻ {t("refresh")}</button>
+      <button className="secondary-button small-button" onClick={()=>setRev(rev+1)} disabled={!valid||result?.key!==key}>↻ {t("refresh")}</button>
       {!editing&&<button className="small-button db-primary" disabled={!loaded} onClick={()=>{
         setEditing(viewTiles);setName(board?.name??t(selected));setLayoutError("");setLibrary(true);
       }}>{t("customize")}</button>}
@@ -291,7 +291,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
     {valid&&!data&&<p role="status">{t(result?.key===key?"unavailable":"loading")}</p>}
     {valid&&data&&current.calls===0&&<p role="status">{t("noData")}</p>}
     <div className="db-grid">
-      {(editing||data?viewTiles:[]).map((item,i)=><article key={i+"-"+item.kind} className={"db-tile"+(isMetric(item.kind)?" db-small":"")+(drag===i?" db-moving":"")}
+      {(editing||data?viewTiles:[]).map((item,i)=><article key={i+"-"+item.kind} className={"db-tile"+(isMetric(item.kind)?" db-small":"")+(item.width===12?" db-full":"")+(drag===i?" db-moving":"")}
         style={{gridColumn:"span "+item.width}} onDragOver={e=>{if(editing)e.preventDefault()}}
         onDrop={e=>{e.preventDefault();if(editing&&drag!==null)setEditing(reorder(tiles,drag,i));setDrag(null)}}>
         {editing&&<div className="db-tools">

@@ -102,7 +102,7 @@
   .db-grid {gap:.75rem}
   .db-grid .db-tile {grid-column:span 6!important;padding:1rem}
   .db-grid .db-small {padding:0}
-  .db-grid .db-tile[style*="span 12"] {grid-column:1/-1!important}
+  .db-grid .db-tile.db-full {grid-column:1/-1!important}
 }
 @container dashboard (max-width: 620px){
   .db-top h1 {width:100%}

@@ -2033,7 +2033,7 @@ function App() {
       return;
     }
 
-    void refreshCalls(settings, { silent: true });
+    void refreshCalls(settings, { silent: !filters.dashboardLabel });
   }, [isAuthorized, canSeeCalls, currentRoute]);
 
   useEffect(() => {
