@@ -337,7 +337,7 @@ export function WorkflowAutomationsPage({
   settings,
   onUnauthorized,
 }: WorkflowAutomationsPageProps) {
-  const { enumLabel, locale } = useI18n();
+  const { t, enumLabel, locale } = useI18n();
   const labels = alertText[locale];
   const mail = mailText[locale];
   const canReadCalls = permits(settings, "calls");
@@ -881,18 +881,30 @@ export function WorkflowAutomationsPage({
         <div className="workflow-table-wrap">
           <div className="workflow-table workflow-table-header">
             <span>Name</span>
-            <span>Platform</span>
-            <span>Event</span>
-            <span>Status</span>
             <span>{mail.destination}</span>
+            <span>Status</span>
             <span>Updated</span>
             <span>Actions</span>
           </div>
           {destinations.map((destination) => (
-            <article key={destination.id} className="workflow-table workflow-row">
-              <strong>{destination.name || "Untitled workflow"}</strong>
-              <span>{destination.platform === "email" ? mail.platform : platformLabel(destination.platform)}</span>
-              <span>{destination.eventType}</span>
+            <article key={destination.id} className="workflow-table workflow-row" aria-label={destination.name || "Untitled workflow"}>
+              <div className="workflow-identity">
+                <strong>{destination.name || "Untitled workflow"}</strong>
+                <small>{destination.eventType}</small>
+              </div>
+              <div className="workflow-target">
+                <span>{destination.platform === "email" ? mail.platform : platformLabel(destination.platform)}</span>
+                <small>
+                  {destination.platform === "email" ? (
+                    <span>{destination.payloadOptions.emailRecipientId
+                      ? `${mail.user} #${destination.payloadOptions.emailRecipientId}` : mail.unavailable}</span>
+                  ) : (
+                    <span title={destination.platform === "bitrix24" || destination.eventType === alertEvent ? undefined : destination.webhookUrl}>
+                      {destination.platform === "bitrix24" || destination.eventType === alertEvent ? "Configured" : truncateUrl(destination.webhookUrl)}
+                    </span>
+                  )}
+                </small>
+              </div>
               <label className="workflow-inline-toggle">
                 <input
                   type="checkbox"
@@ -900,45 +912,31 @@ export function WorkflowAutomationsPage({
                   disabled={!canManage(destination)}
                   onChange={(event) => void handleToggleEnabled(destination, event.target.checked)}
                 />
-                <span className={`tag ${destination.isEnabled ? "status-completed" : ""}`}>
-                  {destination.isEnabled ? "Enabled" : "Disabled"}
-                </span>
+                <span>{destination.isEnabled ? "Enabled" : "Disabled"}</span>
               </label>
-              {destination.platform === "email" ? (
-                <span>{destination.payloadOptions.emailRecipientId
-                  ? `${mail.user} #${destination.payloadOptions.emailRecipientId}` : mail.unavailable}</span>
-              ) : (
-                <span title={destination.platform === "bitrix24" || destination.eventType === alertEvent ? undefined : destination.webhookUrl}>
-                  {destination.platform === "bitrix24" || destination.eventType === alertEvent ? "Configured" : truncateUrl(destination.webhookUrl)}
-                </span>
-              )}
-              <span>
+              <div className="workflow-updated" title={`${t("Created")} ${formatDate(destination.createdAt)}`}>
+                <span>{t("Updated")} </span>
                 {formatDate(destination.updatedAt ?? destination.createdAt)}
-                <small>Created {formatDate(destination.createdAt)}</small>
-              </span>
+              </div>
               <div className="workflow-actions">
-                {canManage(destination) && <button type="button" className="secondary-button small-button" onClick={() => openEditForm(destination)}>
-                  Edit
+                {canManage(destination) && <button type="button" className="secondary-button" aria-label="Edit" title="Edit" onClick={() => openEditForm(destination)}>
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 5l4 4M4 20l4.5-1 12-12a2.83 2.83 0 0 0-4-4l-12 12L4 20Z" /></svg>
                 </button>}
-                {canTest && destination.eventType !== alertEvent && destination.platform !== "email" && <button
-                  type="button"
-                  className="secondary-button small-button"
+                {canTest && destination.eventType !== alertEvent && destination.platform !== "email" && <button type="button" className="secondary-button" aria-label="Test Integration" title="Test Integration"
                   onClick={() => {
                     setTestingDestination(destination);
                     setTestConversationId("");
                     setTestResult(null);
                   }}
                 >
-                  Test Integration
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4 19a1.4 1.4 0 0 0 1.2 2h13.6a1.4 1.4 0 0 0 1.2-2L14 9V3M8 14h8" /></svg>
                 </button>}
-                {canSeeHistory && destination.eventType !== alertEvent && <button type="button" className="secondary-button small-button" onClick={() => void openDeliveries(destination)}>
-                  History
+                {canSeeHistory && destination.eventType !== alertEvent && <button type="button" className="secondary-button" aria-label="History" title="History" onClick={() => void openDeliveries(destination)}>
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v5h5M3.5 9A9 9 0 1 1 3 15M12 7v5l3 2" /></svg>
                 </button>}
-                {canManage(destination) && (
-                <button type="button" className="secondary-button small-button" onClick={() => void handleDelete(destination)}>
-                  Delete
-                </button>
-                )}
+                {canManage(destination) && <button type="button" className="secondary-button workflow-delete" aria-label="Delete" title="Delete" onClick={() => void handleDelete(destination)}>
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7" /></svg>
+                </button>}
               </div>
             </article>
           ))}
