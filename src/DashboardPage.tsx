@@ -256,6 +256,8 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
       {[...new Set([scope[k],...(list??[]).map(x=>x.name)])].filter(Boolean).map(n=><option key={n}>{n}</option>)}
     </select>;
   const processed=data?value(current,"processedMinutes"):null;
+  const durationText=processed==null?"—":formatNumber(processed,{maximumFractionDigits:2});
+  const timedText=t("timedCalls")+" · "+fmt(current.timed)+"/"+fmt(current.completed);
   const canBuild=allowed(settings,"customChart");
   return <section className="layout db-page" data-i18n-skip>
     <header className="dashboard-head">
@@ -268,10 +270,11 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
         </span>
         <h1>{t("dashboard")}</h1>
         {valid&&<button type="button" className="db-minutes" disabled={!!editing||!current.timed}
+          aria-label={t("processedMinutes")+" "+durationText+" · "+timedText}
           onClick={()=>explore(t("processedMinutes"),drill("processedMinutes"))}>
           <span>{t("processedMinutes")}</span>
-          <strong>{processed==null?"—":formatNumber(processed,{maximumFractionDigits:2})}</strong>
-          <small>{t("timedCalls")} · {fmt(current.timed)}/{fmt(current.completed)}</small>
+          <strong>{durationText}</strong>
+          <small>{timedText}</small>
         </button>}
       </div>
       <div className="db-controls">

@@ -171,7 +171,11 @@ it("shows timed completed minutes across saved layouts and saves a chart without
       timed:2,processedSeconds:330,seconds:510}]});
   }));
   render(<DashboardPage settings={settings} onUnauthorized={vi.fn()} onExplore={onExplore} onChurn={vi.fn()}/>);
-  fireEvent.click(await screen.findByRole("button",{name:/Processed minutes 5.5/}));
+  await screen.findByText("5.5");
+  const total=screen.getByRole("button",{name:/Processed minutes/});
+  expect(total.textContent).toContain("5.5");
+  expect(total.textContent).toContain("2/3");
+  fireEvent.click(total);
   expect(onExplore).toHaveBeenCalledWith(expect.objectContaining({dashboardMetric:"processedMinutes"}));
   fireEvent.click(screen.getByRole("button",{name:"Create with AI"}));
   fireEvent.change(screen.getByLabelText("Describe a chart"),{target:{value:"Processed time by branch for the last 30 days"}});
@@ -184,7 +188,8 @@ it("shows timed completed minutes across saved layouts and saves a chart without
   fireEvent.click(screen.getByRole("button",{name:"Save layout"}));
   await waitFor(()=>expect(saved).toMatchObject({selected:"Usage",boards:[{name:"Usage",tiles:[{kind:"customChart",chart:plan}]}]}));
   expect(JSON.stringify(saved)).not.toMatch(/Billing team|Processed time by branch|5\.5/);
-  fireEvent.click(await screen.findByRole("button",{name:/Billing team/}));
+  await waitFor(()=>expect((screen.getByRole("button",{name:/Billing team/}) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole("button",{name:/Billing team/}));
   expect(onExplore).toHaveBeenCalledWith(expect.objectContaining({dashboardDepartment:"Billing team",
     dashboardMetric:"processedMinutes",createdFromUtc:range(30).from}));
   expect(prompts).toHaveLength(1);
