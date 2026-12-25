@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { AppSettings, CallFilters } from "./types";
 import { request } from "./api";
 import { useI18n } from "./i18n";
@@ -26,41 +26,79 @@ function readScope(s:AppSettings):Scope{
   } catch { /* The session may not allow storage. */ }
   return range(7);
 }
+function MetricIcon({metric}:{metric:Metric}){
+  const paths:Record<Metric,string>={
+    completed:"M3 13v-2a9 9 0 0 1 18 0v5a4 4 0 0 1-4 4h-3M3 11h4v6H5a2 2 0 0 1-2-2zM21 11h-4v6h4M10 20h4",
+    calls:"M4 3h4l2 5-3 2a14 14 0 0 0 7 7l2-3 5 2v4a2 2 0 0 1-2 2C10 21 3 14 2 5a2 2 0 0 1 2-2Z",
+    qa:"M12 2l3 6.4 7 1-5 5 1.2 7L12 18l-6.2 3.4L7 14.4l-5-5 7-1Z",
+    satisfaction:"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M8 14q4 5 8 0M9 9v1M15 9v1",
+    friendliness:"M12 21 3 12C-2 5 7 0 12 7c5-7 14-2 9 5Z",
+    unresolved:"M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-6 4ZM12 7v4m0 3v.2",
+    negative:"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M8 16q4-5 8 0M9 9v1M15 9v1",
+    positive:"M5 13l4 4L20 6",
+    neutral:"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M8 15h8M9 9v1M15 9v1",
+    coverage:"M21 12a9 9 0 1 1-9-9v9ZM16 2v6h6a8 8 0 0 0-6-6Z",
+    failed:"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9l6 6m0-6-6 6",
+    pending:"M12 2a10 10 0 1 1-10 10M12 6v6l4 2M2 4h5M2 8h4",
+    minutes:"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 6v6l4 2",
+    processedMinutes:"M22 13a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 1h6M8 13l3 3 5-6"
+  };
+  return <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+    strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[metric]}/></svg>;
+}
+
 function Chart({current,previous,metric,style,open,t,fmt}:{current:Day[];previous:Day[];metric:Metric;
   style:Tile["style"];open:(d:string)=>void;t:Translate;fmt:Format}){
   const a=current.map(d=>value(d,metric)), b=previous.map(d=>value(d,metric));
-  const max=Math.max(1,...a.map(v=>v??0),...b.map(v=>v??0));
+  const gradient=useId();
+  const peak=Math.max(1,...a.map(v=>v??0),...b.map(v=>v??0));
+  const max=Number.isInteger(peak)?Math.ceil(peak/2)*2:peak;
   const x=(i:number)=>((i+.5)*600)/a.length;
   const y=(v:number)=>148-144*v/max;
   const [focus,setFocus]=useState<number|null>(null);
-  const at=focus!==null&&focus<a.length?focus:a.length-1;
+  const at=focus!==null&&focus<a.length?focus:null;
+  const show=(n:number|null)=>fmt(n)+(metric==="coverage"&&n!==null?"%":"");
+  const dayFormat=new Intl.DateTimeFormat(useI18n().locale,{month:"short",day:"numeric",timeZone:"UTC"});
+  const date=(d:string)=>dayFormat.format(new Date(d+"T00:00:00Z"));
   function line(v:(number|null)[]){
     return v.map((n,i)=>n===null?"":(v[i-1]==null?"M":"L")+x(i)+" "+y(n)).join(" ");
   }
   return <>
-    <div className="db-legend"><span>{t("current")} · {fmt(a[at])}</span>
-      <span>{t("previous")} · {fmt(b[at])}</span></div>
+    <div className="db-legend">
+      <span>{at===null?t("current"):date(current[at].day)} <b>{show(at===null?value(sum(current),metric):a[at])}</b></span>
+      <span>{at===null?t("previous"):date(previous[at].day)} <b>{show(at===null?value(sum(previous),metric):b[at])}</b></span>
+    </div>
     <div className="db-plot">
       <div className="db-scale"><span>{fmt(max)}</span><span>{fmt(max/2)}</span><span>0</span></div>
       <div className="db-lines">
         <svg viewBox="0 0 600 152" preserveAspectRatio="none" aria-hidden="true">
           <path d="M0 4H600 M0 76H600 M0 148H600" stroke="var(--line)" />
+          <defs><linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
+            <stop stopColor="var(--blue)" stopOpacity=".16"/><stop offset="1" stopColor="var(--blue)" stopOpacity=".015"/>
+          </linearGradient></defs>
+          {style!=="bar"&&a.length>1&&a.every(v=>v!==null)&&
+            <path d={line(a)+" L"+x(a.length-1)+" 148 L"+x(0)+" 148 Z"} fill={"url(#"+gradient+")"}/>}
+          {at!==null&&<path d={"M"+x(at)+" 4V148"} stroke="var(--blue)" strokeDasharray="3 4" opacity=".55"/>}
           {style==="bar"?a.map((n,i)=>n===null?null:
-            <rect key={i} x={x(i)-175/a.length} width={350/a.length} y={y(n)} height={148-y(n)}
+            <rect key={i} x={x(i)-Math.min(32,175/a.length)} width={Math.min(64,350/a.length)} y={y(n)} height={148-y(n)}
               rx={Math.min(4,80/a.length)} fill="var(--blue)" opacity=".78"/>):
             <path d={line(a)} stroke="var(--blue)" strokeWidth="2.6" strokeLinejoin="round" fill="none" vectorEffect="non-scaling-stroke"/>}
           <path d={line(b)} stroke="var(--muted)" strokeWidth="1.8" strokeDasharray="4 4" fill="none" vectorEffect="non-scaling-stroke"/>
           {[a,b].map((series,z)=>series.map((n,i)=>n!==null&&(a.length<=14||at===i||series[i-1]==null&&series[i+1]==null)?
-            <ellipse key={i} cx={x(i)} cy={y(n)} rx="3.8" ry="3" fill={z?"var(--muted)":"var(--blue)"}/>:null))}
+            <ellipse key={i} cx={x(i)} cy={y(n)} rx={i===at?6:3.8} ry={i===at?4.5:3} fill={z?"var(--muted)":"var(--blue)"}/>:null))}
         </svg>
-        <div className="db-points" onMouseLeave={()=>setFocus(null)}>
+        <div className="db-points" onMouseLeave={()=>setFocus(null)} onBlur={()=>setFocus(null)}>
           {current.map((d,i)=><button type="button" key={d.day}
-            aria-label={d.day+" · "+t(metric)+" "+fmt(a[i])} onFocus={()=>setFocus(i)}
+            aria-label={d.day+" · "+t(metric)+" "+show(a[i])} onFocus={()=>setFocus(i)}
             onMouseEnter={()=>setFocus(i)} onClick={()=>open(d.day)}/>)}
         </div>
       </div>
     </div>
-    <div className="db-dates"><span>{current[0].day.slice(5)}</span><b>{current[at].day}</b><span>{current[current.length-1].day.slice(5)}</span></div>
+    <div className="db-dates">
+      <span>{date(current[0].day)}</span>
+      {current.length>2&&<span>{date(current[Math.floor(current.length/2)].day)}</span>}
+      {current.length>1&&<span>{date(current[current.length-1].day)}</span>}
+    </div>
   </>;
 }
 
@@ -238,15 +276,25 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
     const tone=delta&& !["minutes","calls","completed","neutral"].includes(k)?
       (["negative","unresolved","pending","failed"].includes(k)?delta<0:delta>0)?"good":"bad":"";
     const count=k==="qa"?current.qaN:k==="satisfaction"?current.satisfactionN:k==="friendliness"?current.friendlinessN:null;
-    const card=<button className="db-kpi" type="button" disabled={!!editing||n===null}
+    const share=["unresolved","negative","positive","neutral","failed","pending"].includes(k);
+    const suffix=k==="coverage"?"%":"";
+    const context=count!=null?[t("scoredCalls"),fmt(count)]:
+      share?[t("shareOfCalls"),current.calls?fmt(100*(n??0)/current.calls)+"%":"—"]:
+      k==="coverage"?[t("completed"),fmt(current.completed)+" / "+fmt(current.calls)]:
+      k==="processedMinutes"?[t("timedCalls"),fmt(current.timed)+" / "+fmt(current.completed)]:
+      k==="minutes"?[t("calls"),fmt(current.calls)]:[t("completed"),fmt(current.completed)];
+    const card=<button className="db-kpi" type="button" data-metric={k} disabled={!!editing||n===null}
       onClick={()=>explore(t(k),drill(k))}>
-      <span>{t(k)}</span>
-      <strong>{fmt(n)}{k==="coverage"&&n!=null?"%":""}
-        {n!=null&&(k==="satisfaction"||k==="friendliness")&&<small>/10</small>}</strong>
-      <span className="db-context"><span className={tone}>{delta==null?t("noPrior"):
-        (delta>0?"+":"")+fmt(delta)+(k==="coverage"?" "+t("pp"):"")}</span>
-        {count!=null?<span>{fmt(count)} {t("scored")}</span>:prior!=null&&previous.calls>0?<span>vs {fmt(prior)}{k==="coverage"?"%":""}</span>:null}
+      <span className="db-kpi-label"><span className="db-icon"><MetricIcon metric={k}/></span>{t(k)}</span>
+      <span className="db-reading">
+        <strong>{k==="processedMinutes"?durationText:fmt(n)}{n!=null&&suffix}
+          {n!=null&&(k==="satisfaction"||k==="friendliness")&&<small>/10</small>}</strong>
+        <span className="db-context">{delta==null?t("noPrior"):<>
+          <span className={"db-change "+tone}>{delta>0?"+":""}{fmt(delta)}{k==="coverage"?" "+t("pp"):""}</span>
+          <span>{t("vs")} {fmt(prior)}{suffix}</span>
+        </>}</span>
       </span>
+      {k!=="completed"&&<span className="db-foot"><span>{context[0]}</span><b>{context[1]}</b></span>}
     </button>;
     if(k!=="completed")return card;
     return <div className="db-completed">
@@ -307,7 +355,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
     const max=k==="sentiment"||k==="processing"?current.calls:Math.max(1,...rows.map(r=>r.n));
     return <><h3>{t(k)}</h3>{k==="coaching"&&<p>{t("coachingNote")}</p>}{k==="attention"&&<p>{t("callsWith")}</p>}
       {!rows.length?<p>{t("noData")}</p>:<div className="db-list">{rows.map(r=>
-        <button key={r.label} type="button" disabled={!!editing} className={"db-row "+(r.tone??"")} onClick={()=>explore(r.label,r.filter)}>
+        <button key={r.label} type="button" disabled={!!editing} className={"db-row "+(r.n===0?"muted":r.tone??"")} onClick={()=>explore(r.label,r.filter)}>
           {k==="attention"&&<b>{fmt(r.n)}</b>}
           <span className="db-label">{r.label}{k!=="attention"&&k!=="coaching"&&<span className="db-track"><i style={{width:100*r.n/(max||1)+"%"}}/></span>}</span>
           {r.note&&<small>{r.note}</small>}{k!=="attention"&&<strong>{fmt(r.n)}</strong>}<span aria-hidden="true">›</span>
@@ -316,13 +364,15 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
   const [trends,setTrends]=useState<Record<number,Metric>>({});
   const viewTiles=editing??tiles.map((v,i)=>v.kind==="trend"&&trends[i]?{...v,metric:trends[i]}:v);
   const options=(k:"department"|"agent",list:{name:string}[]|undefined)=>
-    <select aria-label={t(k==="agent"?"agents":"departments")} value={scope[k]} onChange={e=>setScope({...scope,[k]:e.target.value})}>
+    <select aria-label={t(k==="agent"?"agentFilter":"departments")} value={scope[k]} onChange={e=>setScope({...scope,[k]:e.target.value})}>
       <option value="">{t(k==="agent"?"allAgent":"allDept")}</option>
       {[...new Set([scope[k],...(list??[]).map(x=>x.name)])].filter(Boolean).map(n=><option key={n}>{n}</option>)}
     </select>;
   const processed=data?value(current,"processedMinutes"):null;
   const durationText=processed==null?"—":formatNumber(processed,{maximumFractionDigits:2});
   const timedText=t("timedCalls")+" · "+fmt(current.timed)+"/"+fmt(current.completed);
+  const calendar=new Intl.DateTimeFormat(locale,{year:"numeric",month:"short",day:"numeric",timeZone:"UTC"});
+  const dateRange=(from:string,to:string)=>calendar.formatRange(new Date(from+"T00:00:00Z"),new Date(to+"T00:00:00Z"));
   const canBuild=allowed(settings,"customChart");
   const title=shared?.name??board?.name??t(selected);
   const goals=shared?.targets??ops?.targets??[];
@@ -374,11 +424,12 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
         </select>
       </label>
       <label>{t("departments")}{options("department",data?.departments)}</label>
-      <label>{t("agents")}{options("agent",data?.agents)}</label>
+      <label>{t("agentFilter")}{options("agent",data?.agents)}</label>
       {custom&&(["from","to"] as const).map(k=><label className="db-date-field" key={k}>{t(k)}
         <input type="date" value={scope[k]} aria-label={t(k)} onChange={e=>setScope({...scope,[k]:e.target.value})}/></label>)}
-      {valid?<div className="db-sub"><span>{scope.from} – {scope.to} UTC · {t("previous")} {shift(scope.from,-days)} – {shift(scope.from,-1)}</span>
-        {data&&<span>{t("updated")} {new Date(data.asOf).toLocaleTimeString(locale)}</span>}</div>:<p role="alert">{t("rangeError")}</p>}
+      {valid?<div className="db-sub"><span className="db-period"><strong>{dateRange(scope.from,scope.to)} UTC</strong>
+        <span>{t("previous")} · {dateRange(shift(scope.from,-days),shift(scope.from,-1))}</span></span>
+        {data&&<span className="db-updated">{t("updated")} {new Date(data.asOf).toLocaleTimeString(locale,{hour:"numeric",minute:"2-digit"})}</span>}</div>:<p role="alert">{t("rangeError")}</p>}
     </div>
     </>}
     {!tv&&!editing&&!building&&ops&&<DashboardOperations key={selected} settings={settings} ops={ops}

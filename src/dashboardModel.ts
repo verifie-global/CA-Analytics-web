@@ -32,8 +32,8 @@ export type Report = {asOf:string; insights?:Insights; days:Day[]; quality:Day[]
   departments:Group[]; languages:Group[]; topics:Group[]|null;
   critical:number|null; overdue:number|null; contradictions:number|null};
 export const presets:Record<string,Kind[]> = {
-  "@supervisor":["briefing","completed","qa","satisfaction","unresolved","emerging","anomalies","trend","attention","topics","coaching"],
-  "@executive":["briefing","calls","minutes","satisfaction","coverage","emerging","anomalies","trend","sentiment","departments","topics"],
+  "@supervisor":["completed","qa","satisfaction","unresolved","trend","attention","briefing","emerging","anomalies","topics","coaching"],
+  "@executive":["calls","minutes","satisfaction","coverage","briefing","trend","sentiment","emerging","anomalies","departments","topics"],
   "@quality":["qa","friendliness","negative","unresolved","coaching","attention","trend","agents"],
   "@compliance":["calls","completed","unresolved","failed","attention","topics","sentiment","agents"],
   "@retention":["satisfaction","negative","unresolved","calls","churn","attention","topics","trend"],
@@ -53,12 +53,19 @@ export function allowed(s:AppSettings,k:Kind) {
 export const tile = (kind:Kind):Tile=>({kind,width:kind==="briefing"?12:isMetric(kind)?3:6,
   ...(kind==="trend"?{metric:"calls" as const,style:"line" as const}:{})});
 export function visibleTiles(settings:AppSettings,layouts:Layouts,selected:string) {
-  const items = layouts.boards.find(b=>b.name===selected)?.tiles ??
+  const saved=layouts.boards.find(b=>b.name===selected);
+  const items = saved?.tiles ??
     (presets[selected] ?? presets["@supervisor"]).map(tile);
-  return items.filter(t=>kinds.includes(t.kind)&&allowed(settings,t.kind)&&
+  const visible=items.filter(t=>kinds.includes(t.kind)&&allowed(settings,t.kind)&&
     (t.kind!=="customChart" || (t.chart && allowed(settings,t.chart.metric) &&
       (!(t.chart.topic||t.chart.groupBy==="topic")||permits(settings,"calls.details"))))).map(t=>
     t.kind==="trend" && (!t.metric || !allowed(settings,t.metric)) ? {...t,metric:"calls" as const}:t);
+  if(saved)return visible;
+  // Keep default rows balanced when an access group hides a widget.
+  const metrics=visible.filter(t=>isMetric(t.kind)).length;
+  const half=visible.filter(t=>t.width===6);
+  return visible.map(t=>isMetric(t.kind)&&metrics>0?{...t,width:12/metrics}:
+    half.length%2===1&&t===half[half.length-1]?{...t,width:12}:t);
 }
 export function shift(date:string,n:number) {
   const d=new Date(date+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+n);

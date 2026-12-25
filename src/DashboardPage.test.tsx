@@ -94,7 +94,13 @@ it("restricts saved insight tiles to the relevant user grants",()=>{
   const layouts={version:1,selected:"Saved",boards:[{name:"Saved",tiles:[tile("briefing"),tile("anomalies"),tile("emerging")]}]};
   expect(visibleTiles({...settings,userRole:"User"},layouts,"Saved").map(x=>x.kind)).toEqual(["anomalies"]);
   expect(visibleTiles({...settings,apiToken:"key"},layouts,"Saved").map(x=>x.kind)).toEqual(["anomalies","emerging"]);
-  expect(visibleTiles(settings,layouts,"@executive")[0]).toEqual({kind:"briefing",width:12});
+  const executive=visibleTiles(settings,layouts,"@executive");
+  expect(executive.slice(0,4).map(x=>x.kind)).toEqual(["calls","minutes","satisfaction","coverage"]);
+  expect(executive[4]).toEqual({kind:"briefing",width:12});
+  const supervisor=visibleTiles(settings,layouts,"@supervisor");
+  expect(supervisor.slice(0,6).map(x=>x.kind)).toEqual(["completed","qa","satisfaction","unresolved","trend","attention"]);
+  const limited=visibleTiles({...settings,userRole:"User",permissions:{calls:"read"}},layouts,"@supervisor");
+  expect(limited.slice(0,3).map(x=>x.width)).toEqual([4,4,4]);
 });
 
 const insightReport=()=>({
@@ -264,5 +270,19 @@ it("supports TV mode without fullscreen permission and leaves on Escape without 
   expect(screen.getByRole("button",{name:"Resume scrolling"})).toBeTruthy();
   fireEvent.keyDown(document,{key:"Escape"});
   await screen.findByRole("button",{name:"Customize"});
+  expect(writes).toEqual([]);
+});
+
+it("shows a period total until a day is focused, then restores it on blur",async()=>{
+  const writes=renderOperations();
+  const last=await screen.findByRole("button",{name:range(7).to+" · Total calls 100"});
+  const legend=last.closest("article")!.querySelector(".db-legend")!;
+  expect(legend.textContent).toContain("Selected period 100");
+  const first=screen.getByRole("button",{name:range(7).from+" · Total calls 0"});
+  fireEvent.focus(first);
+  expect(legend.textContent).not.toContain("Selected period");
+  expect(legend.querySelector("b")?.textContent).toBe("0");
+  fireEvent.blur(first);
+  expect(legend.textContent).toContain("Selected period 100");
   expect(writes).toEqual([]);
 });

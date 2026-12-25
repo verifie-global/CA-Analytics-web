@@ -93,7 +93,9 @@ export function DashboardInsights({kind,insights,settings,editing,explore,onUnau
     const highlights=[...facts].sort((a,b)=>Number(b.unusual)-Number(a.unusual)).slice(0,3);
     return <section className="db-brief" aria-busy={busy}>
       <div className="db-heading">
-        <h3>{t(kind)}</h3>
+        <h3><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+          <path d="M10 3c1 7 2 8 9 9-7 1-8 2-9 9-1-7-2-8-9-9 7-1 8-2 9-9ZM19 1v7m-3.5-3.5h7"/>
+        </svg>{t(kind)}</h3>
         {!brief&&ticket&&<button type="button" className="small-button"
           disabled={editing||busy||error==="staleBrief"} onClick={generate}>
           {t(busy?"generating":"generate")}</button>}
