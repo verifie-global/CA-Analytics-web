@@ -63,6 +63,7 @@ const labels: Record<string, readonly string[]> = {
   smtpSettings: ["SMTP email settings", "Էլ․ փոստի SMTP կարգավորումներ", "Настройки почты SMTP"],
   "alerts.rules": ["Alert rules", "Ահազանգերի կանոններ", "Правила оповещений"],
   "alerts.notifications": ["Alert notifications", "Ծանուցումներ", "Уведомления"],
+  "alerts.churn": ["Churn risk", "Հաճախորդների հեռացման ռիսկ", "Риск оттока"],
   "alerts.history": ["Alert history", "Ահազանգերի պատմություն", "История оповещений"],
   "calls.details": ["Call details", "Զանգի մանրամասներ", "Детали звонка"],
   "calls.upload": ["Upload and record calls", "Վերբեռնել և ձայնագրել զանգեր", "Загрузка и запись звонков"],

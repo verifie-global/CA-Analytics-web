@@ -11,13 +11,15 @@ import {
 } from "./alertsApi";
 import type { AppSettings } from "./types";
 import "./alerts.css";
+import { ChurnPanel } from "./ChurnPanel";
+import { churnMessages } from "./churnMessages";
 
 type Props = {
   settings: AppSettings; onUnauthorized: () => void;
   onOpenCall: (id: string, seconds: number | null) => void;
   initialId?: number; initialConversationId?: string; onChange?: () => void;
 };
-type Tab = "overview" | "inbox" | "rules" | "notifications" | "history";
+type Tab = "overview" | "inbox" | "churn" | "rules" | "notifications" | "history";
 type Editor = { mode: "routes" | "rule" | "import"; rule: AlertRule };
 type Translate = ReturnType<typeof alertMessages>;
 
@@ -304,13 +306,15 @@ export function AlertsPage(props: Props) {
 }
 
 function Workspace({settings, onUnauthorized, onOpenCall, onChange, initialId, initialConversationId}: Props) {
-  const t = alertMessages(useI18n().locale);
+  const {locale} = useI18n();
+  const t = alertMessages(locale);
   const seeRules = permits(settings, "alerts.rules");
   const canEdit = permits(settings, "alerts.rules", "write");
   const seeRouting = seeRules && permits(settings, "alerts.notifications");
   const canRoute = canEdit && permits(settings, "alerts.notifications", "write");
   const seeHistory = permits(settings, "alerts.history");
   const tabs: Tab[] = ["overview", "inbox"];
+  if (permits(settings, "alerts.churn") && permits(settings, "calls.details")) tabs.push("churn");
   if (seeRules) tabs.push("rules");
   if (seeRouting) tabs.push("notifications");
   if (seeHistory) tabs.push("history");
@@ -359,6 +363,7 @@ function Workspace({settings, onUnauthorized, onOpenCall, onChange, initialId, i
   }
 
   useEffect(() => {
+    if (tab === "churn") return;
     const controller = new AbortController();
     const {signal} = controller;
     setLoading(true);
@@ -427,6 +432,7 @@ function Workspace({settings, onUnauthorized, onOpenCall, onChange, initialId, i
   }
   function navigate(next: Tab) {
     close();
+    setProblem(undefined);
     setSaved(false);
     setTab(next);
   }
@@ -474,13 +480,15 @@ function Workspace({settings, onUnauthorized, onOpenCall, onChange, initialId, i
     </header>
     <nav aria-label={t("title")} className="ac-tabs">
       {tabs.map(key => <button type="button" key={key} aria-current={tab === key ? "page" : undefined}
-        onClick={() => navigate(key)}>{t(key)}</button>)}
+        onClick={() => navigate(key)}>{key === "churn" ? churnMessages(locale)("title") : t(key)}</button>)}
     </nav>
     {problem && <p role="alert">{t(problem)}</p>}
     {saved && <p role="status" className="ac-saved">{t("saved")}</p>}
     {tab === "inbox" && <Filters filters={filters} change={values => {setFilters(values); setSaved(false);}}
       directory={directory} />}
-    {loading ? <p role="status">{t("loading")}</p> : data && <>
+    {tab === "churn" ? <ChurnPanel settings={session} revision={revision} onOpenCall={onOpenCall}
+      onDenied={failure} onLoading={setLoading} Dialog={Dialog} /> :
+      loading ? <p role="status">{t("loading")}</p> : data && <>
       {tab === "overview" && <Dashboard data={data} filter={values => {setFilters(values); navigate("inbox");}} />}
       <section className="ac-panel">
         {tab === "overview" && <div className="ac-heading">
