@@ -187,24 +187,23 @@
   font-size: .85rem;
 }
 
-.db-page .dashboard-head-title { flex-wrap: wrap; }
-.db-page .db-minutes {
-  display:grid;
-  grid-template-columns: auto auto;
-  align-items:center;
-  gap:.15rem .85rem;
-  padding:.55rem .9rem;
-  background:var(--surface);
-  border:1px solid var(--line);
-  color:var(--ink);
-  text-align:left;
-  font-weight:400;
+.db-completed { display:flex; flex-direction:column; height:100%; }
+.db-tools + .db-completed { height:auto; }
+.db-page .db-completed button.db-kpi { flex:1; height:auto; min-height:0; padding-bottom:.55rem; gap:.3rem; }
+.db-page button.db-minutes {
+  display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap;
+  gap:.2rem .5rem; width:100%; text-align:left; padding:.55rem 1.15rem .7rem;
+  border:0; border-top:1px solid var(--line); border-radius:0;
+  background:var(--surface-alt); color:var(--ink); font-size:.78rem; font-weight:400;
+  line-height:1.4; letter-spacing:normal;
 }
 .db-page .db-minutes:disabled { opacity:1; cursor:default; }
 .db-page .db-minutes:enabled:hover { background:var(--blue-soft); }
-.db-page .db-minutes span { font-size:.72rem; letter-spacing:.06em; text-transform:uppercase; }
-.db-page .db-minutes small { color:var(--db-muted); font-size:.72rem; }
-.db-page .db-minutes strong { grid-area:1/2/3/3; font-size:1.55rem; font-weight:500; }
+.db-page .db-minutes:focus-visible { outline-offset:-3px; }
+.db-page .db-minutes small { width:100%; color:var(--db-muted); font-size:.72rem; }
+.db-page .db-minutes strong { font:500 1.05rem/1.2 var(--font-mono); }
+.db-page.db-tv button.db-minutes { font-size:1rem; }
+.db-page.db-tv .db-minutes strong { font-size:1.35rem; }
 .db-builder { display:grid; grid-template-columns:minmax(0,1fr); gap:.8rem; }
 .db-builder textarea { min-height:4.5rem; resize:vertical; }
 .db-builder > button { justify-self:start; }

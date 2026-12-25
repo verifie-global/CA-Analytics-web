@@ -175,6 +175,8 @@ it("shows timed completed minutes across saved layouts and saves a chart without
   const total=screen.getByRole("button",{name:/Processed minutes/});
   expect(total.textContent).toContain("5.5");
   expect(total.textContent).toContain("2/3");
+  expect(total.closest("article")?.textContent).toContain("Analyzed calls");
+  expect(total.closest("header")).toBeNull();
   fireEvent.click(total);
   expect(onExplore).toHaveBeenCalledWith(expect.objectContaining({dashboardMetric:"processedMinutes"}));
   fireEvent.click(screen.getByRole("button",{name:"Create with AI"}));

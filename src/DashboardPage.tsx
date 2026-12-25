@@ -238,7 +238,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
     const tone=delta&& !["minutes","calls","completed","neutral"].includes(k)?
       (["negative","unresolved","pending","failed"].includes(k)?delta<0:delta>0)?"good":"bad":"";
     const count=k==="qa"?current.qaN:k==="satisfaction"?current.satisfactionN:k==="friendliness"?current.friendlinessN:null;
-    return <button className="db-kpi" type="button" disabled={!!editing||n===null}
+    const card=<button className="db-kpi" type="button" disabled={!!editing||n===null}
       onClick={()=>explore(t(k),drill(k))}>
       <span>{t(k)}</span>
       <strong>{fmt(n)}{k==="coverage"&&n!=null?"%":""}
@@ -248,6 +248,17 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
         {count!=null?<span>{fmt(count)} {t("scored")}</span>:prior!=null&&previous.calls>0?<span>vs {fmt(prior)}{k==="coverage"?"%":""}</span>:null}
       </span>
     </button>;
+    if(k!=="completed")return card;
+    return <div className="db-completed">
+      {card}
+      <button type="button" className="db-minutes" disabled={!!editing||!current.timed}
+        aria-label={t("processedMinutes")+" "+durationText+" · "+timedText} title={timedText}
+        onClick={()=>explore(t("processedMinutes"),drill("processedMinutes"))}>
+        <span>{t("processedMinutes")}</span>
+        <strong>{durationText}</strong>
+        {current.timed!==current.completed&&<small>{timedText}</small>}
+      </button>
+    </div>;
   }
   function panel(item:Tile,i:number){
     const k=item.kind;
@@ -319,7 +330,6 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
     {tv?<div className="db-tv-bar">
       <div><h3>{title}</h3><p>{[scope.from+" – "+scope.to+" UTC",scope.department,scope.agent,
         data&&t("updated")+" "+new Date(data.asOf).toLocaleTimeString(locale)].filter(Boolean).join(" · ")}</p></div>
-      <strong>{t("processedMinutes")} · {durationText}</strong>
       <div className="db-controls">
         <button className="secondary-button small-button" onClick={()=>setPaused(!paused)}>{t(paused?"resumeTv":"pauseTv")}</button>
         <button className="small-button" onClick={exitTv}>{t("exitTv")}</button>
@@ -334,13 +344,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
           </svg>
         </span>
         <h1>{t("dashboard")}</h1>
-        {valid&&<button type="button" className="db-minutes" disabled={!!editing||!current.timed}
-          aria-label={t("processedMinutes")+" "+durationText+" · "+timedText}
-          onClick={()=>explore(t("processedMinutes"),drill("processedMinutes"))}>
-          <span>{t("processedMinutes")}</span>
-          <strong>{durationText}</strong>
-          <small>{timedText}</small>
-        </button>}
+
       </div>
       <div className="db-controls">
         {canBuild&&!sharedView&&<button className="secondary-button small-button" aria-expanded={building}
