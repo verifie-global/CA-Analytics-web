@@ -322,6 +322,91 @@ describe("short phone pauses", () => {
   }
 
   it.each([
+    {frames: 49, lag: 320, arrival: -3, text: "Ноутбук сильно нагревается"},
+    {frames: 68, lag: 160, arrival: 4, text: "Նոթբուքս շատ է տաքանում։"},
+    {frames: 141, lag: 320, arrival: 8, text: "Նոթբուքս օգտագործելիս էկրանը երբեմն թարթում է"},
+    {frames: 156, lag: 240, arrival: 10, text: "У меня ноутбук, при открытии браузера экран мигает."},
+  ])("requests a final at 280 ms for a single recent predicate ($text, lag=$lag)", ({frames, lag, arrival, text}) => {
+    const vad = new LiveVad(true);
+    let bytes = 0;
+    for (let i = 0; i < frames + 14; i++) {
+      if (i === frames + arrival) vad.partial(text, frames * 20 - lag);
+      const result = vad.push(i < frames ? voice : silence, false);
+      bytes += result.pcm?.byteLength ?? 0;
+      if (i < frames + 13) expect(result.event).not.toBe("end");
+      else expect(result).toMatchObject({ event: "end", trailingMs: 280 });
+    }
+    expect(bytes).toBe((frames + 14) * 640);
+    expect(vad.segmentMs).toBe(frames * 20);
+  });
+
+  it.each([
+    {end: 1400, pause: 11}, // confirms the entire signal
+    {end: 1240, pause: 13}, // 160 ms pending
+    {end: 1080, pause: 13}, // 320 ms pending
+  ])("requires growing text and advancing audio for the fastest phone cut ($end)", ({end, pause}) => {
+    const vad = new LiveVad(true);
+    for (let i = 0; i < 70; i++) {
+      if (i === 53) vad.partial("Прошу уточнить", 900);
+      vad.push(voice, false);
+    }
+    for (let i = 0; i < 3; i++) vad.push(silence, false);
+    vad.partial("Прошу уточнить адрес.", end);
+    expectPause(vad, pause, 3);
+  });
+
+  it.each([
+    ["Ноутбук очень", "Ноутбук очень сильно."],
+    ["Նոթբուքս շատ", "Նոթբուքս շատ է։"],
+    ["Իմ հեռախոսը", "Իմ հեռախոսը չի։"],
+    ["У меня", "У меня не."],
+  ])("does not rely on punctuation after an unfinished phrase (%s)", (prefix, text) => {
+    const vad = new LiveVad(true);
+    for (let i = 0; i < 70; i++) {
+      if (i === 53) vad.partial(prefix, 900);
+      vad.push(voice, false);
+    }
+    vad.partial(text, 1200);
+    for (let i = 0; i < 13; i++) expect(vad.push(silence, false).event).toBe("speech");
+  });
+
+  it.each(["missing", "expired", "future", "stale repeat", "short", "playback", "pause", "negation",
+    "conditional", "hesitation", "open clause", "fragment", "revision", "chat", "known continuation"])(
+    "does not shorten the pause from lagging speech with %s", reason => {
+      const vad = new LiveVad(reason !== "chat");
+      const text = "Мой телефон не заряжается";
+      const frames = reason === "short" ? 47 : 68;
+      for (let i = 0; i < frames; i++) {
+        if (reason === "stale repeat" && i === 56) vad.partial(text, 1080);
+        if (reason === "pause" && i === 32) for (let j = 0; j < 6; j++) vad.push(silence, false);
+        vad.push(voice, reason === "playback");
+      }
+      vad.push(silence, false);
+      if (reason === "revision") vad.partial("Телефон не работает", 1080);
+      vad.push(silence, false);
+      const draft = reason === "negation" ? "Իմ հեռախոսը չի" : reason === "conditional" ?
+        "Когда телефон нагревается" : reason === "hesitation" ? "Ну телефон не заряжается" :
+        reason === "open clause" ? "Мой телефон не заряжается и" : reason === "fragment" ?
+          "Նոթբուքս շատ է" : text;
+      vad.partial(draft, reason === "missing" ? undefined : reason === "expired" ? frames * 20 - 321 :
+        reason === "future" ? frames * 20 + 60 : frames * 20 - 160);
+      for (let i = 2; i < 15; i++)
+        expect(vad.push(silence, false, reason === "known continuation").event).toBe("speech");
+    });
+
+  it.each([11, 13, 14])("keeps listening on the exact %i-frame boundary", pause => {
+    const vad = new LiveVad(true);
+    for (let i = 0; i < 70; i++) {
+      if (pause < 14 && i === 49) vad.partial("Իմ հեռախոսը", 880);
+      vad.push(voice, false);
+    }
+    vad.partial("Իմ հեռախոսը չի աշխատում։", pause === 11 ? 1400 : 1200);
+    for (let i = 1; i < pause; i++) expect(vad.push(silence, false).event).toBe("speech");
+    for (let i = 0; i < 28; i++) expect(vad.push(voice, false).event).toBe("speech");
+    expectPause(vad, pause === 11 ? 24 : 40);
+  });
+
+  it.each([
     {text: "У меня сломался телефон.", gap: 0, end: 12},
     {text: "Նոթբուքս շատ է տաքանում։", gap: 0, end: 12},
     {text: "У меня сломался телефон", gap: 0, end: 13},

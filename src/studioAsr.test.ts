@@ -81,7 +81,26 @@ describe("Studio streaming ASR", () => {
     expect(input.relay).toEqual(metrics);
   });
 
+  it.each([0, -14])("retains the last partial at %i ms without filling a missing offset", async lastBeforeStopFromStopMs => {
+    const {api, controller, partial} = setup();
+    const input = openAsr(api, answer, controller.signal, partial, true, undefined, undefined, {});
+    await vi.advanceTimersByTimeAsync(0);
+    ws!.event({type:"ready"});
+    input.push(frame());
+    const result = input.finish();
+    const timing = {...metrics, partialsBeforeStop: 2, partialsAfterStop: 1, lastBeforeStopFromStopMs,
+      lastBeforeStopAudioMs: lastBeforeStopFromStopMs === 0 ? null : 100};
+    ws!.event({type:"final", text:"Hello", asrTiming:{...timing, lastPartialText:"private"}});
+    await expect(result).resolves.toBe("Hello");
+    expect(input.relay).toEqual(timing);
+  });
+
   it.each([{maxPacketMs: 2000}, {partialsBeforeStop: -1}, {firstPartialFromStopMs: 10},
+    {lastBeforeStopAudioMs: 10}, {lastBeforeStopFromStopMs: -25, lastBeforeStopAudioMs: 99},
+    {partialsBeforeStop: 2, lastBeforeStopFromStopMs: -26}, {partialsBeforeStop: 2, lastBeforeStopFromStopMs: 1},
+    {partialsBeforeStop: 2, lastBeforeStopFromStopMs: -20, lastBeforeStopAudioMs: 101},
+    {partialsBeforeStop: 2, lastBeforeStopFromStopMs: -20, lastBeforeStopAudioMs: "80"},
+    {partialsBeforeStop: 0, firstPartialAudioMs: null, firstPartialFromStopMs: null, lastBeforeStopFromStopMs: 0},
     {stopToFinalMs: "15"}, {contextMs: 1.5}])("ignores invalid metrics %j without losing the final", async bad => {
     const {api, controller, partial} = setup();
     const input = openAsr(api, answer, controller.signal, partial, true, undefined, undefined, {});

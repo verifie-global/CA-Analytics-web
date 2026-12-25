@@ -75,6 +75,20 @@ function completePartial(text: string, allowBare = false): boolean {
   return !/^(?:u+h+|u+m+|e+r+m*|h*m+|and|or|but|because|with|for|to|if|э+м*|м+|ну|а|и|или|но|что|если|чтобы|в|на|для|по|при|за|из|к|с|со|ը+մ*|մ+|ու|և|եւ|եվ|կամ|բայց|որ|եթե|թե|երբ)$/u.test(words[words.length - 1]);
 }
 
+// A timestamped hypothesis can trail the caller by one recognizer
+// lookahead. Do not infer a sentence boundary from a modifier alone.
+// An isolated draft needs a closing verb. Other sentences need both a
+// growing prefix (in audio and text) and terminal punctuation.
+function fluentPhoneEnding(text: string, advancing: boolean): boolean {
+  if (text.length > 160 || !completePartial(text, true) ||
+      !/^[a-zа-яёա-և,՝ ]+[.!։]?$/iu.test(text) ||
+      /(?:^|[ ,՝])(?:э+м*|м+|ну|если|когда|пока|чтобы|что|как|но|или|и|ը+մ*|մ+|եթե|երբ|որ|բայց|կամ|ու|և|եւ|եվ|if|when|and|or|but|u+h+|u+m+)(?:[ ,՝]|$)/iu.test(text)) return false;
+  if (/ (?:работает|включается|выключается|перезагружается|заряжается|разряжается|зависает|тормозит|греется|нагревается|перегревается|мигает|мерцает)[.!]?$/iu.test(text) ||
+      / (?:աշխատում|միանում|անջատվում|վերագործարկվում|լիցքավորվում|լիցքաթափվում|կախվում|տաքանում|գերտաքանում|թարթում)(?: [էա])?[.!։]?$/iu.test(text)) return true;
+  return advancing && /[.!։]$/u.test(text) &&
+    !/ (?:очень|сильно|часто|иногда|постоянно|слишком|շատ|է|ա|երբեմն|հաճախ|very|too|often)[.!։]$/iu.test(text);
+}
+
 // These short, self-contained phrases can shorten the phone pause. Only
 // the server may route a reply, and only after recognition has finished.
 const shortPhonePhrases = new Set([
@@ -116,6 +130,7 @@ export class LiveVad {
   private partialAt = 0;
   private previousDraftAt = 0;
   private extendedPrefix = false;
+  private advancingPrefix = false;
   private done = false;
   private pending: Uint8Array[] = [];
 
@@ -132,6 +147,7 @@ export class LiveVad {
     // The offset is measured against PCM sent to the recognizer, not
     // wall time. A changed draft must earn coverage again on its own.
     const next = text.trim();
+    const priorEnd = this.partialEndMs;
     this.partialEndMs = this.phone && endMs !== undefined && Number.isInteger(endMs) &&
       endMs >= this.coveredThrough && endMs > 0 && endMs <= this.sent * 20 ? endMs : 0;
     this.coveredThrough = Math.max(this.coveredThrough, this.partialEndMs);
@@ -139,6 +155,8 @@ export class LiveVad {
       this.previousDraftAt = this.partialAt;
       this.extendedPrefix = this.phone && at - this.partialSince >= 5 &&
         /^\S+\s+\S+/u.test(this.partialText) && next.startsWith(this.partialText + " ");
+      this.advancingPrefix = this.extendedPrefix && at - this.partialSince <= 30 &&
+        priorEnd > 0 && this.partialEndMs >= priorEnd + 40;
       this.partialText = next;
       this.partialSince = at;
     }
@@ -281,16 +299,28 @@ export class LiveVad {
     // silence (300 ms with one hesitation). Otherwise retain 320–340 ms.
     const strong = phoneSentence && sustained && stable >= 9 && (extended || completePartial(this.partialText));
     const adaptive = phoneSentence ? Math.min(budget, (strong ? 14 : 16) + (this.phonePause ? 1 : 0)) : budget;
-    // Only explicit ASR coverage of every voiced frame allows 240 ms of
+    // Explicit ASR coverage of every voiced frame allows 240 ms of
     // silence (260 ms without punctuation). Retain another 40 ms after a
     // hesitation. Speech resuming on the boundary still prevents a stop.
-    const covered = this.phone && !playing && !this.playbackOnset && !unfinished && this.gap >= 12 &&
+    const covered = this.phone && !playing && !this.playbackOnset && !unfinished && this.gap >= 11 &&
       sustained && this.phonePause <= 16 && lastVoice - this.fluentSince >= 25 &&
       this.partialEndMs >= lastVoice * 20 && draftDelay >= 0 &&
       stable >= (this.previousDraftAt > lastVoice && !extended ? 8 : 5) &&
       completePartial(this.partialText, extended || repeated || stable >= 9);
-    const pause = covered ? Math.min(adaptive, (completePartial(this.partialText) ? 12 : 13) +
+    let pause = covered ? Math.min(adaptive, (completePartial(this.partialText) ? 12 : 13) +
       (this.phonePause ? 2 : 0)) : adaptive;
+    // The final hypothesis often arrives 320–440 ms after speech. A
+    // recent, meaningful ending can instead trigger ASR finalization.
+    // Count from the first observation so repeats cannot revive stale text.
+    // Never shorten a hesitation, an interruption, or a correction in silence.
+    if (this.phone && !playing && !this.playbackOnset && !unfinished && this.gap >= 11 &&
+        !this.phonePause && length >= 48 && draftDelay >= -8 && stable >= 4 &&
+        this.partialEndMs >= lastVoice * 20 - 320 &&
+        (this.previousDraftAt < lastVoice || this.advancingPrefix) &&
+        fluentPhoneEnding(this.partialText, this.advancingPrefix)) {
+      const corroborated = this.advancingPrefix && sustained && stable >= 6;
+      pause = Math.min(pause, corroborated && covered ? 11 : corroborated ? 13 : 14);
+    }
     if (total >= maxFrames || (!moreRecordedSpeech && this.gap >= pause && this.streak === 0)) {
       this.done = true;
       return {event: "end", pcm: this.flush(), trailingMs: this.streak ? 0 : this.gap * 20};

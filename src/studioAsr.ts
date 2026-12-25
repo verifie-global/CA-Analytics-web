@@ -12,6 +12,7 @@ export type AsrRelayTiming = {
   contextMs: number | null; upstreamReadyMs: number; audioMs: number; packets: number; maxPacketMs: number;
   partialsBeforeStop: number; partialsAfterStop: number;
   firstPartialAudioMs: number | null; firstPartialFromStopMs: number | null;
+  lastBeforeStopAudioMs?: number | null; lastBeforeStopFromStopMs?: number | null;
   stopToFinalMs: number; finalToDoneMs: number;
 };
 
@@ -20,7 +21,8 @@ export type AsrRelayTiming = {
 function relayTiming(value: unknown): AsrRelayTiming | undefined {
   if (!value || typeof value !== "object") return;
   const {contextMs, upstreamReadyMs, audioMs, packets, maxPacketMs, partialsBeforeStop, partialsAfterStop,
-    firstPartialAudioMs, firstPartialFromStopMs, stopToFinalMs, finalToDoneMs} = value as AsrRelayTiming;
+    firstPartialAudioMs, firstPartialFromStopMs, lastBeforeStopAudioMs, lastBeforeStopFromStopMs,
+    stopToFinalMs, finalToDoneMs} = value as AsrRelayTiming;
   const valid = (n: number, max: number, min = 0) => Number.isInteger(n) && n >= min && n <= max;
   if (!valid(upstreamReadyMs, 40000) || !valid(audioMs, 30000, 100) || !valid(packets, 1500, 1) ||
       !valid(maxPacketMs, Math.min(1000, audioMs)) || !valid(partialsBeforeStop, 512) ||
@@ -30,8 +32,18 @@ function relayTiming(value: unknown): AsrRelayTiming | undefined {
       (firstPartialFromStopMs !== null && !valid(firstPartialFromStopMs, 40000, -40000))) return;
   if (partialsBeforeStop + partialsAfterStop === 0 ? firstPartialFromStopMs !== null || firstPartialAudioMs !== null
     : firstPartialFromStopMs === null || (partialsBeforeStop ? firstPartialFromStopMs > 0 : firstPartialFromStopMs < 0)) return;
+  // Older relays omit both fields. A missing offset cannot be filled from
+  // another packet. The last arrival must fall between the first and stop.
+  if (lastBeforeStopFromStopMs != null) {
+    if (!partialsBeforeStop || firstPartialFromStopMs == null ||
+        !valid(lastBeforeStopFromStopMs, 0, firstPartialFromStopMs) ||
+        (lastBeforeStopAudioMs != null && !valid(lastBeforeStopAudioMs, audioMs, 1)) ||
+        (partialsBeforeStop === 1 && (lastBeforeStopFromStopMs !== firstPartialFromStopMs ||
+          (lastBeforeStopAudioMs != null && lastBeforeStopAudioMs !== firstPartialAudioMs)))) return;
+  } else if (lastBeforeStopAudioMs != null) return;
   return {contextMs, upstreamReadyMs, audioMs, packets, maxPacketMs, partialsBeforeStop, partialsAfterStop,
-    firstPartialAudioMs, firstPartialFromStopMs, stopToFinalMs, finalToDoneMs};
+    firstPartialAudioMs, firstPartialFromStopMs, stopToFinalMs, finalToDoneMs,
+    ...(lastBeforeStopFromStopMs != null && {lastBeforeStopFromStopMs, lastBeforeStopAudioMs})};
 }
 
 const noSpeech = () => new StudioError(422, "no_speech");

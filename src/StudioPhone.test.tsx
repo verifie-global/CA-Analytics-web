@@ -130,6 +130,22 @@ describe("Studio phone simulator", () => {
     expect(container.textContent).not.toContain(first);
   });
 
+  it.each([
+    ["en", "Last partial before stop", "Audio position reported by ASR", "ms"],
+    ["ru", "Последний текст перед остановкой", "Позиция аудио по данным ASR", "мс"],
+    ["hy", "Վերջին նախնական տեքստը մինչև կանգը", "Ձայնի դիրքն ըստ ASR-ի", "մվ"],
+  ] as const)("shows only reported pre-stop timing in %s", (locale, last, offset, unit) => {
+    ui.locale = locale;
+    const { container, rerender } = render(<AsrRelayNote relay={relay} />);
+    expect(container.textContent).not.toContain(last);
+    const sample = {...relay, partialsBeforeStop: 2, lastBeforeStopFromStopMs: -23, lastBeforeStopAudioMs: 910};
+    rerender(<AsrRelayNote relay={sample} />);
+    expect(container.textContent).toContain(last + " -23 " + unit + " · " + offset + " 910 " + unit);
+    rerender(<AsrRelayNote relay={{...sample, lastBeforeStopFromStopMs: 0, lastBeforeStopAudioMs: null}} />);
+    expect(container.textContent).toContain(last + " 0 " + unit);
+    expect(container.textContent).not.toContain(offset);
+  });
+
   const early = () => screen.queryByRole("checkbox", { name: /Allow Gemini to start/ }) as HTMLInputElement | null;
 
   it.each([

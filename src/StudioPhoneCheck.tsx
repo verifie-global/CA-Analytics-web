@@ -88,6 +88,8 @@ const strings = {
   afterStop: ["after stop", "после остановки", "կանգից հետո"],
   firstPartial: ["First partial relative to stop", "Первый текст относительно остановки", "Առաջին տեքստը կանգի պահի համեմատ"],
   audioEnd: ["Audio end in first partial", "Конец аудио в первом тексте", "Առաջին տեքստի ձայնի ավարտը"],
+  lastPartial: ["Last partial before stop", "Последний текст перед остановкой", "Վերջին նախնական տեքստը մինչև կանգը"],
+  lastAudioEnd: ["Audio position reported by ASR", "Позиция аудио по данным ASR", "Ձայնի դիրքն ըստ ASR-ի"],
   stopFinal: ["ASR server · Stop to final", "Сервер ASR · От остановки до итогового текста", "ASR սերվեր · Կանգից մինչև վերջնական տեքստը"],
   finalDone: ["Final to done", "От текста до завершения", "Տեքստից մինչև ավարտը"],
   repeatInput: ["Same synthesized input as the previous check", "Та же запись тестовой фразы, что и в предыдущей проверке", "Նախորդ ստուգման նույն սինթեզված ձայնագրությունը"],
@@ -185,6 +187,7 @@ export function AsrRelayNote({ relay }: { relay?: AsrRelayTiming }) {
   const t = (key: keyof typeof strings) => strings[key][locales[locale]];
   const ms = (value: number) => `${value} ${t("ms")}`;
   const first = relay.firstPartialFromStopMs;
+  const last = relay.lastBeforeStopFromStopMs;
   return <>
     <small>{t("upstream")} {ms(relay.upstreamReadyMs)}
       {relay.contextMs != null && <> · {t("lookahead")} {ms(relay.contextMs)}</>}</small>
@@ -195,6 +198,10 @@ export function AsrRelayNote({ relay }: { relay?: AsrRelayTiming }) {
         {first != null && <>{t("firstPartial")} {first > 0 ? "+" : ""}{ms(first)}</>}
         {first != null && relay.firstPartialAudioMs != null && " · "}
         {relay.firstPartialAudioMs != null && <>{t("audioEnd")} {ms(relay.firstPartialAudioMs)}</>}
+      </small>}
+      {last != null && <small>
+        {t("lastPartial")} {ms(last)}
+        {relay.lastBeforeStopAudioMs != null && <> · {t("lastAudioEnd")} {ms(relay.lastBeforeStopAudioMs)}</>}
       </small>}
     </>}
     <small>{t("stopFinal")} {ms(relay.stopToFinalMs)} · {t("finalDone")} {ms(relay.finalToDoneMs)}</small>
