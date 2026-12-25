@@ -8,6 +8,7 @@ import { allowed, drill, isMetric, kinds, lengthOf, measures, periods, presets, 
 import type { Day, Layouts, Metric, Report, Scope, Tile } from "./dashboardModel";
 import { dashboardText } from "./dashboardText";
 import { DashboardInsights } from "./DashboardInsights";
+import { DashboardChart, ChartBuilder } from "./DashboardChart";
 import "./dashboard.css";
 
 type Props={settings:AppSettings; onUnauthorized:()=>void; onExplore:(filters:Partial<CallFilters>)=>void; onChurn:()=>void};
@@ -81,6 +82,8 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
   const [busy,setBusy]=useState(false);
   const [deleting,setDeleting]=useState(false);
   const [risk,setRisk]=useState<Risk|null>();
+  const [building,setBuilding]=useState(false);
+  const [fresh,setFresh]=useState(false);
   const [library,setLibrary]=useState(false);
   const [drag,setDrag]=useState<number|null>(null);
   const unauthorized=useRef(onUnauthorized);
@@ -91,7 +94,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
   const templates=Object.keys(presets).filter(id=>id==="@retention"?allowed(settings,"churn"):id==="@quality"?allowed(settings,"qa"):id==="@compliance"?allowed(settings,"attention"):true);
   const tiles=editing??visibleTiles(settings,prefs,selected);
   const showRisk=tiles.some(x=>x.kind==="churn");
-  const board=prefs.boards.find(b=>b.name===selected);
+  const board=fresh?undefined:prefs.boards.find(b=>b.name===selected);
   const metricOptions=measures.filter(k=>allowed(settings,k));
 
   useEffect(()=>{
@@ -157,7 +160,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
     try {
       const saved=await request<Layouts>(settings,path+"/layouts",{method:"PUT",
         headers:{"Content-Type":"application/json"},body:JSON.stringify(next)});
-      setPrefs(saved);setSelected(saved.selected);setTrends({});setEditing(null);setLibrary(false);setDeleting(false);
+      setPrefs(saved);setSelected(saved.selected);setFresh(false);setBuilding(false);setTrends({});setEditing(null);setLibrary(false);setDeleting(false);
     } catch(e){
       if(code(e)===401)unauthorized.current();
       else setLayoutError(code(e)===409?"conflict":code(e)===400?"invalid":"saveError");
@@ -196,6 +199,9 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
     const k=item.kind;
     if(!data||!period)return null;
     if(isMetric(k))return metricCard(k);
+    if(k==="customChart")return item.chart?<DashboardChart key={JSON.stringify([key,item.chart])}
+      chart={item.chart} settings={settings} scope={scope} onUnauthorized={onUnauthorized}
+      explore={editing?undefined:explore}/>:null;
     if(k==="briefing"||k==="emerging"||k==="anomalies")
       return <DashboardInsights key={JSON.stringify([key,data.insights?.ticket,locale])}
         kind={k} insights={data.insights} settings={settings} editing={!!editing}
@@ -249,6 +255,10 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
       <option value="">{t(k==="agent"?"allAgent":"allDept")}</option>
       {[...new Set([scope[k],...(list??[]).map(x=>x.name)])].filter(Boolean).map(n=><option key={n}>{n}</option>)}
     </select>;
+  const processed=data?value(current,"processedMinutes"):null;
+  const durationText=processed==null?"—":formatNumber(processed,{maximumFractionDigits:2});
+  const timedText=t("timedCalls")+" · "+fmt(current.timed)+"/"+fmt(current.completed);
+  const canBuild=allowed(settings,"customChart");
   return <section className="layout db-page" data-i18n-skip>
     <header className="dashboard-head">
       <div className="dashboard-head-title">
@@ -259,11 +269,20 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
           </svg>
         </span>
         <h1>{t("dashboard")}</h1>
+        {valid&&<button type="button" className="db-minutes" disabled={!!editing||!current.timed}
+          aria-label={t("processedMinutes")+" "+durationText+" · "+timedText}
+          onClick={()=>explore(t("processedMinutes"),drill("processedMinutes"))}>
+          <span>{t("processedMinutes")}</span>
+          <strong>{durationText}</strong>
+          <small>{timedText}</small>
+        </button>}
       </div>
       <div className="db-controls">
+        {canBuild&&<button className="secondary-button small-button" aria-expanded={building}
+          disabled={!loaded||busy||!data} onClick={()=>setBuilding(!building)}>{t("createChart")}</button>}
         <button className="secondary-button small-button" onClick={()=>setRev(rev+1)} disabled={!valid||result?.key!==key}>{t("refresh")}</button>
         {!editing&&<button className="small-button" disabled={!loaded} onClick={()=>{
-          setEditing(viewTiles);setName(board?.name??t(selected));setLayoutError("");setLibrary(true);
+          setBuilding(false);setEditing(viewTiles);setName(board?.name??t(selected));setLayoutError("");setLibrary(true);
         }}>{t("customize")}</button>}
       </div>
     </header>
@@ -283,13 +302,24 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
           <option value="custom">{t("custom")}</option>
         </select>
       </label>
-      {custom&&(["from","to"] as const).map(k=><label key={k}>{t(k)}
-        <input type="date" value={scope[k]} aria-label={t(k)} onChange={e=>setScope({...scope,[k]:e.target.value})}/></label>)}
       <label>{t("departments")}{options("department",data?.departments)}</label>
       <label>{t("agents")}{options("agent",data?.agents)}</label>
+      {custom&&(["from","to"] as const).map(k=><label className="db-date-field" key={k}>{t(k)}
+        <input type="date" value={scope[k]} aria-label={t(k)} onChange={e=>setScope({...scope,[k]:e.target.value})}/></label>)}
       {valid?<div className="db-sub"><span>{scope.from} – {scope.to} UTC · {t("previous")} {shift(scope.from,-days)} – {shift(scope.from,-1)}</span>
         {data&&<span>{t("updated")} {new Date(data.asOf).toLocaleTimeString(locale)}</span>}</div>:<p role="alert">{t("rangeError")}</p>}
     </div>
+    {canBuild&&building&&valid&&data&&<ChartBuilder key={JSON.stringify([key,selected])} settings={settings}
+      scope={scope} onUnauthorized={onUnauthorized} editing={!!editing} onClose={()=>setBuilding(false)}
+      limit={tiles.length>=24||tiles.filter(x=>x.kind==="customChart").length>=6}
+      onAdd={(chart,create)=>{
+        if(!editing){
+          setFresh(create);
+          setName(create?"":board?.name??t(selected));
+        }
+        setEditing([{kind:"customChart",width:12,chart},...create?[]:viewTiles]);
+        setLayoutError("");setLibrary(false);setBuilding(false);
+      }}/>}
     {editing&&<fieldset className="report-card db-editor" disabled={busy}>
       <div className="db-controls">
         <button className="secondary-button small-button" aria-expanded={library} onClick={()=>setLibrary(!library)}>＋ {t("library")}</button>
@@ -301,9 +331,9 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
               void persist({...prefs,selected:"@supervisor",boards:prefs.boards.filter(b=>b.name!==selected)});
             }}>{t(deleting?"confirm":"delete")}</button></>}
         </>:<span>{t("personalOnly")}</span>}
-        <button className="secondary-button small-button" onClick={()=>{setEditing(null);setDeleting(false);setLayoutError("")}}>{t("cancel")}</button>
+        <button className="secondary-button small-button" onClick={()=>{setEditing(null);setFresh(false);setBuilding(false);setDeleting(false);setLayoutError("")}}>{t("cancel")}</button>
       </div>
-      {library&&<div className="db-library">{kinds.filter(k=>allowed(settings,k)).map(k=>
+      {library&&<div className="db-library">{kinds.filter(k=>k!=="customChart"&&allowed(settings,k)).map(k=>
         <button key={k} className="secondary-button small-button" disabled={tiles.length>=24||(k!=="trend"&&tiles.some(x=>x.kind===k))}
           onClick={()=>setEditing([...tiles,tile(k)])}>＋ {t(k)}</button>)}</div>}
     </fieldset>}
