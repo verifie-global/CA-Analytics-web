@@ -5,7 +5,7 @@ import "./tariffs.css";
 type T=(en:string,hy:string,ru:string)=>string;
 type Plan={planId:string;revision:number;name:string;category:string;currency:string;prices:Prices;archived:boolean;createdAt:string};
 type Assignment={version:number;startPeriod:number;createdAt:string;prices:Prices;currency:string;planId?:string;revision?:number;customized?:boolean};
-type Company={id:number;name:string;currency?:string;isActive:boolean;eligible:boolean;current:number;next:number;
+type Company={analyticsOnly?:boolean;id:number;name:string;currency?:string;isActive:boolean;eligible:boolean;current:number;next:number;
   version:number;contractVersion:number;history:Assignment[]};
 export type Catalog={plans:Plan[];companies:Company[]};
 type Props={data:Catalog;t:T;busy:boolean;save:(path:string,body:unknown)=>void;usage:(id:number)=>void;subscribe:(id:number)=>void};
@@ -65,10 +65,7 @@ function PlanForm({t,busy,save,close,editor}:{editor:Editor;close:()=>void}&Pick
           <label>{t("Currency","Արժույթ","Валюта")}<select name="currency" defaultValue={plan?.currency||"AMD"}>
             {["AMD","USD","EUR","RUB","GBP","GEL"].map(c=><option key={c}>{c}</option>)}</select></label>
         </div>
-        <PriceFields last={plan?.prices} t={t}/>
-        <small>{t("Fees apply only in months with rated usage. Discounts apply after fees and before tax.",
-          "Ամսավճարը գործում է միայն հաշվարկված օգտագործման դեպքում։ Զեղչը կիրառվում է մինչև հարկումը։",
-          "Абонентская плата начисляется в месяцы с тарифицируемой активностью. Скидка применяется до налога.")}</small>
+        <PriceFields last={plan?.prices} t={t} catalog/>
         <div className="pa-actions"><button className="pa-primary">{l.review}</button></div>
       </form>
     </div>
@@ -115,7 +112,8 @@ function Assign({plan,close,data,busy,t,save}:Props&{plan:Plan;close:()=>void}){
           const on=selected.includes(c.id),special=custom.includes(c.id);
           const reason=!c.isActive?t("Suspended","Կասեցված","Приостановлена"):!c.eligible?
             t("Subscription required","Պահանջվում է բաժանորդագրություն","Нужна подписка"):c.currency!==plan.currency?
-            t("Currency mismatch","Արժույթը չի համընկնում","Другая валюта")+" · "+c.currency:"";
+            t("Currency mismatch","Արժույթը չի համընկնում","Другая валюта")+" · "+c.currency:plan.prices.analyticsOnly&&!c.analyticsOnly?
+            t("Requires a Call Analytics only subscription","Պահանջվում է միայն Call Analytics բաժանորդագրություն","Требуется подписка только на Call Analytics"):"";
           return <div className="tc-destination" key={c.id}>
             <div className="pa-row">
               <label className="tc-check"><input type="checkbox" disabled={!!reason||(!on&&selected.length>=100)} checked={on}
@@ -212,7 +210,7 @@ export function TariffManagement(props:Props){
       return <article className="tc-card" key={p.planId}>
         <div className="pa-row"><div><h3>{p.name} <span className="pa-badge">{p.category}</span></h3>
           <small>{p.currency} · v{p.revision} · {new Date(p.createdAt).toLocaleDateString()}</small></div>
-          <div className="pa-actions">{!p.archived&&action("edit")}{action("copy")}{!p.archived&&<>{action("archive")}{action("assign")}</>}</div></div>
+          <div className="pa-actions">{!p.archived&&action("edit")}{action("copy")}{!p.archived&&<>{action("archive")}{!p.prices.quoteOnly&&action("assign")}</>}</div></div>
         <RateSummary p={p.prices} currency={p.currency} t={t}/>
         <div className="tc-pair">
           <details><summary>{l.history} · {versions.length}</summary>

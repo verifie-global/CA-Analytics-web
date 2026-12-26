@@ -4,7 +4,7 @@ import {BudgetPanel, type Monitor} from "./UsageMonitor";
 
 type T = (en:string, hy:string, ru:string)=>string;
 export type Step = {after:number;rate:number};
-export type Prices = {analyticsTiers?:Step[]|null;voiceTiers?:Step[]|null;analyticsRate:number;analyticsIncluded:number;voiceUnit:"minute"|"session"|"outcome";
+export type Prices = {analyticsOnly?:boolean;quoteOnly?:boolean;includedVat?:number;analyticsTiers?:Step[]|null;voiceTiers?:Step[]|null;analyticsRate:number;analyticsIncluded:number;voiceUnit:"minute"|"session"|"outcome";
   audioStep?:number;voiceStep?:number;audioMinimum?:number;voiceMinimum?:number;
   linkedAnalytics?:"separate"|"included"|"discount";linkedDiscount?:number;voiceRate:number;
   voiceIncluded:number;discount:number;activeMonthFee:number};
@@ -13,7 +13,7 @@ type Units = {audioMs:number;processingMs:number;sessions:number};
 type Row = Units & {rawAudio?:number;rawVoice?:number;rawSessions?:number;day:string;status:string;channel:string;events:number;tariffVersion:number;contractVersion:number};
 export type Statement = {monitor?:Monitor|null;companyId:number;period:number;current:number;next:number;timeZone:string;currency?:string;
   contractVersion:number;plan:string;canPrice:boolean;version:number;tariff?:Card;history?:Card[];rated:Units;
-  amounts?:{audio:number;voice:number;fee:number;discount:number;total:number};rows:Row[]};
+  amounts?:{gross?:number;audio:number;voice:number;fee:number;discount:number;total:number};rows:Row[]};
 type Person = {id:string|number;email:string;fullName:string;role:string;isActive?:boolean;expiresAt?:string;groupId?:string};
 export type Members = {invitations:Person[];users:Person[];groups:{id:string;name:string}[]};
 type Shared = {t:T;busy:boolean};
@@ -54,6 +54,18 @@ function words(t:T) {
 export function RateSummary({p,t,currency}:{p:Prices;t:T;currency:string}) {
   const l=words(t);
   const timing=(step=0,min=0)=>(step||min)?<span>{l.step} · {step||l.exact} · {l.minimum} · {min}</span>:null;
+  if(p.analyticsOnly) return <div className="cm-prices">
+    <div><strong>Call Analytics</strong>
+      <span>{num(p.analyticsIncluded)}{p.quoteOnly?"+":""} {l.audio}</span>
+      <span>{t("Exact duration","Փաստացի տևողություն","Фактическая длительность")}</span></div>
+    {p.quoteOnly ? <div><strong>{t("By quotation","Ըստ առաջարկի","По запросу")}</strong>
+      <span>{t("Set prices before assigning.","Նախ սահմանեք գները։","Укажите цены перед назначением.")}</span></div>
+    : <div><strong>{t("Monthly fee","Ամսավճար","Абонентская плата")} · {num(p.activeMonthFee)} {currency}</strong>
+      {p.analyticsIncluded>0 && <span>{t("Per minute at full usage","Մեկ րոպեն ամբողջ ծավալն օգտագործելիս","За минуту при полном использовании")} · {money(p.activeMonthFee/p.analyticsIncluded)} {currency}</span>}
+      <span>{p.analyticsIncluded?t("Extra minute","Լրացուցիչ րոպե","Минута сверх пакета"):l.analyticsRate} · {num(p.analyticsRate)} {currency}</span></div>}
+    <div><strong>{t("VAT included","Ներառյալ ԱԱՀ","Включая НДС")} · {p.includedVat}%</strong>
+      {p.activeMonthFee>0 && <span>{t("Fixed even without usage","Ֆիքսված է նաև առանց օգտագործման","Начисляется даже без использования")}</span>}</div>
+  </div>;
   return <div className="cm-prices">
     <div><strong>Call Analytics</strong><span>{l.analyticsIncluded} · {num(p.analyticsIncluded)}</span>
       <span>{l.analyticsRate} · {num(p.analyticsRate)} {currency}</span>{timing(p.audioStep,p.audioMinimum)}
@@ -68,6 +80,12 @@ export function RateSummary({p,t,currency}:{p:Prices;t:T;currency:string}) {
 
 export function readPrices(data:FormData,prefix=""):Prices {
   const n=(k:string)=>Number(data.get(prefix+k));
+  const model=data.get(prefix+"model");
+  if(model==="analytics"||model==="quote") return {
+    analyticsOnly:true,quoteOnly:model==="quote",includedVat:n("includedVat"),
+    analyticsIncluded:n("analyticsIncluded"),analyticsRate:n("analyticsRate"),activeMonthFee:n("activeMonthFee"),
+    voiceUnit:"session",voiceIncluded:0,voiceRate:0,discount:0
+  };
   function tiers(key:string){
     const rates=data.getAll(prefix+key+"Rate");
     const steps=data.getAll(prefix+key+"After").map((v,i)=>({after:Number(v),rate:Number(rates[i])}));
@@ -105,7 +123,8 @@ export function TierList({steps,t,currency}:{steps?:Step[]|null;t:T;currency:str
     {steps.map(s=><span key={s.after}>&gt; {num(s.after)} · {num(s.rate)} {currency}</span>)}</div>;
 }
 
-export function PriceFields({last,t,prefix=""}:{last?:Prices;t:T;prefix?:string}) {
+export function PriceFields({last,t,prefix="",catalog=false}:{last?:Prices;t:T;prefix?:string;catalog?:boolean}) {
+  const [model,choose]=useState(last?.quoteOnly?"quote":last?.analyticsOnly?"analytics":"combined");
   const l=words(t);
   const [unit,setUnit]=useState(last?.voiceUnit || "session");
   const [link,setLink]=useState(last?.linkedAnalytics??"separate");
@@ -124,6 +143,31 @@ export function PriceFields({last,t,prefix=""}:{last?:Prices;t:T;prefix?:string}
       defaultValue={last?.[k] ?? (k.endsWith("Rate")?"":0)}/></label>;
   }
   return <>
+      <label>{t("Pricing model","Գնագոյացման մոդել","Модель расчёта")}
+        <select name={prefix+"model"} value={model} onChange={e=>choose(e.target.value)}>
+          <option value="combined">Call Analytics + Voice Agents</option>
+          <option value="analytics">Call Analytics · {t("Fixed or pay as you go","Ֆիքսված կամ ըստ օգտագործման","Пакет или по факту")}</option>
+          {catalog && <option value="quote">Call Analytics · {t("By quotation","Ըստ առաջարկի","По запросу")}</option>}
+        </select>
+      </label>
+      {model!=="combined"?<fieldset key="analytics"><legend>Call Analytics</legend>
+        <div className="sub-grid two">
+          <label>{model==="quote"?t("Starting minutes","Նվազագույն րոպեներ","Минимум минут"):l.analyticsIncluded}
+            <input name={prefix+"analyticsIncluded"} type="number" min="0" max="1000000000" required defaultValue={last?.analyticsIncluded??0}/></label>
+          <label>{t("Included VAT (%)","Ներառված ԱԱՀ (%)","Включённый НДС (%)")}
+            <input name={prefix+"includedVat"} type="number" step=".01" min="0" max="100" required defaultValue={last?.includedVat??20}/></label>
+          {model==="analytics" && <>
+            <label>{t("Monthly fee","Ամսավճար","Абонентская плата")}
+              <input name={prefix+"activeMonthFee"} type="number" step=".01" min="0" max="1000000000" required defaultValue={last?.activeMonthFee??0}/></label>
+            <label>{l.analyticsRate}
+              <input name={prefix+"analyticsRate"} type="number" step=".000001" min=".000001" max="1000000000" required defaultValue={last?.analyticsRate||""}/></label>
+          </>}
+        </div>
+        <small>{t("Prices include VAT. The fixed fee applies even without usage. Extra minutes use exact duration. For pay as you go, enter zero for both fee and allowance.",
+        "Գները ներառում են ԱԱՀ։ Ամսավճարը գործում է նաև առանց օգտագործման։ Հավելյալ րոպեները հաշվվում են փաստացի տևողությամբ։ Ըստ օգտագործման վճարելու համար մուտքագրեք զրո ամսավճար և զրո ներառված րոպե։",
+        "Цены включают НДС. Абонентская плата взимается и без использования. Сверх пакета учитывается точная длительность. Для оплаты по факту укажите нулевую плату и ноль включённых минут.")}</small>
+      </fieldset>:<>
+      <small>{t("Fees apply only in months with rated usage. Discounts apply before tax.","Վճարը գործում է միայն հաշվարկված օգտագործման ամիսներին։ Զեղչը կիրառվում է մինչև հարկումը։","Плата начисляется в месяцы с тарифицируемой активностью. Скидка применяется до налога.")}</small>
       <fieldset><legend>Call Analytics</legend><div className="sub-grid two">{input("analyticsIncluded")}{input("analyticsRate")}</div>
         {timing("audio")}
         <div className="sub-grid two"><label>{l.linked}<select name={prefix+"linkedAnalytics"} value={link}
@@ -151,7 +195,7 @@ export function PriceFields({last,t,prefix=""}:{last?:Prices;t:T;prefix?:string}
           "Только API и виджет. Учитывается первая успешная реплика за сессию или время обработки успешных реплик на сервере. Простой и имитации звонков исключены.")}</small>}
         <Tiers list={last?.voiceTiers} t={t} unit={l[unit]} name={prefix+"voiceTiers"}/></fieldset>
       <div className="sub-grid two">{input("activeMonthFee")}{input("discount")}
-      </div>
+      </div></>}
   </>;
 }
 
@@ -166,9 +210,6 @@ export function TariffForm({s,busy,t,save,close}:Shared & {s:Statement;save:(v:u
   }
   return <div className="sub-editor cm-form">
     <h3>{l.tariff} · v{s.version+1} · {s.currency}</h3>
-    <p>{t("Each month, included units are used first. The fee applies only in months with rated usage. The discount applies to the subtotal. No invoices or payments are created.",
-      "Սկզբում օգտագործվում են ամսական ներառված միավորները։ Վճարը գործում է միայն սակագնով հաշվարկված օգտագործման ամիսներին։ Զեղչը կիրառվում է ընդհանուր գումարին։ Հաշիվ կամ վճարում չի ստեղծվում։",
-      "Сначала расходуются включённые единицы. Абонентская плата действует только в месяцах с тарифицируемой активностью. Скидка применяется ко всей сумме. Счета и платежи не создаются.")}</p>
     <div hidden={!!draft}><form onSubmit={review}>
       <PriceFields last={last} t={t}/>
       <div>
@@ -233,13 +274,13 @@ export function Usage({s,t,busy,load,save,budget,ratesShown}:Shared & {s:Stateme
         {p && p.voiceUnit!=="minute" && allowance(s.rated.sessions,p.voiceIncluded)}</div>
       <div><span>Voice Agents</span><strong>{minutes(sum("processingMs"))}</strong><small>{l.processing}</small>
         {p?.voiceUnit==="minute" && allowance(s.rated.processingMs/60000,p.voiceIncluded)}</div>
-      <div><span>{l.total}</span><strong>{cost(a?.total)}</strong><small>{t("Estimate before tax","Առանց հարկի","Оценка до налога")}</small></div>
+      <div><span>{l.total}</span><strong>{cost(a?.gross??a?.total)}</strong><small>{a?.gross!=null?t("Estimate including VAT","Ներառյալ ԱԱՀ","Оценка с НДС"):t("Estimate before tax","Առանց հարկի","Оценка до налога")}</small></div>
     </div>
     {s.monitor && s.period===s.current && <BudgetPanel key={s.companyId+"-"+s.period+"-"+s.monitor.revision}
       s={s} m={s.monitor} t={t} busy={busy} save={budget}/>}
     {p && a && <>{!ratesShown && <RateSummary p={p} t={t} currency={s.tariff!.currency}/>}
       <div className="cm-math"><span>Call Analytics <b>{cost(a.audio)}</b></span><span>Voice Agents <b>{cost(a.voice)}</b></span>
-      <span>{l.activeMonthFee} <b>{cost(a.fee)}</b></span><span>{l.discount} <b>−{cost(a.discount)}</b></span></div></>}
+      <span>{p.analyticsOnly?t("Monthly fee before tax","Ամսավճար առանց հարկի","Плата без налога"):l.activeMonthFee} <b>{cost(a.fee)}</b></span><span>{l.discount} <b>−{cost(a.discount)}</b></span></div></>}
     <p>{t("Totals include all measured usage. Only rated rows contribute to cost. Audio is measured on completion. AI time covers successful API and widget turns, excluding idle time and phone simulations.",
       "Ցուցադրված է բոլոր չափված օգտագործումը։ Արժեքին մասնակցում են միայն հաշվարկված տողերը։ Ձայնը չափվում է ավարտին, AI-ի ժամանակը՝ API-ի և վիջեթի հաջող հարցումների համար՝ առանց սպասման և փորձնական զանգերի։",
       "Показано всё использование. В стоимость входят только тарифицированные строки. Аудио учитывается при завершении. Время ИИ включает обработку успешных реплик API и виджета, без простоя и симуляций звонков.")}</p>

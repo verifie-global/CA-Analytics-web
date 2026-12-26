@@ -46,6 +46,26 @@ it("creates a tiered tariff from the owner tab before any companies have been as
     prices:{analyticsRate:3,voiceRate:2,analyticsTiers:[{after:100,rate:1.5}]}});
 });
 
+it("saves an exact-duration analytics package with VAT and without company assignments",()=>{
+  const save=vi.fn(); renderPage(save);
+  click("Create tariff");
+  change("Tariff name","Analytics demo");
+  change("Pricing model","analytics");
+  change("Monthly fee","1200");
+  change("Rate per audio minute","17");
+  click("Review changes");
+  expect(screen.getByText("VAT included · 20%")).toBeTruthy();
+  click("Save tariff");
+  expect(save).toHaveBeenCalledWith("",expect.objectContaining({planId:null,prices:expect.objectContaining({
+    analyticsOnly:true,activeMonthFee:1200,analyticsRate:17,includedVat:20,voiceRate:0
+  })}));
+});
+
+it("does not offer assignment on a quote-only tariff",()=>{
+  renderPage(vi.fn(),{...data,plans:[{...plan,prices:{...prices,analyticsOnly:true,quoteOnly:true}}]});
+  expect(screen.queryByText("Assign to companies")).toBeNull();
+});
+
 it("reviews multiple assignments and limits overrides to the selected company",()=>{
   const save=vi.fn(); renderPage(save);
   click("Assign to companies");
