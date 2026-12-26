@@ -1,0 +1,270 @@
+import { useEffect, useState, useRef, type FormEvent, type ReactNode } from "react";
+import type { AppSettings, LocaleCode } from "./types";
+import "./platform.css";
+
+type Access = { allowed: boolean; enrolled: boolean; role: string };
+type Company = { id: number; name: string; isActive: boolean; createdAt: string; users: number; admins: number; invitation?: string };
+type Operator = { id: number; email: string; fullName?: string; role?: string; enrolled: boolean };
+type Directory = { companies: Company[]; operators?: Operator[]; role: string; actorId: number };
+type Audit = { items: { id: number; actorId?: number; targetId: number; action: string; detail: string; occurredAt: string }[]; more: boolean };
+type Issue = { token: string; companyId: number };
+type Session = { proof: string; expiresAt: string };
+type Props = { settings: AppSettings; locale: LocaleCode; access: Access; onUnauthorized: () => void };
+const tr = (locale: string) => (en: string, hy: string, ru: string) => locale === "hy" ? hy : locale === "ru" ? ru : en;
+export const platformTitle = (locale: string) => tr(locale)("Platform Administration", "Հարթակի կառավարում", "Управление платформой");
+const root = (base: string) => base.replace(/\/+$/, "") + "/api/platform";
+class Failure extends Error { constructor(readonly status: number, code: string) { super(code); } }
+async function call<T>(settings: AppSettings, path: string, proof?: string, data?: unknown, method = "POST"): Promise<T> {
+  const res = await fetch(root(settings.baseUrl) + path, {
+    method: data === undefined ? "GET" : method, cache: "no-store", redirect: "error",
+    headers: { Authorization: "Bearer " + settings.accessToken, ...(proof ? { "X-Platform-Proof": proof } : {}),
+      ...(data === undefined ? {} : { "Content-Type": "application/json" }) },
+    body: data === undefined ? undefined : JSON.stringify(data)
+  });
+  if (!res.ok) throw new Failure(res.status, (await res.json().catch(() => null))?.code || "failed");
+  return res.status === 204 ? undefined as T : res.json();
+}
+
+export function usePlatformAccess(settings: AppSettings, enabled: boolean) {
+  const [state, setState] = useState<{ identity: string; access: Access }>();
+  const identity = JSON.stringify([settings.baseUrl, settings.userId, settings.accessToken]);
+  useEffect(() => {
+    let cancelled = false;
+    setState(undefined);
+    if (enabled) void call<Access>(settings, "/access").then(access => {
+      if (access?.allowed && !cancelled) setState({ identity, access });
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [enabled, identity]);
+  return enabled && state?.identity === identity ? state.access : undefined;
+}
+
+export function InvitationPage({ token, baseUrl }: { token: string; baseUrl: string }) {
+  const [result, setResult] = useState<{ companyId: number; email: string }>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const t = tr(navigator.language.slice(0,2));
+  useEffect(() => { window.history.replaceState(null, "", window.location.pathname); }, []);
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    if (form.get("password") !== form.get("confirm")) return setError(t("Passwords do not match.", "Գաղտնաբառերը չեն համընկնում։", "Пароли не совпадают."));
+    setBusy(true); setError("");
+    try {
+      const res = await fetch(root(baseUrl) + "/accept-invitation", { method: "POST", redirect: "error",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, password: form.get("password") }) });
+      if (!res.ok) throw new Error();
+      setResult(await res.json());
+    } catch { setError(t("Unable to activate. Check the link or request a new invitation.", "Ստուգեք հղումը կամ խնդրեք նոր հրավեր։", "Проверьте ссылку или запросите новое приглашение.")); }
+    finally { setBusy(false); }
+  }
+  return <main className="auth-shell pa"><section className="auth-card pa-card">
+    <div className="pa-tag">SatisfAI</div>
+    <h1>{t("Administrator invitation","Ադմինիստրատորի հրավեր","Приглашение администратора")}</h1>
+    {result ? <><p>{t("Your account is ready.","Ձեր հաշիվը պատրաստ է։","Аккаунт готов.")}</p>
+      <p>Company ID <b>{result.companyId}</b> · {result.email}</p><a href="/">{t("Sign in","Մուտք","Войти")}</a></> :
+      <form onSubmit={submit}><label>{t("New password · 12+ characters","Նոր գաղտնաբառ · առնվազն 12 նիշ","Новый пароль · от 12 символов")}<input type="password" name="password" required minLength={12} maxLength={256} autoComplete="new-password"/></label>
+        <label>{t("Confirm password","Հաստատել գաղտնաբառը","Повторите пароль")}<input name="confirm" type="password" required autoComplete="new-password"/></label>
+        {error && <p role="alert">{error}</p>}<button className="pa-primary" disabled={busy}>{t("Activate account","Ակտիվացնել","Активировать")}</button></form>}
+  </section></main>;
+}
+
+function Modal({ title, close, children, busy }: { title: string; close: () => void; children: ReactNode; busy: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { const dialog = ref.current!; dialog.showModal(); return () => dialog.close(); }, []);
+  return <dialog ref={ref} onCancel={e => { e.preventDefault(); if (!busy) close(); }} aria-labelledby="pa-heading">
+    <div className="pa-row"><h2 id="pa-heading">{title}</h2><button className="pa-close" disabled={busy} type="button" onClick={close} aria-label="Close">×</button></div>{children}</dialog>;
+}
+
+type Action = { type: "create" } | { type: "rename" | "status" | "invite"; company: Company } |
+  { type: "operator"; member: Operator; role: string } | { type: "link"; issue: Issue };
+
+export function PlatformPage({ settings, locale, access, onUnauthorized }: Props) {
+  const t = tr(locale);
+  const [session, setSession] = useState<Session>();
+  const [directory, setDirectory] = useState<Directory>();
+  const [audit, setAudit] = useState<Audit>();
+  const [tab, setTab] = useState("companies");
+  const [enrolled, setEnrolled] = useState(access.enrolled);
+  const [setup, setSetup] = useState<{ key: string; enrollment: string }>();
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("");
+  const [action, setAction] = useState<Action>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const authForm = useRef<HTMLFormElement>(null);
+  const heading = platformTitle(locale);
+  const labels: Record<string, string> = {
+    companies: t("Companies","Ընկերություններ","Компании"), operators: t("Platform access","Հարթակի հասանելիություն","Доступ к платформе"),
+    audit: t("Audit log","Գործողությունների մատյան","Журнал действий"),
+    Owner: t("Owner","Սեփականատեր","Владелец"), Operations: t("Operations","Կառավարիչ","Оператор"), None: t("No access","Առանց մուտքի","Нет доступа"),
+    create: t("New company","Նոր ընկերություն","Новая компания"), rename: t("Rename","Վերանվանել","Переименовать"),
+    invite: t("Replace invitation","Փոխարինել հրավերը","Заменить приглашение"),
+    operator: t("Change platform access","Փոխել հասանելիությունը","Изменить доступ"), link: t("Administrator invitation","Ադմինիստրատորի հրավեր","Приглашение администратора"),
+    active: t("Active","Ակտիվ","Активна"), suspended: t("Suspended","Կասեցված","Приостановлена"),
+    pending: t("Invited","Հրավիրված","Приглашение"), expired: t("Expired","Ժամկետանց","Истекло"),
+    suspend: t("Suspend","Կասեցնել","Приостановить"), restore: t("Restore","Վերականգնել","Восстановить"),
+    created: t("Company created","Ընկերությունը ստեղծվել է","Компания создана"), renamed: t("Renamed","Վերանվանվել է","Переименована"),
+    invited: t("Invitation issued","Հրավերն ուղարկման համար պատրաստ է","Приглашение создано"), accepted: t("Invitation accepted","Հրավերն ընդունվել է","Приглашение принято"),
+    restored: t("Restored","Վերականգնված","Восстановлена"), grant: t("Access changed","Հասանելիությունը փոխվել է","Доступ изменён"),
+    enrolled: t("MFA enabled","MFA միացված է","MFA включена"), setup: t("MFA setup","MFA կարգավորում","Настройка MFA"),
+    unlocked: t("Console unlocked","Մուտք հարթակ","Вход в панель"), denied: t("Verification failed","Ստուգումը ձախողվել է","Ошибка проверки"),
+    bootstrap: t("Initial setup","Նախնական կարգավորում","Инициализация")
+  };
+  function clear() { setSession(undefined); setSetup(undefined); setDirectory(undefined); setAudit(undefined); setAction(undefined); setTab("companies"); setError(""); }
+  useEffect(() => {
+    if (!session) return;
+    const timer = setTimeout(clear, Math.max(0, Date.parse(session.expiresAt) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [session]);
+  async function run(task: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true); setError("");
+    try { await task(); }
+    catch (e) {
+      if (e instanceof Failure && e.status === 401) { clear(); onUnauthorized(); return; }
+      if (e instanceof Failure && e.status === 403 && e.message !== "invalid") clear();
+      const messages: Record<string, string> = {
+        invalid: t("Check your password or use a fresh authenticator code.","Ստուգեք գաղտնաբառը կամ մուտքագրեք նոր կոդ։","Проверьте пароль или введите новый код."),
+        locked: t("Unlock the console again.","Նորից բացեք հարթակը։","Войдите в панель снова."),
+        duplicate: t("This company already exists.","Ընկերությունն արդեն կա։","Компания уже существует."),
+        stale: t("This record changed. Refresh and try again.","Թարմացրեք էջը և կրկին փորձեք։","Данные изменились. Обновите страницу."),
+        details: t("Check the name and email address.","Ստուգեք անունը և էլ. հասցեն։","Проверьте имя и адрес почты."),
+        throttled: t("Too many attempts. Try again in 10 minutes.","Փորձեք կրկին 10 րոպեից։","Повторите через 10 минут."),
+        key: t("Server encryption is unavailable.","Սերվերի գաղտնագրումն անհասանելի է։","Шифрование сервера недоступно.")
+      };
+      setError((e instanceof Failure && messages[e.message]) || t("Could not complete the request. Refresh and try again.","Սխալ առաջացավ։ Կրկին փորձեք։","Ошибка запроса. Попробуйте ещё раз."));
+    } finally { setBusy(false); }
+  }
+  async function refresh(proof = session?.proof) { setDirectory(await call<Directory>(settings, "/directory", proof)); }
+  function unlock(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    void run(async () => {
+      const result = await call<Session | { key: string; enrollment: string }>(settings, "/unlock", undefined,
+        { password: data.get("password"), enrollment: setup?.enrollment, code: data.get("code") });
+      if ("key" in result) { setSetup(result); return; }
+      setSetup(undefined); setEnrolled(true); setSession(result); authForm.current?.reset();
+      await refresh(result.proof);
+    });
+  }
+  const alert = error && <p role="alert">{error}</p>;
+  const reload = t("Refresh","Թարմացնել","Обновить");
+  if (!session) return <section className="pa"><h1>{heading}</h1>
+    <div className="pa-card pa-lock"><div className="pa-tag">SatisfAI · {labels[access.role]}</div>
+      <h2>{enrolled ? t("Verify your identity","Հաստատեք ձեր ինքնությունը","Подтвердите личность") : t("Set up two-factor authentication","Կարգավորեք երկփուլ հաստատումը","Настройте двухфакторную аутентификацию")}</h2>
+      <p>{t("Access lasts 15 minutes. Use an authenticator app.","Մուտքը գործում է 15 րոպե։ Օգտագործեք նույնականացման հավելված։","Доступ на 15 минут. Используйте приложение-аутентификатор.")}</p>
+      <form ref={authForm} onSubmit={unlock}>
+        {!enrolled && <label>{t("Current password","Ընթացիկ գաղտնաբառ","Текущий пароль")}<input type="password" name="password" required autoComplete="current-password" maxLength={1024}/></label>}
+        {setup && <div className="pa-hint">{t("Add a time-based account named SatisfAI using this setup key within 5 minutes.","5 րոպեի ընթացքում ավելացրեք SatisfAI հաշիվը՝ այս բանալիով։","В течение 5 минут добавьте SatisfAI по ключу с кодом по времени.")}<code>{setup.key}</code></div>}
+        {(setup || enrolled) && <label>{t("6-digit code","6-նիշ կոդ","Код из 6 цифр")}<input name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" required/></label>}
+        {alert}<div className="pa-row">{setup && <button type="button" onClick={() => { setSetup(undefined); setError(""); }}>{t("Start over","Սկսել նորից","Начать заново")}</button>}
+        <button className="pa-primary" disabled={busy}>{setup || enrolled ? t("Unlock","Մուտք","Войти") : t("Continue","Շարունակել","Продолжить")}</button></div>
+      </form></div></section>;
+  const proof = session.proof;
+  const list = directory?.companies || [];
+  const counts = { companies: list.length, active: list.filter(c => c.isActive).length, pending: list.filter(c => c.invitation).length, suspended: list.filter(c => !c.isActive).length };
+  const results = list.filter(c => (!status || (status === "pending" ? c.invitation : c.isActive === (status === "active"))) &&
+    (c.name.toLowerCase().includes(query.trim().toLowerCase()) || String(c.id) === query.replace("#", "")));
+  function show(a?: Action) { setError(""); setAction(a); setCopied(false); }
+  async function historyPage(before?: number) {
+    const page = await call<Audit>(settings, "/audit" + (before ? "?before=" + before : ""), proof);
+    setAudit(before && audit ? { items: [...audit.items, ...page.items], more: page.more } : page);
+  }
+  function switchTab(next: string) {
+    setTab(next); setError("");
+    if (next === "audit") void run(() => historyPage());
+  }
+  function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    if (!action) return;
+    void run(async () => {
+      if (action.type === "create" || action.type === "invite") {
+        const issue = await call<Issue>(settings, action.type === "create" ? "/companies" : "/companies/" + action.company.id + "/invite", proof,
+          action.type === "create" ? { name: form.get("name"), email: form.get("email"), fullName: form.get("fullName"), locale: form.get("locale") } : {});
+        show({ type: "link", issue });
+      } else if (action.type === "operator") {
+        await call(settings, "/operators/" + action.member.id, proof, { role: action.role }, "PUT");
+        show();
+      } else if (action.type !== "link") {
+        const c = action.company;
+        await call(settings, "/companies/" + c.id, proof, {
+          name: form.get("name") ?? c.name, previousName: c.name, previousActive: c.isActive,
+          active: action.type === "status" ? !c.isActive : c.isActive
+        }, "PUT");
+        show();
+      }
+      await refresh();
+    });
+  }
+  const link = action?.type === "link" ? window.location.origin + "/#accept-company=" + action.issue.token : "";
+  const actionTitle = action && (action.type === "status" ? (action.company.isActive ? labels.suspend : labels.restore) : labels[action.type]);
+  const name = t("Company name","Ընկերության անվանում","Название компании");
+  const date = (s: string) => new Date(s).toLocaleDateString(locale);
+  const empty = t("No results","Արդյունք չկա","Нет результатов");
+  return <section className="pa">
+    <div className="pa-row"><div><h1>{heading}</h1><p>{labels[access.role]} · {t("Company","Ընկերություն","Компания")} 1</p></div>
+      <div className="pa-actions">
+        <button disabled={busy} onClick={() => void run(() => tab === "audit" ? historyPage() : refresh())}>{reload}</button>
+        <button disabled={busy} onClick={() => { clear(); void call(settings,"/lock",proof,{}).catch(() => {}); }}>{t("Lock","Կողպել","Заблокировать")}</button>
+        <button className="pa-primary" disabled={busy} onClick={() => show({type:"create"})}>＋ {labels.create}</button>
+      </div>
+    </div>
+    {directory && <div className="pa-stats">{Object.entries(counts).map(([key,value]) => <button key={key} disabled={busy}
+      aria-pressed={tab==="companies" && (status || "companies") === key}
+      onClick={() => {switchTab("companies"); setStatus(key === "companies" ? "" : key); setQuery("");}}>
+      <span className={"pa-symbol " + key} aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      {key==="companies" ? <path d="M3 21h18M5 21V5l10-2v18M15 9h5v12M9 8h2m-2 4h2m-2 4h2"/> :
+       key==="pending" ? <path d="M3 5h18v14H3z M3 6l9 7 9-7"/> : <><circle cx="12" cy="12" r="9"/><path d={key==="active"?"M8 12l3 3 5-6":"M10 9v6m4-6v6"}/></>}</svg></span>
+      <span><small>{labels[key]}</small><strong>{value}</strong></span></button>)}</div>}
+    <div className="pa-card">
+      <div className="pa-row"><div className="pa-tabs">{["companies", ...(directory?.operators ? ["operators"] : []), "audit"].map(k =>
+        <button type="button" key={k} disabled={busy} onClick={() => switchTab(k)} aria-pressed={tab===k}>{labels[k]}</button>)}</div>
+        {tab === "companies" && <input type="search" value={query} onChange={e => setQuery(e.target.value)}
+          aria-label={name} placeholder={t("Search by name or ID","Որոնել անունով կամ ID-ով","Поиск по названию или ID")}/>}</div>
+      {!action && alert}
+      {tab === "companies" && directory && <div className="pa-scroll"><table><thead><tr><th>{name}</th><th>{t("Status","Կարգավիճակ","Статус")}</th>
+        <th>{t("Users / Admins","Օգտատերեր / Ադմիններ","Пользователи / Админы")}</th><th>{t("Created","Ստեղծվել է","Создана")}</th><th>{t("Actions","Գործողություններ","Действия")}</th></tr></thead>
+        <tbody>{results.map(c => <tr key={c.id}><td><b>{c.name}</b><small>#{c.id}{c.id===1 && " · SatisfAI"}</small></td>
+        <td><span className={"pa-badge " + (c.isActive ? "active" : "suspended")}>{c.isActive ? labels.active : labels.suspended}</span>
+        {c.invitation && <small>{Date.parse(c.invitation) < Date.now() ? labels.expired : labels.pending}</small>}</td>
+        <td data-label={t("Users / Admins","Օգտատերեր / Ադմիններ","Пользователи / Админы")}>{c.users} / {c.admins}</td><td>{date(c.createdAt)}</td><td>{c.id === 1 ? <small>{t("Platform operator","Հարթակի օպերատոր","Владелец платформы")}</small> :
+        <div className="pa-actions"><button disabled={busy} onClick={() => show({type:"rename",company:c})}>{labels.rename}</button>
+        {c.invitation && c.isActive && <button disabled={busy} onClick={() => show({type:"invite",company:c})}>{labels.invite}</button>}
+        <button disabled={busy} className={c.isActive ? "pa-danger" : ""} onClick={() => show({type:"status",company:c})}>{c.isActive ? labels.suspend : labels.restore}</button></div>}</td></tr>)}</tbody></table>
+        {!results.length && <p>{empty}</p>}</div>}
+      {tab === "operators" && <><p className="pa-hint">{t("Owners manage access. Operations can manage companies and view the audit log. Each operator must set up MFA.",
+        "Սեփականատերերը կառավարում են հասանելիությունը։ Կառավարիչները կարող են կառավարել ընկերությունները և դիտել մատյանը։ MFA-ն պարտադիր է։",
+        "Владельцы управляют доступом. Операторы управляют компаниями и видят журнал. MFA обязательна.")}</p>
+        {directory?.operators?.map(m => <div className="pa-row pa-entry" key={m.id}><div><b>{m.fullName || m.email}</b><small>#{m.id} · {m.email}{m.role && (m.enrolled ? " · MFA ✓" : " · MFA —")}</small></div>
+          <select aria-label={m.email} value={m.role || "None"} disabled={busy || m.id === directory.actorId}
+            onChange={e => show({type:"operator", member:m, role:e.target.value})}>{["None","Operations","Owner"].map(r => <option key={r} value={r}>{labels[r]}</option>)}</select></div>)}</>}
+      {tab === "audit" && audit && <>{audit.items.map(a => <div className="pa-row pa-entry" key={a.id}>
+        <div><b>{labels[a.action] || a.action}</b> · {t("Company","Ընկերություն","Компания")} #{a.targetId}<small>{a.detail}</small></div>
+        <div>{new Date(a.occurredAt).toLocaleString(locale)}<small>{a.actorId ? t("User","Օգտատեր","Пользователь") + " #" + a.actorId : "SatisfAI"}</small></div></div>)}
+        {audit.more && <button disabled={busy} onClick={() => void run(() => historyPage(audit.items.at(-1)?.id))}>{t("Load more","Ցույց տալ ավելին","Ещё")}</button>}</>}
+    </div>
+    {action && <Modal busy={busy} title={actionTitle!} close={() => show()}>
+      {action.type === "link" ? <><p>{t("Share this private, single-use link with the first administrator. It expires in 24 hours. No email was sent.",
+        "Այս մեկանգամյա հղումը փոխանցեք առաջին ադմինիստրատորին։ Այն գործում է 24 ժամ։ Նամակ չի ուղարկվել։",
+        "Передайте эту одноразовую ссылку первому администратору. Срок действия 24 часа. Письмо не отправлено.")}</p>
+        <label>Company ID · {action.issue.companyId}<input readOnly value={link} onFocus={e=>e.target.select()}/></label>
+        <button className="pa-primary" onClick={() => void navigator.clipboard.writeText(link).then(()=>setCopied(true)).catch(()=>setError(t("Select and copy the link.","Պատճենեք հղումը։","Скопируйте ссылку вручную.")))}>{copied ? "✓" : t("Copy link","Պատճենել հղումը","Копировать ссылку")}</button>{alert}</> :
+        <form onSubmit={save}>
+          {action.type === "create" || action.type === "rename" ? <label>{name}<input required name="name" maxLength={200} defaultValue={action.type === "rename" ? action.company.name : ""}/></label> : null}
+          {action.type === "create" && <><label>{t("First administrator","Առաջին ադմինիստրատոր","Первый администратор")}<input required name="fullName" maxLength={200} autoComplete="off"/></label>
+            <label>{t("Administrator email","Էլ. հասցե","Почта администратора")}<input required name="email" type="email" maxLength={254} autoComplete="off"/></label>
+            <label>{t("Interface language","Ինտերֆեյսի լեզու","Язык интерфейса")}<select name="locale" defaultValue={locale}><option value="en">English</option><option value="hy">Հայերեն</option><option value="ru">Русский</option></select></label>
+            <p>{t("Creates an active company and a private invitation link.","Ստեղծում է ակտիվ ընկերություն և հրավերի հղում։","Создаёт активную компанию и ссылку-приглашение.")}</p></>}
+          {action.type==="operator" && <p>{action.member.email} → <b>{labels[action.role]}</b></p>}
+          {action.type==="status" && <><b>{action.company.name} · #{action.company.id}</b><p>{action.company.isActive ?
+            t("Block company access and invalidate pending invitations? Data will be preserved.","Արգելափակե՞լ հասանելիությունը և չեղարկե՞լ հրավերները։ Տվյալները կպահպանվեն։","Закрыть доступ и аннулировать приглашения? Данные сохранятся.") :
+            t("Restore access for active users and integrations?","Վերականգնե՞լ ակտիվ օգտատերերի և ինտեգրումների մուտքը։","Восстановить доступ пользователям и интеграциям?")}</p></>}
+          {action.type==="invite" && <p>{action.company.name} · {t("The previous link will stop working.","Նախորդ հղումը կչեղարկվի։","Предыдущая ссылка перестанет работать.")}</p>}
+          {alert}<button disabled={busy} className="pa-primary">{action.type === "create" ? t("Create company","Ստեղծել ընկերություն","Создать компанию") : t("Confirm","Հաստատել","Подтвердить")}</button>
+        </form>}
+    </Modal>}
+  </section>;
+}

@@ -1,3 +1,4 @@
+import { PlatformPage, InvitationPage, usePlatformAccess, platformTitle } from "./PlatformPage";
 import { DashboardPage } from "./DashboardPage";
 import { AlertsPage } from "./AlertsPage";
 import { AlertBell, AlertFilters, AlertMarkers, alertLabel, useAlertMarkers } from "./AlertLinks";
@@ -110,6 +111,7 @@ const SHOW_DEMO_CALL_MENU = false;
 const alertFromUrl = () => Number(new URLSearchParams(window.location.search).get("alertId")) || undefined;
 
 export type AppRoute =
+  | "platform"
   | "alerts"
   | "dashboard"
   | "overview"
@@ -126,6 +128,7 @@ export type AppRoute =
   | "dataset-studio"
   | "processing-settings";
 type AppNavKey =
+  | "platform"
   | "dashboard"
   | "agent-studio"
   | "reports"
@@ -480,6 +483,7 @@ const getDefaultFilters = (): CallFilters => {
 };
 
 export const getRouteFromPath = (pathName: string, hash = ""): AppRoute => {
+  if (pathName === "/admin/platform" || pathName === "/admin/platform/") return "platform";
   if (pathName === "/dashboard" || pathName === "/dashboard/") return "overview";
   if (pathName === "/dataset-studio" || pathName === "/dataset-studio/") {
     return "dataset-studio";
@@ -1354,6 +1358,7 @@ const NavIcon = ({ name }: { name: AppNavKey }) => {
   };
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className="nav-icon">
+      {name === "platform" && <g {...common}><path d="M3 21h18M5 21V5l10-2v18M15 9h5v12M9 8h2m-2 4h2m-2 4h2"/></g>}
       {name === "dashboard" && (
         <path d="M4 20V9M10 20V4M16 20v-7M22 20H2" {...common} />
       )}
@@ -1744,6 +1749,7 @@ function App() {
   const [loginPassword, setLoginPassword] = useState("");
   const [isAuthorized, setIsAuthorized] = useState(false);
   const admin = isCompanyAdmin(settings);
+  const platformAccess = usePlatformAccess(settings, isAuthorized && admin && String(settings.companyId) === "1");
   const read = (key: string) => permits(settings, key);
   const write = (key: string) => permits(settings, key, "write");
   const canSeeCalls = read("calls");
@@ -1768,6 +1774,7 @@ function App() {
   const alertMarkers = useAlertMarkers(settings, isAuthorized && canSeeAlerts && currentRoute === "dashboard",
     calls.map(c => c.conversationId), alertRevision);
   const routeAllowed: Record<AppRoute, boolean> = {
+    platform: !!platformAccess,
     alerts: canSeeAlerts,
     overview: canSeeCalls, dashboard: canSeeCalls, reports: read("reports"), "qa-profile": canConfigureQa || canOpenKnowledge,
     "workflow-automations": read("workflows"), "user-management": read("users"), "access-groups": admin || read("users.groups"),
@@ -1853,6 +1860,7 @@ function App() {
 
   const changeRoute = (route: AppRoute) => {
     const nextPath =
+      route === "platform" ? "/admin/platform" :
       route === "overview" ? "/dashboard" :
       route === "dashboard" ? "/calls" :
       route === "alerts" ? "/alerts" :
@@ -3794,6 +3802,12 @@ function App() {
             onClick: () => navigateTo("voice-connectors" as AppRoute),
           },
           {
+            key: "platform" as const,
+            label: platformTitle(locale),
+            active: currentRoute === "platform",
+            onClick: () => navigateTo("platform"),
+          },
+          {
             key: "users" as const,
             label: groupMessages(locale).text("management"),
             active: currentRoute === "user-management" || currentRoute === "access-groups",
@@ -3801,6 +3815,7 @@ function App() {
           },
   ];
   const visible: Record<AppNavKey, boolean> = {
+    platform: !!platformAccess,
     dashboard: canSeeCalls, grid: canSeeCalls, alerts: canSeeAlerts, record: canUpload,
     reports: routeAllowed.reports, "agent-studio": canManageStudio, dataset: hasDatasetStudioAccess,
     demo: routeAllowed["demo-call"], qa: routeAllowed["qa-profile"], workflow: routeAllowed["workflow-automations"],
@@ -4003,7 +4018,10 @@ function App() {
 
 
       <main className="layout">
-        {!routeAllowed[currentRoute] ? (
+        {currentRoute === "platform" && platformAccess ? (
+          <PlatformPage key={String(settings.userId)} settings={settings} locale={locale}
+            access={platformAccess} onUnauthorized={handleUnauthorizedSession} />
+        ) : !routeAllowed[currentRoute] ? (
           <section className="panel permission-denied" role="alert">
             <h1>{t("Permission denied")}</h1>
             {canSeeCalls && <button type="button" onClick={() => navigateTo("overview")}>{t("Return to dashboard")}</button>}
@@ -5352,4 +5370,9 @@ function App() {
   );
 }
 
-export default App;
+function EntryPoint() {
+  const [invite] = useState(() => window.location.hash.match(/^#accept-company=([A-Za-z0-9_-]{43})$/)?.[1]);
+  return invite ? <InvitationPage token={invite} baseUrl={defaultSettings.baseUrl} /> : <App />;
+}
+
+export default EntryPoint;
