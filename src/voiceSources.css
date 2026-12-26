@@ -1,0 +1,153 @@
+.vs-workspace {
+  container-type: inline-size;
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: .9rem;
+}
+.vs-workspace :is(h2, h3, p) { margin: 0; }
+.vs-workspace h2 { font-size: 1.3rem; }
+.vs-workspace h3 { font-size: 1.05rem; }
+.vs-workspace p, .vs-workspace small {
+  color: #555f72;
+  font-family: var(--font-sans);
+  line-height: 1.55;
+}
+.vs-workspace p { font-size: .88rem; }
+.vs-workspace button { white-space: normal; }
+.vs-workspace svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+  color: var(--blue-ink);
+}
+.vs-sources {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .75rem;
+}
+.vs-sources > button {
+  display: flex;
+  align-items: center;
+  gap: .85rem;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  padding: 1rem;
+  text-align: left;
+}
+.vs-sources > button:hover { border-color: var(--blue); }
+.vs-sources > button[aria-pressed="true"] {
+  background: var(--blue-row);
+  border-color: var(--blue);
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+.vs-sources svg { flex: none; }
+.vs-sources small {
+  display: block;
+  font-size: .79rem;
+  font-weight: 400;
+  margin-top: .2rem;
+}
+.vs-columns, .vs-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+.vs-columns { grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); }
+.vs-workspace .vs-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: .85rem;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: var(--radius-md);
+  padding: clamp(1rem, 2.5cqi, 1.75rem);
+  box-shadow: var(--shadow-card);
+}
+.vs-fields { align-items: end; }
+.vs-fields label, .vs-lookup > label {
+  display: grid;
+  gap: .4rem;
+  font-size: .8rem;
+}
+.vs-full { grid-column: 1 / -1; }
+.vs-fields :is(input, select), .vs-lookup > label input {
+  width: 100%;
+  min-width: 0;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--ink);
+  min-height: 2.7rem;
+  padding: .6rem .7rem;
+}
+.vs-fields :is(input, select):disabled { background: var(--surface-alt); color: var(--ink-soft); }
+.vs-drop {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: .5rem;
+  text-align: center;
+  background: var(--surface-alt);
+  border: 1px dashed #adbcd4;
+  border-radius: var(--radius-sm);
+  padding: 2rem .7rem;
+  overflow: hidden;
+}
+.vs-drop:hover, .vs-drop:focus-within { border-color: var(--blue); background: var(--blue-row); }
+.vs-drop:focus-within { outline: 2px solid var(--blue-ink); }
+.vs-drop span { font-size: .74rem; color: #555f72; }
+.vs-drop strong { color: var(--blue-ink); }
+.vs-drop input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.vs-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.vs-actions button, .vs-lookup button { padding: .65rem .95rem; font-size: .83rem; }
+.vs-check, .vs-lookup, .vs-history {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+}
+.vs-lookup, .vs-check, .vs-results, .vs-endpoint { display: grid; gap: .75rem; }
+.vs-lookup button { justify-self: start; }
+.vs-results label {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  font-size: .81rem;
+}
+.vs-results input { width: 1rem; height: 1rem; flex: none; accent-color: var(--blue-ink); }
+.vs-endpoint {
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  padding: .9rem;
+  gap: .4rem;
+  font-size: .82rem;
+}
+.vs-endpoint code { white-space: normal; }
+.vs-history summary { cursor: pointer; font-size: .81rem; }
+.vs-history p { font-size: .79rem; margin-top: .5rem; }
+.vs-workspace .vs-error { color: #a62f21; }
+.vs-workspace .vs-ok, .vs-workspace .vs-active { color: var(--green-ink); }
+
+@container (max-width: 58rem) {
+  .vs-columns { grid-template-columns: minmax(0, 1fr); }
+  .vs-sources button { gap: .45rem; padding: .75rem; }
+}
+@container (max-width: 43rem) {
+  .vs-sources, .vs-fields { grid-template-columns: minmax(0, 1fr); }
+  .vs-sources button { gap: .75rem; padding: .65rem 1rem; }
+}

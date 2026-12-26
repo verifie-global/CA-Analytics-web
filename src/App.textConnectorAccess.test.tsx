@@ -105,7 +105,7 @@ describe("Connectors navigation and routing", () => {
     fireEvent.keyDown(text, { key: "ArrowLeft" });
     expect(document.activeElement).toBe(voice);
     expect(window.location.pathname).toBe("/admin/voice-connectors");
-    await screen.findByRole("heading", { name: "No voice providers available" });
+    await screen.findByRole("heading", { name: "No recording sources available" });
     expect(screen.getByRole("tabpanel", { name: "Voice" })).toBeTruthy();
     expect(screen.queryByRole("tabpanel", { name: "Text" })).toBeNull();
     expect(menu.classList.contains("nav-item-active")).toBe(true);
@@ -116,7 +116,7 @@ describe("Connectors navigation and routing", () => {
   });
 
   it.each([
-    ["voiceConnectors", "Voice", "/admin/voice-connectors", "/admin/text-connectors", "No voice providers available"],
+    ["voiceConnectors", "Voice", "/admin/voice-connectors", "/admin/text-connectors", "No recording sources available"],
     ["textConnectors", "Text", "/admin/text-connectors", "/admin/voice-connectors", "No text connector accounts"],
   ])("opens only the allowed channel for a %s reader", async (grant, label, path, denied, empty) => {
     mount(denied, "User", { [grant]: "read" });
@@ -135,7 +135,7 @@ describe("Connectors navigation and routing", () => {
     mount("/calls", "User", { calls: "read", voiceConnectors: "read", textConnectors: "read" });
     fireEvent.click(await screen.findByRole("button", { name: "Connectors" }));
     expect(window.location.pathname).toBe("/admin/voice-connectors");
-    await screen.findByRole("heading", { name: "No voice providers available" });
+    await screen.findByRole("heading", { name: "No recording sources available" });
     window.history.replaceState({}, "", "/admin/text-connectors");
     fireEvent(window, new PopStateEvent("popstate"));
     await screen.findByRole("heading", { name: "No text connector accounts" });

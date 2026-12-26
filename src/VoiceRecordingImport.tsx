@@ -2,217 +2,155 @@ import { useRef, useState } from "react";
 import { request, type RequestError } from "./api";
 import { useI18n } from "./i18n";
 import type { AppSettings, VoiceConnectorAccount } from "./types";
+import { useSourceText, type SourceText } from "./voiceSourceMessages";
+
+export type RecordingSource = "genesys" | "oktell" | "asterisk";
+export const isUuid = (value: string) => /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value)
+  && value !== "00000000-0000-0000-0000-000000000000";
 
 type Recording = { id: string; created_at: string; ended_at?: string | null; imported: boolean };
-type Imported = { conversationId: string };
+type Result = { conversationId: string };
 type Props = {
   settings: AppSettings;
-  provider: string;
-  account: VoiceConnectorAccount | null;
-  disabled: boolean;
-  retrievalEnabled: boolean;
+  source: RecordingSource;
+  account?: VoiceConnectorAccount;
+  busy: boolean;
+  setBusy: (value: boolean) => void;
+  setFilePending: (value: boolean) => void;
   onUnauthorized: () => void;
-  onBusy: (value: boolean) => void;
-  onImported: () => void;
+  onConflict: () => void;
 };
 
-const week = 7 * 86_400_000;
-const utcMinute = (date: number) => new Date(date).toISOString().slice(0, 16);
+export function VoiceRecordingImport({ settings, source, account, busy, setBusy, setFilePending, onUnauthorized, onConflict }: Props) {
+  const t = useSourceText();
+  const { formatDate } = useI18n();
+  const [file, setFile] = useState<File>();
+  const [conversation, setConversation] = useState("");
+  const [list, setList] = useState<{ conversation: string; items: Recording[]; version: number }>();
+  const [selected, setSelected] = useState("");
+  const [error, setError] = useState<SourceText>();
+  const [accepted, setAccepted] = useState("");
+  const [working, setWorking] = useState<"upload" | "search" | "import">();
+  const picker = useRef<HTMLInputElement>(null);
+  // The API withholds test history from uploaders without the test grant.
+  const canSearch = source === "genesys" && account?.enabled && account.runtime_active === true;
+  const current = list && list.version === account?.configuration_version &&
+    list.conversation === conversation.trim() ? list.items : undefined;
+  const base = `/api/v1/admin/connectors/${source}/recordings`;
 
-export function RecordingSetup({ baseUrl, provider, id, enabled }: {
-  baseUrl: string; provider: string; id?: string; enabled: boolean;
-}) {
-  const { t } = useI18n();
-  let callback = "";
-  const pbx = provider === "asterisk";
-  if ((provider === "whatsapp" || pbx) && id) {
-    try {
-      const api = new URL(baseUrl, window.location.origin);
-      if (api.protocol === "https:" || api.protocol === "http:") {
-        callback = `https://${api.host}/api/voice/${provider}/${encodeURIComponent(id)}${pbx ? "/recordings" : ""}`;
-      }
-    } catch { /* Incomplete API settings. */ }
+  function reset() { setError(undefined); setAccepted(""); }
+  function choose(next?: File) {
+    reset();
+    const valid = next && next.size > 0 && next.size <= 60 * 1024 * 1024 && /\.(wav|mp3|mp4|m4a|ogg)$/i.test(next.name);
+    if (next && !valid) setError("invalidFile");
+    setFile(valid ? next : undefined);
+    setFilePending(!!valid);
+    if (!valid && picker.current) picker.current.value = "";
   }
 
-  return (
-    <details className="connector-setup">
-      <summary>{pbx ? t("Connect your PBX") : provider === "teams" ? t("Microsoft Graph permissions") : t("WhatsApp webhook")}</summary>
-      {pbx ? (
-        <>
-          <p>{t("Have your PBX administrator install the upload script from the API documentation on the server.")}</p>
-          <code>tools/voice-connectors/asterisk_upload.py</code>
-          {enabled && callback ? (
-            <>
-              <p>{t("Send completed recordings as multipart form data. Store the token on your PBX.")}</p>
-              <pre><code>{`POST ${callback}
-Authorization: Bearer <recording_token>`}</code></pre>
-              <p>{t("Required fields")} · <code>audio, recording_id</code></p>
-              <p>{t("Optional fields")} · <code>recorded_at (ISO 8601), is_inbound, agent_id</code></p>
-            </>
-          ) : <p>{t("Save, test and enable PBX uploads to show the endpoint.")}</p>}
-        </>
-      ) : provider === "teams" ? (
-        <>
-          <p>{t("Grant the Microsoft Graph application permission for the selected type and obtain admin consent.")}</p>
-          <p>{t("Calls")} · <code>CallRecordings.Read.All</code></p>
-          <p>{t("Only calls where this user started the recording are listed. An application access policy does not restrict this permission.")}</p>
-          <p>{t("Meetings")} · <code>OnlineMeetingRecording.Read.All</code></p>
-          <p>{t("For meetings, assign an application access policy to the organizer. Channel meetings are excluded.")}</p>
-        </>
-      ) : (
-        <>
-          <p>{t("Save with retrieval off. Verify this callback using the verification token and subscribe to calls.")}</p>
-          {callback && <pre><code>{callback}</code></pre>}
-          <p>{t("Only new recordings made available by your provider can be retrieved. Availability depends on your account.")}</p>
-          <code>call_recording_available</code>
-        </>
-      )}
-    </details>
-  );
-}
-
-export function VoiceRecordingImport({ settings, provider, account, disabled, retrievalEnabled, onUnauthorized, onBusy, onImported }: Props) {
-  const { t, formatDate } = useI18n();
-  const path = `/api/v1/admin/connectors/${provider}/recordings`;
-  const [range, setRange] = useState(() => {
-    const now = Date.now();
-    return { from: utcMinute(now - week), to: utcMinute(now) };
-  });
-  const [recordings, setRecordings] = useState<Recording[] | null>(null);
-  const [selected, setSelected] = useState("");
-  const [busy, setBusy] = useState<"list" | "import" | "upload" | null>(null);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const picker = useRef<HTMLInputElement>(null);
-
-  const clearMessage = () => { setSuccess(""); setError(""); };
-  const selectDate = (key: "from" | "to", value: string) => {
-    clearMessage();
-    setRange({ ...range, [key]: value });
-    setRecordings(null);
-    setSelected("");
-  };
-  const selectFile = (next?: File) => {
-    clearMessage();
-    setFile(null);
-    if (!next) return;
-    if (!/\.(wav|mp3|mp4|m4a|ogg)$/i.test(next.name) || !next.size || next.size > 60 * 1024 * 1024) {
-      setError(t("Select a WAV, MP3, MP4, M4A or OGG file up to 60 MB."));
-      if (picker.current) picker.current.value = "";
-      return;
-    }
-    setFile(next);
-  };
-
-  async function run(action: "list" | "import" | "upload") {
-    if (disabled || busy) return;
-    clearMessage();
-    const start = Date.parse(range.from + "Z");
-    const end = Date.parse(range.to + "Z");
-    if (action !== "upload" && (provider === "asterisk" || !retrievalEnabled || !(start < end && end - start <= week))) {
-      setError(t("Select a time range of up to seven days."));
-      return;
-    }
-    setBusy(action);
-    onBusy(true);
+  async function run(action: "upload" | "search" | "import") {
+    if (busy || working) return;
+    reset();
+    const id = conversation.trim();
+    if (action !== "upload" && (!canSearch || !isUuid(id))) { setError("invalidId"); return; }
+    setBusy(true);
+    setWorking(action);
     try {
-      let result: Imported;
+      let result: Result;
       if (action === "upload") {
         if (!file) return;
         const body = new FormData();
         body.set("audio", file);
-        result = await request<Imported>(settings, path + "/upload", { method: "POST", body });
-        setFile(null);
-        if (picker.current) picker.current.value = "";
+        result = await request<Result>(settings, base + "/upload", { method: "POST", body });
+        choose();
       } else {
-        const query = { from: new Date(start).toISOString(), to: new Date(end).toISOString() };
-        if (action === "list") {
+        if (!account) return;
+        if (action === "search") {
+          setList(undefined);
           setSelected("");
-          setRecordings(null);
-          setRecordings(await request<Recording[]>(settings, path, {}, new URLSearchParams(query)));
+          const items = await request<Recording[]>(settings, base, {}, new URLSearchParams({ conversation_id: id }));
+          setList({ conversation: id, items, version: account.configuration_version });
           return;
         }
-        if (!account || !selected || !recordings?.some((item) => item.id === selected && !item.imported)) return;
-        result = await request<Imported>(settings, path + "/import", {
+        if (!list || !selected || !current?.some(item => item.id === selected && !item.imported)) return;
+        result = await request<Result>(settings, base + "/import", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: selected, ...query, expected_version: account.configuration_version }),
+          body: JSON.stringify({ id: selected, conversation_id: list.conversation, expected_version: list.version }),
         });
-        setRecordings(recordings.map((item) => item.id === selected ? { ...item, imported: true } : item));
+        setList({ ...list, items: current.map(item => item.id === selected ? { ...item, imported: true } : item) });
         setSelected("");
       }
-      setSuccess(t("Upload accepted. {{call}} is now queued for analysis.", { call: result.conversationId }));
-      onImported();
-    } catch (exception) {
-      const problem = exception as RequestError;
-      if (problem.status === 401) { onUnauthorized(); return; }
-      setError(problem.status === 409 ? t("This recording has already been imported.")
-        : problem.status === 412 ? t("Reload and check the recording source before retrying.")
-        : problem.status === 413 ? t("Recording size exceeds the allowed limit.")
-        : problem.status === 403 ? t("Permission denied")
-        : problem.status === 400 && problem.message ? problem.message
-        : t("Could not process the recording request. Check the settings and retry."));
+      setAccepted(result.conversationId);
+    } catch (reason) {
+      const status = (reason as RequestError)?.status ?? 0;
+      if (status === 401) return onUnauthorized();
+      const detail = (reason as RequestError)?.message ?? "";
+      const pending = status === 409 && /processing|preparing|still being|not (?:yet )?ready/i.test(detail);
+      const duplicate = status === 409 && (action === "upload" || /already|duplicate/i.test(detail));
+      if (status === 412 || (status === 409 && !pending && !duplicate)) {
+        setList(undefined);
+        onConflict();
+        return;
+      }
+      setError(status === 403 ? "denied" : pending ? "pending" : duplicate ? "duplicate"
+        : status === 429 ? "tooMany" : status === 404 ? "unavailable"
+        : action === "upload" && [400, 413, 415].includes(status) ? "invalidFile" : "failed");
     } finally {
-      setBusy(null);
-      onBusy(false);
+      setWorking(undefined);
+      setBusy(false);
     }
   }
 
   return (
-    <section className="connector-section voice-import" aria-labelledby="voice-import-heading">
-      <div className="connector-section-heading">
-        <div>
-          <h2 id="voice-import-heading">{t("Import recordings")}</h2>
-          <p>{t("Each import queues a call for analysis. Standard usage applies.")}</p>
-        </div>
+    <section className="vs-card vs-import" aria-labelledby="vs-upload-heading">
+      <h3 id="vs-upload-heading">{t("local")}</h3>
+      <p>{t("localHint")}</p>
+      <label className="vs-drop">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5q0 2 2 2h12q2 0 2-2v-5" /></svg>
+        <strong>{file?.name || t("file")}</strong>
+        <span>{t("fileTypes")}</span>
+        <input ref={picker} type="file" accept=".wav,.mp3,.mp4,.m4a,.ogg" aria-label={t("fileLabel")}
+          disabled={busy} onChange={event => choose(event.target.files?.[0])} />
+      </label>
+      <div className="vs-actions">
+        <button type="button" disabled={!file || busy} onClick={() => void run("upload")}>
+          {working === "upload" ? t("processing") : t("analyze")}
+        </button>
+        {file && <button type="button" disabled={busy} className="secondary-button" onClick={() => choose()}>{t("remove")}</button>}
       </div>
-      <fieldset disabled={disabled || !!busy}>
-        <div className="voice-import-file">
-          <label className="voice-field">
-            <span>{t("Recording file")}</span>
-            <input type="file" ref={picker} accept=".wav,.mp3,.mp4,.m4a,.ogg" onChange={(e) => selectFile(e.target.files?.[0])} />
+      <p>{t("usage")}</p>
+      {canSearch && (
+        <div className="vs-lookup">
+          <h3>{t("lookup")}</h3>
+          <label>{t("conversation")}
+            <input value={conversation} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" disabled={busy} onChange={event => {
+              reset(); setConversation(event.target.value); setList(undefined); setSelected("");
+            }} />
           </label>
-          <button type="button" disabled={!file} onClick={() => void run("upload")}>
-            {busy === "upload" ? t("Uploading...") : t("Upload recording")}
-          </button>
-        </div>
-        <small>WAV · MP3 · MP4 · M4A · OGG · 60 MB</small>
-        {provider === "asterisk" ? (
-          <p>{t("Upload a file here or configure your PBX to send completed recordings automatically.")}</p>
-        ) : retrievalEnabled ? (
-          <>
-            <div className="voice-import-filter">
-              <label>{t("From (UTC)")}<input type="datetime-local" value={range.from} onChange={(e) => selectDate("from", e.target.value)} /></label>
-              <label>{t("To (UTC)")}<input type="datetime-local" value={range.to} onChange={(e) => selectDate("to", e.target.value)} /></label>
-              <button type="button" className="secondary-button" onClick={() => void run("list")}>
-                {busy === "list" ? t("Loading…") : t("Find recordings")}
+          <button type="button" className="secondary-button" disabled={busy || !conversation.trim()}
+            onClick={() => void run("search")}>{working === "search" ? t("processing") : t("search")}</button>
+          {current && (current.length === 0 ? <p>{t("none")}</p> : (
+            <>
+              <div className="vs-results" role="radiogroup" aria-label={t("results")}>
+                {current.map((item, index) => (
+                  <label key={item.id}>
+                    <input type="radio" name="vs-recording" checked={selected === item.id} disabled={busy || item.imported}
+                      onChange={() => { reset(); setSelected(item.id); }} />
+                    <span>#{index + 1} · {formatDate(item.created_at, { dateStyle: "medium", timeStyle: "medium" })}
+                      {item.ended_at && " – " + formatDate(item.ended_at, { timeStyle: "medium" })}</span>
+                    {item.imported && <small>{t("imported")}</small>}
+                  </label>
+                ))}
+              </div>
+              <button type="button" disabled={busy || !selected} onClick={() => void run("import")}>
+                {working === "import" ? t("processing") : t("import")}
               </button>
-            </div>
-            {recordings && (recordings.length ? (
-              <>
-                <div className="voice-import-list" role="radiogroup" aria-label={t("Available recordings")}>
-                  {recordings.map((item) => (
-                    <label key={item.id}>
-                      <input type="radio" name="recording" disabled={item.imported} checked={selected === item.id}
-                        onChange={() => { clearMessage(); setSelected(item.id); }} />
-                      <span>{formatDate(item.created_at, { dateStyle: "medium", timeStyle: "medium" })}
-                        {item.ended_at && ` – ${formatDate(item.ended_at, { timeStyle: "medium" })}`}
-                      </span>
-                      {item.imported && <small>{t("Imported")}</small>}
-                    </label>
-                  ))}
-                </div>
-                <button type="button" disabled={!selected} onClick={() => void run("import")}>
-                  {busy === "import" ? t("Loading…") : t("Import selected recording")}
-                </button>
-              </>
-            ) : <p>{t("No recordings in this period.")}</p>)}
-          </>
-        ) : <p>{t("File upload works without a provider account. Enable retrieval to browse recordings.")}</p>}
-      </fieldset>
-      {disabled && <p>{t("Save your changes before importing.")}</p>}
-      {error && <div className="inline-error" role="alert">{error}</div>}
-      {success && <p className="test-connected" role="status">{success}</p>}
+            </>
+          ))}
+        </div>
+      )}
+      {error && <p className="vs-error" role="alert">{t(error)}</p>}
+      {accepted && <p className="vs-ok" role="status">{t("queued")} · {accepted}</p>}
     </section>
   );
 }
