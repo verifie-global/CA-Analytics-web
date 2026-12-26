@@ -1,0 +1,97 @@
+import type { LocaleCode } from "./types";
+
+const messages = {
+  feedback: ["Feedback", "Հետադարձ կապ", "Обратная связь"],
+  inbox: ["Feedback inbox", "Ստացված արձագանքներ", "Входящие отзывы"],
+  back: ["Back to inbox", "Վերադառնալ ցանկին", "К списку отзывов"],
+  review: ["Review response", "Դիտել պատասխանը", "Посмотреть ответ"],
+  noFeedback: ["No feedback yet", "Դեռ արձագանքներ չկան", "Отзывов пока нет"],
+  emptyHelp: [
+    "Submitted responses from every version of this survey appear here.",
+    "Այստեղ կցուցադրվեն այս հարցման բոլոր տարբերակներով ստացված պատասխանները։",
+    "Здесь появятся ответы на все версии этого опроса.",
+  ],
+  noMatches: ["No matching responses", "Համապատասխան պատասխաններ չկան", "Подходящих ответов нет"],
+  clear: ["Clear filters", "Մաքրել զտիչները", "Сбросить фильтры"],
+  byStatus: ["Filter by status", "Զտել ըստ կարգավիճակի", "Фильтр по статусу"],
+  byCause: ["Filter by root cause", "Զտել ըստ հիմնական պատճառի", "Фильтр по первопричине"],
+  allStatuses: ["All statuses", "Բոլոր կարգավիճակները", "Все статусы"],
+  allCauses: ["All root causes", "Բոլոր պատճառները", "Все причины"],
+  mine: ["My tasks", "Իմ առաջադրանքները", "Мои задачи"],
+  late: ["Overdue tasks", "Ժամկետանց առաջադրանքներ", "Просроченные задачи"],
+  overdue: ["Overdue", "Ժամկետանց", "Просрочено"],
+  status: ["Status", "Կարգավիճակ", "Статус"],
+  new: ["New", "Նոր", "Новые"],
+  inProgress: ["In progress", "Ընթացքում", "В работе"],
+  resolved: ["Resolved", "Լուծված", "Решено"],
+  response: ["Response", "Պատասխան", "Ответ"],
+  cause: ["Root cause", "Հիմնական պատճառ", "Первопричина"],
+  unclassified: ["Unclassified", "Չդասակարգված", "Не указана"],
+  service: ["Service", "Սպասարկում", "Обслуживание"],
+  process: ["Process", "Գործընթաց", "Процесс"],
+  product: ["Product", "Պրոդուկտ", "Продукт"],
+  technical: ["Technical issue", "Տեխնիկական խնդիր", "Техническая проблема"],
+  communication: ["Communication", "Հաղորդակցություն", "Коммуникация"],
+  pricing: ["Pricing", "Սակագներ", "Тарифы"],
+  other: ["Other", "Այլ", "Другое"],
+  notes: ["Internal notes", "Ներքին նշումներ", "Внутренние заметки"],
+  resolution: ["Resolution", "Լուծում", "Решение"],
+  reviewHelp: [
+    "Saving a new response moves it into review unless you mark it resolved.",
+    "Պահպանելուց հետո նոր պատասխանն անցնում է դիտարկման փուլ, եթե այն չեք նշել որպես լուծված։",
+    "После сохранения новый отзыв перейдёт в работу, если вы не отметите его как решённый.",
+  ],
+  resolveHelp: [
+    "Select a root cause, describe the resolution and complete all tasks before resolving.",
+    "Նշեք հիմնական պատճառը, նկարագրեք լուծումը և ավարտեք բոլոր առաջադրանքները։",
+    "Чтобы закрыть отзыв, укажите первопричину, опишите решение и завершите все задачи.",
+  ],
+  reopenHelp: [
+    "Reopening this response will clear its resolution when you save.",
+    "Պատասխանը կրկին բացելու դեպքում պահպանումից հետո լուծումը կջնջվի։",
+    "Если вернуть отзыв в работу, при сохранении поле решения будет очищено.",
+  ],
+  tasks: ["Follow-up tasks", "Հետագա առաջադրանքներ", "Задачи по отзыву"],
+  noTasks: ["No tasks", "Առաջադրանքներ չկան", "Задач нет"],
+  add: ["Add task", "Ավելացնել առաջադրանք", "Добавить задачу"],
+  remove: ["Remove task", "Հեռացնել առաջադրանքը", "Убрать задачу"],
+  title: ["Task title", "Առաջադրանքի անվանումը", "Название задачи"],
+  owner: ["Assigned to", "Պատասխանատու", "Исполнитель"],
+  inactive: ["Inactive", "Ոչ ակտիվ", "Неактивен"],
+  choose: ["Select a team member", "Ընտրեք թիմակցին", "Выберите сотрудника"],
+  due: ["Due date", "Վերջնաժամկետ", "Срок"],
+  completed: ["Completed", "Կատարված", "Выполнено"],
+  open: ["Open", "Բաց", "Открыто"],
+  taskHelp: [
+    "Each task needs a title, an active team member and a due date.",
+    "Յուրաքանչյուր առաջադրանքի համար նշեք անվանումը, ակտիվ թիմակցին և վերջնաժամկետը։",
+    "Для каждой задачи укажите название, действующего сотрудника и срок.",
+  ],
+  noOwners: [
+    "No team members are available for assignment.",
+    "Հասանելի թիմակիցներ չկան։",
+    "Нет доступных исполнителей.",
+  ],
+  history: ["Activity history", "Փոփոխությունների պատմություն", "История изменений"],
+  saved: ["Feedback saved.", "Փոփոխությունները պահպանվել են։", "Отзыв сохранён."],
+  conflict: [
+    "This feedback has changed or the survey was archived. Copy any edits you need, then refresh.",
+    "Արձագանքը փոխվել է կամ հարցումն արխիվացվել է։ Պատճենեք անհրաժեշտ փոփոխությունները և թարմացրեք էջը։",
+    "Отзыв изменился или опрос перенесён в архив. Скопируйте нужные правки и обновите данные.",
+  ],
+  invalid: [
+    "Check the root cause, resolution and task assignments before saving.",
+    "Պահպանելուց առաջ ստուգեք հիմնական պատճառը, լուծումը և առաջադրանքների տվյալները։",
+    "Перед сохранением проверьте первопричину, решение и назначенные задачи.",
+  ],
+  failed: [
+    "Could not confirm the save. Refresh to check the latest feedback.",
+    "Չհաջողվեց հաստատել պահպանումը։ Թարմացրեք էջը՝ վերջին փոփոխությունները տեսնելու համար։",
+    "Не удалось подтвердить сохранение. Обновите данные, чтобы увидеть последние изменения.",
+  ],
+};
+
+export function feedbackMessages(locale: LocaleCode) {
+  const index = { en: 0, hy: 1, ru: 2 }[locale];
+  return (key: keyof typeof messages) => messages[key][index];
+}

@@ -11,6 +11,8 @@ import { SurveyLanguagePanel, alignTranslations } from "./SurveyLanguagePanel";
 import { SurveyLinksPanel } from "./SurveyLinksPanel";
 import { SurveyResultsPanel } from "./SurveyResultsPanel";
 import { SurveyCampaignPanel } from "./SurveyCampaignPanel";
+import { SurveyFeedbackPanel } from "./SurveyFeedbackPanel";
+import { feedbackMessages } from "./surveyFeedbackMessages";
 import { campaignMessages } from "./surveyCampaignMessages";
 import type { AppSettings } from "./types";
 import "./surveyCollection.css";
@@ -20,7 +22,7 @@ type Props = {
   onDenied: (status: number) => void; onDirtyChange?: (dirty: boolean) => void;
 };
 
-const tabs = ["links", "languages", "campaigns", "results"] as const;
+const tabs = ["links", "languages", "campaigns", "results", "feedback"] as const;
 type Tab = typeof tabs[number];
 type Snapshot = { design: SurveyDesign; languages: Languages };
 
@@ -30,7 +32,8 @@ export function SurveyCollection({ settings, id, onClose, onDenied, onDirtyChang
   const designer = designerMessages(locale);
   const t = collectionMessages(locale);
   const campaigns = permits(settings, "surveyCampaigns", "read");
-  const [campaignDirty, setCampaignDirty] = useState(false);
+  const feedback = permits(settings, "surveys") && permits(settings, "surveyResponses") && permits(settings, "surveyFeedback");
+  const [panelDirty, setPanelDirty] = useState(false);
   const { dialog, ask, discard } = useStudioConfirm();
   const modal = useRef<HTMLDialogElement>(null);
   const [tab, setTab] = useState<Tab>("links");
@@ -46,7 +49,8 @@ export function SurveyCollection({ settings, id, onClose, onDenied, onDirtyChang
   const api = surveyCollectionApi(settings, id);
   const editable = survey?.status === "draft" && permits(settings, "surveys", "write");
   const translationDirty = !!snapshot && JSON.stringify(draft) !== JSON.stringify(snapshot.languages.translations);
-  const dirty = translationDirty || campaignDirty;
+  const feedbackEditable = survey?.status === "draft" && feedback && permits(settings, "surveyFeedback", "write");
+  const dirty = translationDirty || panelDirty;
   const changed = useRef(onDirtyChange);
   changed.current = onDirtyChange;
 
@@ -93,7 +97,7 @@ export function SurveyCollection({ settings, id, onClose, onDenied, onDirtyChang
   }
   function refresh() {
     discard(dirty, () => {
-      setCampaignDirty(false);
+      setPanelDirty(false);
       setProblem(undefined);
       setSnapshot(undefined);
       setSaved(false);
@@ -141,16 +145,19 @@ export function SurveyCollection({ settings, id, onClose, onDenied, onDirtyChang
         {survey && <small>{common(survey.defaultLanguage)} · {t("version")} {snapshot?.languages.version}</small>}
         <h2 id="sc-title">{survey?.name ?? common("survey")}</h2>
       </div>
-      {survey && <span role="status">{!editable ? designer("readOnly") : dirty ? designer("unsaved") : saved ? t("saved") : null}</span>}
+      {survey && <span role="status">{!(tab === "feedback" ? feedbackEditable : editable)
+        ? designer("readOnly") : dirty ? designer("unsaved") : saved ? t("saved") : null}</span>}
       <button className="call-dialog-close" aria-label={common("close")} disabled={busy} onClick={close}>×</button>
     </header>
     <nav className="ac-tabs" aria-label={common("survey")}>
-      {tabs.filter(name => name !== "campaigns" || campaigns).map(name => <button key={name} disabled={busy}
+      {tabs.filter(name => (name !== "campaigns" || campaigns) && (name !== "feedback" || feedback))
+        .map(name => <button key={name} disabled={busy}
         aria-current={name === tab ? "page" : undefined} onClick={() => {
-          if (name !== tab) discard(campaignDirty, () => {
-            setCampaignDirty(false); setTab(name); setSaved(false);
+          if (name !== tab) discard(panelDirty, () => {
+            setPanelDirty(false); setTab(name); setSaved(false);
           });
-        }}>{name === "campaigns" ? campaignMessages(locale)("campaigns") : t(name)}</button>)}
+        }}>{name === "campaigns" ? campaignMessages(locale)("campaigns") :
+            name === "feedback" ? feedbackMessages(locale)("feedback") : t(name)}</button>)}
     </nav>
     {problem && <div className="sv-actions" role="alert">
       {problem === "missing" || problem === "conflict" ? designer(problem) : common(problem)}
@@ -176,8 +183,11 @@ export function SurveyCollection({ settings, id, onClose, onDenied, onDirtyChang
           ...(["en", "hy", "ru"] as const).filter(code => snapshot.languages.translations[code])]}
         ready={!translationDirty && !snapshot.languages.stale && snapshot.design.questions.length > 0}
         editable={editable && permits(settings, "surveyCampaigns", "write")}
-        dirty={campaignDirty} onDirty={setCampaignDirty} onDenied={onDenied} setBusy={setBusy}
+        dirty={panelDirty} onDirty={setPanelDirty} onDenied={onDenied} setBusy={setBusy}
         ask={ask} discard={discard} />}
+      {tab === "feedback" && feedback && <SurveyFeedbackPanel settings={settings} id={id}
+        editable={feedbackEditable} dirty={panelDirty} onDirty={setPanelDirty}
+        setBusy={setBusy} onDenied={onDenied} discard={discard} />}
       {tab === "results" && <SurveyResultsPanel api={api} onDenied={onDenied}
         individual={permits(settings, "surveyResponses", "read")} />}
     </fieldset>}
