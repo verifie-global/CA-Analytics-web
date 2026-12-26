@@ -13,6 +13,62 @@ import { MemberPanel, Usage, type Members, type Statement } from "./Commercial";
 import { AuthenticatorSetup } from "./AuthenticatorSetup";
 import { ContractEditor, Subscriptions, type Contract, type Summary } from "./Subscriptions";
 
+const glyphs = {
+  refresh: "M20 10a8 8 0 1 0-.7 5M20 4v6h-6",
+  lock: "M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5zM12 14v3",
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6",
+  plus: "M5 12h14M12 5v14",
+  open: "M5 12h14m-6-6 6 6-6 6",
+  edit: "m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4",
+  people: "M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM16 4a3.5 3.5 0 0 1 0 6.6M18 14a5 5 0 0 1 4 5v2",
+  mail: "M3 5h18v14H3zM3 6l9 7 9-7",
+  pause: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM10 9v6m4-6v6",
+  restore: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM8 12l3 3 5-6",
+  more: "M5 12h.01M12 12h.01M19 12h.01"
+};
+
+function Icon({name}:{name:keyof typeof glyphs}) {
+  return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth={name==="more"?3.5:1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={glyphs[name]}/>
+  </svg>;
+}
+
+function CompanyActions({label,busy,children}:{label:string;busy:boolean;children:ReactNode}) {
+  const anchor = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [placement,setPlacement] = useState<"above"|"below">();
+  useEffect(() => {
+    if (!placement) return;
+    const outside = (event:Event) => {
+      if (!anchor.current?.contains(event.target as Node)) setPlacement(undefined);
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
+  },[placement]);
+  return <div className="aw-more" ref={anchor} onKeyDown={event=>{
+    if (event.key==="Escape" && placement) {
+      event.stopPropagation();
+      setPlacement(undefined);
+      trigger.current?.focus();
+    }
+  }}>
+    <button type="button" ref={trigger} aria-label={label} aria-expanded={!!placement} disabled={busy}
+      onClick={e=>{
+        const rect = e.currentTarget.getBoundingClientRect();
+        setPlacement(placement ? undefined : window.innerHeight-rect.bottom<200 && rect.top>200 ? "above" : "below");
+      }}><Icon name="more"/></button>
+    {placement&&<div role="group" aria-label={label} className={"aw-pop " + placement}
+      onClick={e=>{ if ((e.target as Element).closest("button")) setPlacement(undefined); }}>
+      {children}
+    </div>}
+  </div>;
+}
+
 type Access = { allowed: boolean; enrolled: boolean; role: string };
 type Company = { id: number; name: string; isActive: boolean; createdAt: string; users: number; admins: number; invitation?: string };
 type Operator = { id: number; email: string; fullName?: string; role?: string; enrolled: boolean };
@@ -439,32 +495,42 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const link = action?.type === "link" ? window.location.origin + "/#accept-company=" + action.issue.token : "";
   const actionTitle = action && (action.type === "status" ? (action.company.isActive ? labels.suspend : labels.restore) : labels[action.type]);
   const name = t("Company name","Ընկերության անվանում","Название компании");
-  const date = (s: string) => new Date(s).toLocaleDateString(locale);
+  const owner = directory?.role==="Owner";
+  const statusLabel = t("Status","Կարգավիճակ","Статус");
+  const planLabel = t("Plan","Փաթեթ","Тариф");
+  const usersLabel = t("Users / admins","Օգտատերեր / ադմիններ","Пользователи / админы");
+  const createdLabel = t("Created","Ստեղծվել է","Создана");
+  const actionsLabel = t("Actions","Գործողություններ","Действия");
+  const date = (s:string) => new Date(s).toLocaleDateString(locale, locale==="en" ? {month:"short",day:"numeric",year:"numeric"} : undefined);
   const empty = t("No results","Արդյունք չկա","Нет результатов");
   return <section className="pa pa-workspace">
     <div className="pa-row aw-top"><div><h1>{platformTitle(locale)}</h1><small>{labels[access.role]} · SatisfAI</small></div>
       <div className="pa-actions">
-        <button disabled={busy} onClick={refreshPage}>{reload}</button>
-        <button disabled={saving} onClick={() => {if(!nav.allow())return; clear(); void call(settings,"/lock",proof,{}).catch(() => {}); }}>{t("Lock","Կողպել","Заблокировать")}</button>
+        <button disabled={busy} onClick={refreshPage}><Icon name="refresh"/>{reload}</button>
+        <button disabled={saving} onClick={() => {if(!nav.allow())return; clear(); void call(settings,"/lock",proof,{}).catch(() => {}); }}><Icon name="lock"/>{t("Lock","Կողպել","Заблокировать")}</button>
       </div>
     </div>
     {nav.warning&&<div className="aw-expiry" role="alert">{t("Administration locks in less than two minutes. Finish your edits before it locks.","Երկու րոպեից պակաս ժամանակում բաժինը կկողպվի։ Ավարտեք խմբագրումը։","Менее чем через две минуты раздел заблокируется. Завершите редактирование.")}</div>}
-    {directory&&loaded&&<AdminNav d={directory} route={route} go={go} period={currentMonth} t={t} labels={labels} busy={saving}/>}
+    {directory&&loaded&&<AdminNav d={directory} route={route} go={go} period={currentMonth} t={t} labels={labels} busy={saving}>
+      {tab==="companies"&&<div className="aw-toolbar">
+        <div className="aw-search">
+          <Icon name="search"/>
+          <input type="search" value={query} onChange={e=>setQuery(e.target.value)} aria-label={name}
+            placeholder={t("Search by name or ID","Որոնել անունով կամ ID-ով","Поиск по имени или ID")}/>
+        </div>
+        <select className="aw-filter" aria-label={statusLabel} disabled={busy} value={status} onChange={e=>setStatus(e.target.value)}>
+          {Object.entries(counts).map(([key,value])=><option key={key} value={key==="companies"?"":key}>
+            {key==="companies"?t("All statuses","Բոլորը","Все статусы"):labels[key]} ({value})
+          </option>)}
+        </select>
+        <button className="pa-primary" disabled={busy} onClick={()=>show({type:"create"})}><Icon name="plus"/>{labels.create}</button>
+      </div>}
+    </AdminNav>}
     {(!directory||loading||route!==loaded)&&!error&&<p role="status" className="aw-wait">{t("Loading…","Բեռնվում է…","Загрузка…")}</p>}
     {!action&&alert}
-    {directory&&loaded===route&&!loading&&<div className="pa-card aw-card" onChangeCapture={e=>{
+    {directory&&loaded===route&&!loading&&<div className={"pa-card aw-card"+(tab==="companies"?" aw-directory-card":"")} onChangeCapture={e=>{
       if((e.target as Element).closest("form, .sub-editor fieldset")&&!(e.target as Element).closest(".fn-sim, .svc-compare, [type=search]"))nav.dirty.current=true;
     }}>
-    {tab==="companies"&&<>
-      <div className="pa-row aw-toolbar">
-        <div className="aw-filters">{Object.entries(counts).map(([key,value])=><button key={key} disabled={busy}
-          aria-pressed={(status||"companies")===key} onClick={()=>setStatus(key==="companies"?"":key)}>
-          {key==="companies"?t("All","Բոլորը","Все"):labels[key]} <b>{value}</b></button>)}</div>
-        <input type="search" value={query} onChange={e=>setQuery(e.target.value)}
-          aria-label={name} placeholder={t("Search by name or ID","Որոնել անունով կամ ID-ով","Поиск по имени или ID")}/>
-        <button className="pa-primary" disabled={busy} onClick={()=>show({type:"create"})}>＋ {labels.create}</button>
-      </div>
-    </>}
     {tab==="subscription"&&company&&contract&&directory.role==="Owner"&&<>
       <ContractEditor key={company.id} company={company} record={contract} t={t} busy={busy} error=""
         close={closeContract} onSave={data=>void run(async()=>{
@@ -554,23 +620,62 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
         {saved && <p role="status" className="pa-hint">{t("Subscription saved.","Բաժանորդագրությունը պահպանվեց։","Подписка сохранена.")}</p>}
         <Subscriptions filters={subscriptionFilter} onFilter={filterSubscriptions} companies={list} summaries={directory.subscriptions || []} busy={busy} open={openContract} t={t}/>
       </>}
-      {tab === "companies" && directory && <div className="pa-scroll"><table><thead><tr><th>{name}</th><th>{t("Status","Կարգավիճակ","Статус")}</th>
-        {directory.role==="Owner"&&<th>{labels.subscription}</th>}<th>{t("Users / Admins","Օգտատերեր / Ադմիններ","Пользователи / Админы")}</th><th>{t("Created","Ստեղծվել է","Создана")}</th><th>{t("Actions","Գործողություններ","Действия")}</th></tr></thead>
-        <tbody>{results.map(c => <tr key={c.id}><td>{c.id>1&&directory.role==="Owner"?<button className="aw-name" disabled={busy} onClick={()=>openContract(c.id)}>{c.name}</button>:<b>{c.name}</b>}<small>#{c.id}{c.id===1 && " · SatisfAI"}</small></td>
-        <td><span className={"pa-badge " + (c.isActive ? "active" : "suspended")}>{c.isActive ? labels.active : labels.suspended}</span>
-        {c.invitation && <small>{Date.parse(c.invitation) < Date.now() ? labels.expired : labels.pending}</small>}</td>
-        {directory.role==="Owner"&&<td data-label={labels.subscription}>{c.id===1?"—":directory.subscriptions?.find(s=>s.companyId===c.id)?.plan||t("No plan","Առանց պլանի","Без плана")}</td>}
-        <td data-label={t("Users / Admins","Օգտատերեր / Ադմիններ","Пользователи / Админы")}>{c.users} / {c.admins}</td><td data-label={t("Created","Ստեղծվել է","Создано")}>{date(c.createdAt)}</td><td>{c.id === 1 ? <small>{t("Platform operator","Հարթակի օպերատոր","Владелец платформы")}</small> :
-        <div className="pa-actions">
-        {directory.role==="Owner"&&<button disabled={busy} onClick={()=>openContract(c.id)}>{t("Open","Բացել","Открыть")}</button>}
-        <details className="aw-more"><summary aria-label={t("Actions","Գործողություններ","Действия")+" · "+c.name}>•••</summary>
-        <div>
-        <button disabled={busy} onClick={()=>show({type:"rename",company:c})}>{labels.rename}</button>
-                    {directory.role==="Owner" && <button disabled={busy} onClick={()=>openPanel("members",c.id)}>{t("Users","Օգտատերեր","Пользователи")}</button>}
-        {c.invitation && c.isActive && <button disabled={busy} onClick={() => show({type:"invite",company:c})}>{labels.invite}</button>}
-        <button disabled={busy} className={c.isActive ? "pa-danger" : ""} onClick={() => show({type:"status",company:c})}>{c.isActive ? labels.suspend : labels.restore}</button>
-        </div></details></div>}</td></tr>)}</tbody></table>
-        {!results.length && <p>{empty}</p>}</div>}
+      {tab==="companies" && <div className="aw-directory">
+        <table aria-label={labels.companies}>
+          <colgroup>
+            <col/><col className="aw-state-col"/>
+            {owner&&<col className="aw-plan-col"/>}
+            <col className="aw-users-col"/><col className="aw-date-col"/><col className="aw-tools-col"/>
+          </colgroup>
+          <thead><tr>
+            <th scope="col">{name}</th><th scope="col">{statusLabel}</th>
+            {owner&&<th scope="col">{planLabel}</th>}
+            <th scope="col" className="aw-people">{usersLabel}</th>
+            <th scope="col">{createdLabel}</th><th scope="col">{actionsLabel}</th>
+          </tr></thead>
+          <tbody>{results.map(c => {
+            const plan=owner ? directory.subscriptions?.find(s=>s.companyId===c.id)?.plan : undefined;
+            const initials=c.name.trim().split(/\s+/).slice(0,2).map(word=>Array.from(word)[0]).join("").toUpperCase();
+            return <tr key={c.id}>
+              <td className="aw-identity">
+                <div className="aw-company">
+                  <span className="aw-avatar" aria-hidden="true" data-color={c.id%5}>{initials}</span>
+                  <div>{c.id>1&&owner
+                    ? <button className="aw-name" disabled={busy} onClick={()=>openContract(c.id)}>{c.name}</button>
+                    : <b>{c.name}</b>}
+                    <span className="aw-id">#{c.id}</span>
+                  </div>
+                </div>
+              </td>
+              <td className="aw-status">
+                <span className={"pa-badge "+(c.isActive?"active":"suspended")}>{c.isActive?labels.active:labels.suspended}</span>
+                {c.invitation && <small>{Date.parse(c.invitation)<Date.now()?labels.expired:labels.pending}</small>}
+              </td>
+              {owner&&<td data-label={planLabel}>{c.id===1?"—":plan||<span className="aw-secondary">{t("No plan","Առանց պլանի","Без плана")}</span>}</td>}
+              <td data-label={usersLabel} className="aw-people">{c.users} <span className="aw-slash">/</span> {c.admins}</td>
+              <td data-label={createdLabel} className="aw-date"><time dateTime={c.createdAt}>{date(c.createdAt)}</time></td>
+              <td className="aw-tools">{c.id===1
+                ? <span className="aw-secondary">{t("Platform operator","Հարթակի օպերատոր","Владелец платформы")}</span>
+                : <div className="aw-row-tools">
+                  {owner&&<button className="aw-open" disabled={busy} onClick={()=>openContract(c.id)}>{t("Open","Բացել","Открыть")}<Icon name="open"/></button>}
+                  <CompanyActions label={actionsLabel+" · "+c.name} busy={busy}>
+                    <button disabled={busy} onClick={()=>show({type:"rename",company:c})}><Icon name="edit"/>{labels.rename}</button>
+                    {owner&&<button disabled={busy} onClick={()=>openPanel("members",c.id)}><Icon name="people"/>{t("Users","Օգտատերեր","Пользователи")}</button>}
+                    {c.invitation&&c.isActive&&<button disabled={busy} onClick={()=>show({type:"invite",company:c})}><Icon name="mail"/>{labels.invite}</button>}
+                    <button disabled={busy} className={c.isActive?"pa-danger":""} onClick={()=>show({type:"status",company:c})}>
+                      <Icon name={c.isActive?"pause":"restore"}/>{c.isActive?labels.suspend:labels.restore}
+                    </button>
+                  </CompanyActions>
+                </div>}
+              </td>
+            </tr>;
+          })}</tbody>
+        </table>
+        {!results.length&&<div className="aw-empty" role="status">
+          <p>{empty}</p>
+          {(query||status)&&<button onClick={()=>{setQuery("");setStatus("");}}>{t("Clear filters","Մաքրել զտիչները","Сбросить фильтры")}</button>}
+        </div>}
+      </div>}
       {tab === "operators" && <><p className="pa-hint">{t("Owners manage access. Operations can manage companies and view the audit log. Each operator must set up MFA.",
         "Սեփականատերերը կառավարում են հասանելիությունը։ Կառավարիչները կարող են կառավարել ընկերությունները և դիտել մատյանը։ MFA-ն պարտադիր է։",
         "Владельцы управляют доступом. Операторы управляют компаниями и видят журнал. MFA обязательна.")}</p>

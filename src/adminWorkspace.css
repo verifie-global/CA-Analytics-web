@@ -1,35 +1,56 @@
-/* Administration uses the console's type, surfaces and button tokens. */
-.app-shell section.pa-workspace {display:grid;gap:.85rem;grid-template-columns:minmax(0,1fr);align-content:start}
-.app-shell section.pa-workspace .aw-card {margin:0; min-width:0;padding:var(--console-inset);border-radius:var(--radius-md)}
-.pa-workspace .aw-top small {margin:0}
-.pa-workspace .aw-top .pa-actions {width:auto}
-.pa .aw-nav,.pa .aw-local,.pa .aw-jump,.pa .aw-links,.pa .aw-filters,.pa .aw-crumb,.pa .aw-plans {
+/* Keep the primary navigation distinct from the local view switcher. */
+.app-shell section.pa-workspace {
+  --aw-ui:"Segoe UI",system-ui,var(--font-sans);
+  display:grid;gap:1rem;grid-template-columns:minmax(0,1fr);align-content:start
+}
+.app-shell section.pa-workspace .aw-card {margin:0;min-width:0;padding:var(--console-inset);border-radius:var(--radius-md)}
+.app-shell .app-main section.pa-workspace .aw-top h1 {font-size:clamp(1.375rem,2vw,1.65rem);letter-spacing:.015em}
+.app-shell .app-main section.pa-workspace .aw-top small {margin:.18rem 0 0;font:400 .8125rem/1.4 var(--aw-ui);color:var(--console-muted)}
+.app-shell section.pa-workspace .aw-top .pa-actions {width:auto;gap:.4rem}
+.app-shell section.pa-workspace .aw-top .pa-actions button {
+  background:transparent;font:500 .84rem/1.4 var(--aw-ui);min-height:36px;gap:.4rem;border-radius:9px;padding:.4rem .75rem
+}
+.app-shell section.pa-workspace .aw-top .pa-actions button:first-child {border-color:transparent;color:var(--console-muted)}
+.app-shell section.pa-workspace .aw-top .pa-actions button:hover:enabled {background:var(--surface-alt);color:var(--blue-ink)}
+.pa .aw-nav,.pa .aw-local,.pa .aw-jump,.pa .aw-links,.pa .aw-crumb,.pa .aw-plans,.pa .aw-controls,.pa .aw-toolbar {
   display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;min-width:0
 }
-.pa .aw-nav {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border-bottom:1px solid var(--line-strong);align-items:stretch}
-.pa .aw-nav button {font:600 var(--console-copy,.875rem)/1.4 var(--font-sans);border:0;border-bottom:3px solid transparent;border-radius:10px 10px 0 0;padding:.65rem .25rem;min-height:44px;min-width:0}
-.pa .aw-nav svg {flex:none}
-.pa .aw-nav button[aria-current] {color:var(--blue-ink);background:var(--blue-row);border-bottom-color:var(--blue)}
+.pa .aw-nav {gap:clamp(.75rem,2.2cqi,2rem);border-bottom:1px solid var(--line-strong);align-items:stretch}
+.pa .aw-nav button {
+  font:600 .9rem/1.4 var(--aw-ui);color:var(--console-muted);border:0;border-bottom:2px solid transparent;
+  border-radius:0;padding:.6rem .45rem .75rem;min-height:44px;min-width:0;margin-bottom:-1px;background:none
+}
+.pa .aw-nav svg,.pa .aw-toolbar svg,.pa .aw-directory svg {flex:none}
+.pa .aw-nav button:hover:enabled {background:none;color:var(--blue-ink);border-bottom-color:var(--blue-tint)}
+.pa .aw-nav button[aria-current],.pa .aw-nav button[aria-current]:hover:enabled {color:var(--blue-ink);border-bottom-color:var(--blue)}
 .pa .aw-picker {display:none}
-.pa .aw-local button,.pa .aw-filters button,.pa .aw-jump button {font-family:var(--font-sans);font-size:.8125rem;padding:.5rem .75rem;min-height:36px;border-color:transparent;background:var(--surface-alt)}
-.pa .aw-local button[aria-pressed=true],.pa .aw-filters button[aria-pressed=true] {background:var(--blue-row);color:var(--blue-ink);border-color:var(--blue-tint)}
+.pa .aw-controls {gap:1rem;justify-content:space-between}
+.pa .aw-local {padding:3px;border-radius:10px;background:#f1f3f7;gap:2px;max-width:100%}
+.pa .aw-local button,.pa .aw-jump button {
+  font:500 .84375rem/1.4 var(--aw-ui);color:var(--console-muted);padding:.4rem .9rem;min-height:34px;
+  border:1px solid transparent;background:none;border-radius:8px
+}
+.pa .aw-local button[aria-pressed=true],.pa .aw-local button[aria-pressed=true]:hover {
+  background:var(--panel);color:var(--ink);border-color:var(--line);box-shadow:0 1px 3px #18274412;font-weight:600
+}
 .pa .aw-local button:focus-visible,.pa .aw-nav button:focus-visible,.pa-workspace summary:focus-visible {outline:2px solid var(--blue);outline-offset:1px}
-.pa .aw-toolbar {gap:.5rem}
-.app-shell .pa .aw-toolbar input[type=search] {flex:1 1 12rem;min-width:9rem;width:auto;max-width:22rem}
-.pa .aw-filters b {font-family:var(--font-mono);font-variant-numeric:tabular-nums}
-.pa .aw-filters button {padding:.5rem .6rem}
-.pa .aw-card>.pa-scroll {margin-top:.65rem}
-.pa .aw-card .pa-scroll td {padding:.58rem .65rem}
-.pa .aw-card .pa-scroll td:last-child,.pa .aw-card .pa-scroll th:last-child {min-width:7rem}
-.pa button.aw-name,.pa .aw-crumb button {padding:0;min-height:24px;color:var(--blue-ink);font-size:.875rem;background:none;border:0;text-align:left}
+.pa .aw-toolbar {flex:1 1 31rem;gap:.6rem;justify-content:flex-end}
+.pa .aw-search {position:relative;flex:1 1 11rem;max-width:21rem;min-width:0}
+.pa .aw-search svg {position:absolute;left:.8rem;top:50%;transform:translateY(-50%);color:var(--console-muted);pointer-events:none}
+.app-shell .app-main section.pa-workspace .aw-controls .aw-toolbar :is(input[type=search],select.aw-filter,button) {
+  border-radius:10px;font:500 .84375rem/1.4 var(--aw-ui);padding:.5rem .8rem;min-height:40px
+}
+.app-shell .app-main section.pa-workspace .aw-controls .aw-toolbar input[type=search] {
+  font-weight:400;width:100%;min-width:0;max-width:none;padding-left:2.25rem;background:var(--panel)
+}
+.pa .aw-search input::placeholder {color:#697589;opacity:1}
+.pa .aw-toolbar select.aw-filter {width:auto;min-width:0}
+.pa .aw-toolbar button.pa-primary {white-space:nowrap}
+.pa .aw-crumb button {padding:0;min-height:24px;color:var(--blue-ink);font-size:.875rem;background:none;border:0;text-align:left}
 .pa .aw-context {display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:.75rem}
 .pa .aw-crumb {font:400 .84rem/1.45 var(--font-sans);color:var(--console-muted)}
 .pa .aw-crumb b {font-size:1rem;color:var(--ink)}
 .pa .aw-context select {max-width:min(100%,24rem);font-size:.84rem}
-.pa .aw-more summary {display:flex;justify-content:center;align-items:center;min-width:36px;min-height:34px;border-radius:8px;cursor:pointer;background:var(--surface-alt);color:var(--ink-soft)}
-.pa .aw-more[open] {width:100%}
-.pa .aw-more[open] summary {margin-left:auto;width:2.5rem}
-.pa .aw-more>div {display:flex;flex-wrap:wrap;gap:.3rem;justify-content:flex-end;margin-block:.35rem}
 .pa .aw-expiry {margin:0;background:#fff4df;color:#824c00}
 .pa .aw-wait {margin:1rem auto;font-family:var(--font-sans)}
 .pa .aw-links {justify-content:flex-end;margin:0 0 .6rem}
@@ -64,6 +85,68 @@
 .pa .aw-audit-filters :is(label,input,select) {min-width:0;width:100%}
 .pa .aw-audit .pa-entry {padding:.4rem 0 .85rem}
 .pa .aw-audit .pa-entry small {white-space:pre-wrap}
+
+/* The action panel sits outside table flow, so opening it cannot resize columns or rows. */
+.app-shell section.pa-workspace .aw-card.aw-directory-card {padding:0;overflow:visible;border-radius:14px}
+.pa .aw-directory table {table-layout:fixed;border-collapse:separate;border-spacing:0;font:400 .875rem/1.4 var(--aw-ui)}
+.pa .aw-directory .aw-state-col {width:8rem}
+.pa .aw-directory .aw-plan-col {width:16%}
+.pa .aw-directory .aw-users-col {width:8.5rem}
+.pa .aw-directory .aw-date-col {width:7.5rem}
+.pa .aw-directory .aw-tools-col {width:9.75rem}
+.pa .aw-directory table :is(th,td) {min-width:0;max-width:none;padding:.7rem .625rem;vertical-align:middle}
+.pa .aw-directory table :is(th,td):first-child {padding-left:1.125rem}
+.pa .aw-directory table :is(th,td):last-child {padding-right:1.125rem;text-align:right}
+.pa .aw-directory table th {
+  background:var(--surface-alt);color:var(--console-muted);font:600 .79rem/1.4 var(--aw-ui);
+  letter-spacing:normal;text-transform:none;border-bottom:1px solid var(--line);border-radius:0
+}
+.pa .aw-directory table th:first-child {border-top-left-radius:14px}
+.pa .aw-directory table th:last-child {border-top-right-radius:14px}
+.pa .aw-directory table tbody tr:last-child td {border-bottom:0}
+.pa .aw-directory table tbody tr:hover td,.pa .aw-directory table tbody tr:has(.aw-pop) td {background:#f8faff}
+.pa .aw-directory tbody tr:last-child td:first-child {border-bottom-left-radius:14px}
+.pa .aw-directory tbody tr:last-child td:last-child {border-bottom-right-radius:14px}
+.pa .aw-company {display:flex;align-items:center;gap:.75rem}
+.pa .aw-company div {min-width:0}
+.pa .aw-avatar {
+  flex:none;width:2.25rem;height:2.25rem;display:grid;place-items:center;border-radius:11px;
+  font:600 .875rem/1 var(--aw-ui);color:#475671;background:#edf1f6
+}
+.pa .aw-avatar[data-color="1"] {color:#235ac6;background:#e9f1ff}
+.pa .aw-avatar[data-color="2"] {color:#5954ae;background:#efedff}
+.pa .aw-avatar[data-color="3"] {color:#147369;background:#e2f6f2}
+.pa .aw-avatar[data-color="4"] {color:#925123;background:#fff1e4}
+.pa .aw-directory .aw-company :is(button.aw-name,b) {
+  display:block;min-height:0;padding:0;font:600 .9rem/1.4 var(--aw-ui);text-align:left;color:var(--ink);
+  border:0;background:none;border-radius:3px;overflow-wrap:anywhere
+}
+.pa .aw-directory .aw-company button.aw-name:hover:enabled {color:var(--blue-ink);text-decoration:underline;text-underline-offset:3px}
+.pa .aw-id {display:block;font-size:.75rem;line-height:1.45;color:#66748a;font-variant-numeric:tabular-nums}
+.pa .aw-directory .pa-badge {display:inline-flex;align-items:center;gap:.36rem;padding:.23rem .58rem;font:600 .76rem/1.4 var(--aw-ui)}
+.pa .aw-directory .pa-badge::before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+.pa .aw-directory .aw-secondary {color:var(--console-muted);font-size:.8125rem}
+.pa .aw-directory .aw-tools .aw-secondary {font-size:.75rem}
+.pa .aw-directory table .aw-people {text-align:center;font-variant-numeric:tabular-nums}
+.pa .aw-slash {color:#8c98aa;margin:0 .16rem}
+.pa .aw-directory table .aw-date {white-space:nowrap;color:var(--console-muted);font-size:.8125rem;font-variant-numeric:tabular-nums}
+.pa .aw-row-tools {display:flex;align-items:center;gap:.35rem;justify-content:flex-end}
+.pa .aw-directory .aw-row-tools button {background:none;font:500 .83rem/1.4 var(--aw-ui);padding:.4rem .45rem;gap:.35rem;border-radius:8px}
+.pa .aw-directory button.aw-open {white-space:nowrap;color:var(--blue-ink);font-weight:600}
+.pa .aw-directory .aw-row-tools button:hover:enabled,.pa .aw-directory .aw-more>button[aria-expanded=true] {background:var(--blue-row);color:var(--blue-ink)}
+.pa .aw-more {position:relative;flex:none}
+.pa .aw-directory .aw-more>button {width:34px;color:var(--console-muted)}
+.pa .aw-pop {
+  position:absolute;z-index:5;right:0;top:calc(100% + 4px);width:max-content;min-width:10rem;max-width:min(18rem,80cqi);
+  display:grid;padding:.3rem;border:1px solid var(--line);border-radius:12px;background:var(--panel);
+  box-shadow:0 4px 10px #1728460b,0 12px 32px #1728461c
+}
+.pa .aw-pop.above {top:auto;bottom:calc(100% + 4px)}
+.pa .aw-directory .aw-pop button {justify-content:flex-start;text-align:left;color:var(--ink-soft);padding:.5rem .65rem;gap:.65rem;min-height:36px}
+.pa .aw-directory .aw-pop button.pa-danger {color:#b33143}
+.pa .aw-directory .aw-pop button.pa-danger:hover:enabled {color:#a42f3a;background:#fff1f1}
+.pa .aw-empty {padding:2rem;text-align:center}
+.pa .aw-empty button {margin-top:.75rem}
 @container (max-width:54rem) {
   .pa .aw-nav {display:none}
   .pa select.aw-picker {display:block;width:100%;background:var(--blue-row);border-color:var(--blue-tint);color:var(--blue-ink);font-weight:600}
@@ -77,12 +160,8 @@
   .app-shell .pa.pa-workspace>.aw-top {gap:.45rem}
   .app-shell .pa.pa-workspace>.aw-top .pa-actions {width:auto}
   .pa .aw-top .pa-actions button {min-height:36px;padding:.35rem .55rem}
-  .pa .aw-card .pa-scroll tr {grid-template-columns:1fr 1fr}
-  .pa .aw-card .pa-scroll td {padding:.28rem}
-  .pa .aw-card .pa-scroll td[data-label]::before {content:attr(data-label) " ";font-size:.72rem;color:var(--console-muted)}
-  .pa .aw-card .pa-scroll td:last-child {grid-column:1/-1}
-  .pa .aw-local button,.pa .aw-filters button {flex:1 1 40%;min-height:42px}
-  .pa .aw-filters,.pa .aw-context select {width:100%;max-width:100%}
+  .pa .aw-local button {flex:1 1 auto;min-height:40px}
+  .pa .aw-context select {width:100%;max-width:100%}
   .pa .aw-save {bottom:0;gap:.4rem}
   .pa .aw-save small {flex-basis:100%}
   .pa .aw-bundle,.pa .aw-catalog-row {padding:.55rem .1rem}
@@ -94,4 +173,43 @@
   .pa .aw-matrix tbody {display:table-row-group}
   .pa .aw-matrix tr {display:table-row}
   .pa .aw-matrix td,.pa .aw-matrix th {display:table-cell}
+}
+
+@container (max-width:51rem) {
+  .pa .aw-controls {gap:.7rem}
+  .pa .aw-toolbar {flex-basis:100%;justify-content:space-between}
+  .pa .aw-search {max-width:none}
+  .pa .aw-directory :is(table,tbody) {display:block}
+  .pa .aw-directory colgroup {display:none}
+  .pa .aw-directory thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .pa .aw-directory table tr {
+    display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.55rem .75rem;padding:1rem;
+    border-top:0;border-bottom:1px solid var(--line)
+  }
+  .pa .aw-directory table tr:last-child {border-bottom:0}
+  .pa .aw-directory table tbody tr td:nth-child(n) {text-align:left;border:0;padding:0;background:none;font-size:.82rem}
+  .pa .aw-directory table tbody tr td.aw-tools {grid-area:1/2;text-align:right;max-width:9rem}
+  .pa .aw-directory table tbody tr td.aw-status {grid-area:2/1}
+  .pa .aw-directory table tbody tr td.aw-people {grid-area:3/1}
+  .pa .aw-directory table tbody tr td.aw-date {grid-area:3/2;text-align:right}
+  .pa .aw-directory table tbody tr td[data-label]:not(.aw-people,.aw-date) {grid-area:2/2;text-align:right;max-width:42cqi}
+  .pa .aw-directory td[data-label]::before {content:attr(data-label) " ";font-size:.75rem;color:var(--console-muted)}
+  .pa .aw-directory .aw-company {gap:.55rem}
+  .pa .aw-directory .aw-pop button {min-height:40px}
+}
+@container (max-width:34rem) {
+  .pa .aw-controls .aw-local {width:100%}
+  .pa .aw-controls .aw-local button {flex:1 1 auto;padding-inline:.5rem}
+  .pa .aw-search {flex-basis:100%}
+  .pa .aw-toolbar {gap:.5rem}
+  .pa .aw-toolbar :is(button.pa-primary,select.aw-filter) {flex:1 1 auto}
+  .pa .aw-directory table tr {padding:.85rem;gap:.55rem .4rem}
+  .pa .aw-directory table tbody tr td.aw-tools {max-width:7.5rem}
+  .pa .aw-directory .aw-row-tools {gap:0}
+  .pa .aw-directory .aw-open svg {display:none}
+  .pa .aw-directory td.aw-date::before,.pa .aw-directory td.aw-people::before {display:block;white-space:normal}
+}
+@container (max-width:23rem) {
+  .pa .aw-directory .aw-avatar {display:none}
+  .pa .aw-directory table tbody tr td.aw-tools {max-width:6.5rem}
 }

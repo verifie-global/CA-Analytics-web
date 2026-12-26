@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { FinanceQuery } from "./Finance";
 import { defaultFinance } from "./Finance";
 import type { LedgerQuery } from "./UsageLedger";
@@ -138,8 +138,8 @@ const icons=[
   "M4 20V10m6 10V4m6 16v-7m5 7H2",
   "M12 3l8 3v6c0 5-5 8-8 9-3-1-8-4-8-9V6z M8 12l3 3 5-6"
 ];
-export function AdminNav({d,route,go,t,labels,busy,period}:{
-  d:Permissions;route:Route;go:(r:Route)=>void;t:Translate;labels:Record<string,string>;busy:boolean;period?:number
+export function AdminNav({d,route,go,t,labels,busy,period,children}:{
+  d:Permissions;route:Route;go:(r:Route)=>void;t:Translate;labels:Record<string,string>;busy:boolean;period?:number;children?:ReactNode
 }){
   const groups=navigation(d);
   const group=groups.find(g=>g.includes(route.view))||groups[0];
@@ -174,9 +174,12 @@ export function AdminNav({d,route,go,t,labels,busy,period}:{
         {d.companies.filter(c=>c.id>1).map(c=><option key={c.id} value={c.id}>{c.name} · #{c.id}</option>)}
       </select>
     </div>}
-    {tabs.length>1&&<div className="aw-local">
-      {tabs.map(k=><button key={k} type="button" aria-pressed={route.view===k} disabled={busy} onClick={()=>link(k)}>
-        {k==="companies"?t("Directory","Ցանկ","Список"):labels[k]}</button>)}
+    {(tabs.length>1||children)&&<div className="aw-controls">
+      {tabs.length>1&&<div className="aw-local">
+        {tabs.map(k=><button key={k} type="button" aria-pressed={route.view===k} disabled={busy} onClick={()=>link(k)}>
+          {k==="companies"?t("Directory","Ցանկ","Список"):labels[k]}</button>)}
+      </div>}
+      {children}
     </div>}
   </>;
 }
