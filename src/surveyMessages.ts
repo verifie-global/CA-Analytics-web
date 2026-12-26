@@ -1,6 +1,8 @@
 import type { LocaleCode } from "./types";
 
 const messages = {
+  design: ["Design", "Կազմել", "Конструктор"],
+  questions: ["Questions", "Հարցեր", "Вопросы"],
   title: ["Surveys", "Հարցումներ", "Опросы"],
   new: ["New survey", "Նոր հարցում", "Новый опрос"],
   drafts: ["Drafts", "Սևագրեր", "Черновики"],

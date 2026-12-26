@@ -77,7 +77,8 @@
 }
 .sv-table th:nth-child(2) { width: 17%; }
 .sv-table th:nth-child(3) { width: 21%; }
-.sv-table th:nth-child(4) { width: 30%; text-align: right; }
+.sv-table th:nth-child(4) { width: 34%; text-align: right; }
+.sv-table .sv-design-button { color: var(--blue-ink); background: var(--blue-soft); border-color: transparent; }
 .sv-table tr:hover td { background: var(--surface-alt); }
 .sv-table .sv-name {
   text-align: left;

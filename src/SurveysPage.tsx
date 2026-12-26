@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { useI18n } from "./i18n";
 import { permits } from "./permissions";
 import { surveyMessages, type SurveyText } from "./surveyMessages";
@@ -9,12 +9,15 @@ import {
 import type { AppSettings, LocaleCode } from "./types";
 import "./surveys.css";
 
-type Props = { settings: AppSettings; onUnauthorized: () => void };
+const SurveyDesigner = lazy(() => import("./SurveyDesigner"));
+
+type Props = { settings: AppSettings; onUnauthorized: () => void; onDirtyChange?: (dirty: boolean) => void };
 type Selection =
   | { mode: "create"; item?: undefined }
   | { mode: "edit" | "details" | "status"; item: Survey };
 
 const paths = {
+  design: "M4 4h16v16H4zM9 4v16M12 9h5M12 13h4",
   survey: "M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M9 3h6v4H9zM8 13l2 2 5-5M8 18h8",
   plus: "M12 5v14M5 12h14",
   refresh: "M20 11a8 8 0 1 0-2 6M20 4v7h-7",
@@ -142,7 +145,7 @@ export function SurveysPage(props: Props) {
   return <Workspace key={JSON.stringify(identity)} {...props} write={write} />;
 }
 
-function Workspace({ settings, onUnauthorized, write }: Props & { write: boolean }) {
+function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & { write: boolean }) {
   const { locale } = useI18n();
   const t = surveyMessages(locale);
   const [session] = useState(settings);
@@ -154,9 +157,11 @@ function Workspace({ settings, onUnauthorized, write }: Props & { write: boolean
   const [error, setError] = useState<"error" | "denied">();
   const [notice, setNotice] = useState<SurveyText>();
   const [selection, setSelection] = useState<Selection>();
+  const [designId, setDesignId] = useState<string>();
   const drafts = filter.status === "draft";
 
   function denied(status: number) {
+    setDesignId(undefined);
     setSelection(undefined);
     setData(undefined);
     setError("denied");
@@ -253,21 +258,25 @@ function Workspace({ settings, onUnauthorized, write }: Props & { write: boolean
         <thead><tr>
           <th scope="col">{t("survey")}</th><th scope="col">{t("language")}</th>
           <th scope="col">{t("updated")}</th>
-          {write && <th scope="col">{t("actions")}</th>}
+          <th scope="col">{t("actions")}</th>
         </tr></thead>
         <tbody>{data.items.map(item => <tr key={item.id}>
           <td><button className="sv-name" onClick={() => setSelection({ mode: "details", item })}>{item.name}</button>
             {item.description && <p>{item.description}</p>}</td>
           <td><span className="sv-language">{t(item.defaultLanguage)}</span></td>
           <td><When value={item.updatedAt} /></td>
-          {write && <td><div className="sv-actions">
-            {drafts && <button className="secondary-button small-button button-with-icon"
+          <td><div className="sv-actions">
+            <button className="secondary-button small-button button-with-icon sv-design-button"
+              onClick={() => setDesignId(item.id)}>
+              <Icon name="design" />{t(write && drafts ? "design" : "questions")}
+            </button>
+            {write && drafts && <button className="secondary-button small-button button-with-icon"
               onClick={() => setSelection({ mode: "edit", item })}><Icon name="edit" />{t("edit")}</button>}
-            <button className="secondary-button small-button button-with-icon"
+            {write && <button className="secondary-button small-button button-with-icon"
               onClick={() => setSelection({ mode: "status", item })}>
               <Icon name={drafts ? "archive" : "restore"} />{t(drafts ? "archive" : "restore")}
-            </button>
-          </div></td>}
+            </button>}
+          </div></td>
         </tr>)}</tbody>
       </table>
       <footer className="sv-actions sv-pagination">
@@ -282,5 +291,9 @@ function Workspace({ settings, onUnauthorized, write }: Props & { write: boolean
     </>)}
     {selection && <SurveyDialog selection={selection} settings={session} onDenied={denied}
       onSuccess={saved} onClose={refresh => { setSelection(undefined); if (refresh) change({}); }} />}
+    {designId && <Suspense fallback={<p role="status">{t("loading")}</p>}>
+      <SurveyDesigner settings={session} id={designId} onDenied={denied} onDirtyChange={onDirtyChange}
+        onClose={() => { setDesignId(undefined); change({}); }} />
+    </Suspense>}
   </section>;
 }

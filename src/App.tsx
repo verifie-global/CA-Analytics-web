@@ -1730,6 +1730,7 @@ function App() {
   const [draftSettings, setDraftSettings] = useState<AppSettings>(sessionSettings);
   const datasetWorkspaceRef = useRef<DatasetWorkspace | null>(null);
   const studioDirty = useRef(false);
+  const surveyDirty = useRef(false);
   const { discard: leaveStudio, dialog: studioDialog, dismiss: dismissStudioDialog } = useStudioConfirm();
   useEffect(() => {
     const protectDatasetDrafts = (event: BeforeUnloadEvent) => {
@@ -1979,6 +1980,12 @@ function App() {
     const handlePopState = () => {
       const next = getRouteFromPath(window.location.pathname, window.location.hash);
       setAlertId(alertFromUrl());
+      if (currentRoute === "surveys" && next !== currentRoute && surveyDirty.current) {
+        leaveStudio(true, () => setCurrentRoute(next), () => {
+          window.history.pushState({}, "", "/surveys");
+        });
+        return;
+      }
       if (currentRoute === "agent-studio" && next !== currentRoute) {
         leaveStudio(studioDirty.current, () => setCurrentRoute(next), () => {
           window.history.pushState({}, "", "/agent-studio");
@@ -4210,7 +4217,8 @@ function App() {
             onSaveQaScoringSettings={handleSaveQaScoringSettings}
           />
           ) : currentRoute === "surveys" ? (
-            <SurveysPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
+            <SurveysPage settings={settings} onUnauthorized={handleUnauthorizedSession}
+              onDirtyChange={dirty => { surveyDirty.current = dirty; }} />
           ) : currentRoute === "alerts" ? (
             <AlertsPage key={accessKey+(alertId ?? "all")} settings={settings} initialId={alertId}
               onOpenCall={openAlertCall} onUnauthorized={handleUnauthorizedSession}
