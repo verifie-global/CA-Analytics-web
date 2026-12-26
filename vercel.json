@@ -4,5 +4,6 @@
       "source": "/((?!api/|assets/|mediapipe/|.*\\..*).*)",
       "destination": "/index.html"
     }
-  ]
+  ],
+  "buildCommand": "npm test -- src/Subscriptions.test.tsx --testTimeout=30000 && npm run build"
 }
