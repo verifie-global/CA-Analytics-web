@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import { surveyMessages } from "./surveyMessages";
 import { campaignMessages } from "./surveyCampaignMessages";
-import { surveyCampaignApi, type Action, type Campaign, type Details } from "./surveyCampaignApi";
+import {
+  canDeliver, channelLabel, channels, destination, setupMessage, surveyCampaignApi,
+  type Action, type Campaign, type Channel, type Details, type Integrations,
+} from "./surveyCampaignApi";
 import { SurveyCampaignDraft } from "./SurveyCampaignDraft";
 import { CollectionData, PageControls, SurveyTime } from "./SurveyCollectionData";
 import type { AppSettings, LocaleCode } from "./types";
@@ -24,8 +27,8 @@ function validTime(value: string) {
     date.getHours() === Number(value.slice(11, 13)) && date.getMinutes() === Number(value.slice(14, 16));
 }
 
-function Controls({ campaign, canStart, mailReady, ask, transition }: {
-  campaign: Campaign; canStart: boolean; mailReady: boolean; ask: Props["ask"];
+function Controls({ campaign, canStart, deliveryReady, ask, transition }: {
+  campaign: Campaign; canStart: boolean; deliveryReady: boolean; ask: Props["ask"];
   transition: (action: Action, startsAt?: string | null) => void;
 }) {
   const { locale } = useI18n();
@@ -34,15 +37,16 @@ function Controls({ campaign, canStart, mailReady, ask, transition }: {
   const [time, setTime] = useState("");
   const [invalidTime, setInvalidTime] = useState(false);
   const draft = campaign.status === "draft";
+  const channel = campaign.channel ?? "email";
   const paused = campaign.status === "paused";
   const label = paused ? t("resume") : scheduled ? t("scheduleAction") : t("start");
   const when = draft && scheduled ? time : paused && campaign.startsAt && Date.parse(campaign.startsAt) > Date.now()
     ? campaign.startsAt : null;
   function confirmDelivery() {
-    if (!mailReady || (draft && !canStart)) return;
+    if (!deliveryReady || (draft && !canStart)) return;
     if (scheduled && !validTime(time)) { setInvalidTime(true); return; }
     const date = when ? new Date(when) : null;
-    const summary = [campaign.name, t("recipients") + " " + campaign.total,
+    const summary = [campaign.name, t(channelLabel[channel]), t("recipients") + " " + campaign.total,
       date?.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" }) ?? t("now")].join(" · ");
     ask(summary + ". " + t("consent"), label, () => {
       if (scheduled && !validTime(time)) { setInvalidTime(true); return; }
@@ -53,8 +57,8 @@ function Controls({ campaign, canStart, mailReady, ask, transition }: {
   if (!draft && !paused && !canPause) return null;
   return <div className="sc-stack sc-question">
     {draft && !canStart && <p role="alert">{t("oldDraft")}</p>}
-    {((draft && canStart) || paused) && !mailReady && <p role="alert">{t("noMail")}</p>}
-    {draft && canStart && mailReady && <>
+    {((draft && canStart) || paused) && !deliveryReady && <p role="alert">{t(setupMessage[channel])}</p>}
+    {draft && canStart && deliveryReady && <>
       <div className="sv-actions">
         <label className="sv-actions sc-check">
           <input type="checkbox" checked={scheduled} onChange={e => {
@@ -71,7 +75,7 @@ function Controls({ campaign, canStart, mailReady, ask, transition }: {
     </>}
     <div className="sv-actions">
       {((draft && canStart) || paused) && <button type="button" className="small-button"
-        disabled={!mailReady || (scheduled && !validTime(time))} onClick={confirmDelivery}>{label}</button>}
+        disabled={!deliveryReady || (scheduled && !validTime(time))} onClick={confirmDelivery}>{label}</button>}
       {canPause && <button type="button" className="small-button"
         onClick={() => ask(t("confirmPause"), t("pause"), () => transition("pause"))}>{t("pause")}</button>}
       <button type="button" className="small-button secondary-button"
@@ -88,7 +92,8 @@ function Overview({ data, page, change }: { data: Details; page: number; change:
     <h3>{t("recipients")} · {data.total}</h3>
     <ul className="sc-campaign-rows">
       {data.items.map(item => <li key={item.id}>
-        <div><strong>{item.email}</strong><small>{[item.name, common(item.language)].filter(Boolean).join(" · ")}</small></div>
+        <div><strong>{item[destination[data.campaign.channel ?? "email"]]}</strong>
+          <small>{[item.name, common(item.language)].filter(Boolean).join(" · ")}</small></div>
         <div>
           {item.sentAt && <small>{t("sent")} · <SurveyTime value={item.sentAt} /></small>}
           {item.remindedAt && <small>{t("reminded")} · <SurveyTime value={item.remindedAt} /></small>}
@@ -110,7 +115,9 @@ export function SurveyCampaignPanel(props: Props) {
   const [selected, select] = useState("");
   const [page, change] = useState(1);
   const [revision, refresh] = useState(0);
-  const [error, setError] = useState<"conflict" | "invalid" | "noMail" | "saveError">();
+  const [integrations, setIntegrations] = useState<Integrations>();
+  const [error, setError] = useState<"conflict" | "invalid" | "noMail" | "noSms" | "noPush" |
+    "noS3" | "sourceChanged" | "s3File" | "saveError">();
   const mounted = useRef(false);
   const locked = useRef(false);
   useEffect(() => {
@@ -125,7 +132,7 @@ export function SurveyCampaignPanel(props: Props) {
     change(1);
     refresh(n => n + 1);
   }
-  async function run<T>(send: () => Promise<T>, success: (data: T) => void) {
+  async function run<T>(send: () => Promise<T>, success: (data: T) => void, context?: Channel | "s3") {
     if (locked.current || !editable) return;
     locked.current = true;
     setBusy(true);
@@ -137,9 +144,11 @@ export function SurveyCampaignPanel(props: Props) {
       if (!mounted.current) return;
       const status = (e as { status?: number })?.status;
       if (status === 401 || status === 403) onDenied(status);
+      else if (context === "s3" && status === 409) setError("sourceChanged");
+      else if (context === "s3" && (status === 422 || status === 404)) setError("s3File");
       else if (status === 409 || status === 404) setError("conflict");
       else if (status === 400 || status === 422) setError("invalid");
-      else if (status === 503) setError("noMail");
+      else if (status === 503) setError(context === "s3" ? "noS3" : setupMessage[context ?? "email"]);
       else setError("saveError");
     } finally {
       locked.current = false;
@@ -157,20 +166,33 @@ export function SurveyCampaignPanel(props: Props) {
           onClick={() => { setError(undefined); refresh(revision + 1); }}>{common("refresh")}</button>}
     </div>
     {error && <p role="alert">{error === "saveError" ? common("saveError") : t(error)}</p>}
-    {view === "create" && editable && ready && <SurveyCampaignDraft api={api} version={version} languages={props.languages}
-      run={run} onDirty={onDirty} setBusy={setBusy} onSaved={campaign => open("detail", campaign.id)} />}
+    {view === "create" && editable && ready && integrations &&
+      <SurveyCampaignDraft api={api} version={version} languages={props.languages} integrations={integrations}
+        run={run} onDirty={onDirty} setBusy={setBusy} onSaved={campaign => open("detail", campaign.id)} />}
     {view === "list" && <CollectionData key={key} load={signal => api.list(page, signal)} onDenied={onDenied}>
       {data => <>
-        {editable && !data.mailReady && <p role="status">{t("noMail")}</p>}
+        {editable && <div className="sv-actions">
+          {channels.map(channel => <span className="sc-badge" key={channel}
+            data-status={canDeliver(data, channel) ? "sent" : undefined}>
+            {t(channelLabel[channel])} · {t(canDeliver(data, channel) ? "configured" : "setup")}
+          </span>)}
+          <span className="sc-badge" data-status={data.s3Ready ? "sent" : undefined}>
+            S3 · {t(data.s3Ready ? "configured" : "setup")}
+          </span>
+        </div>}
         {editable && !ready && <p role="status">{t("needsDesign")}</p>}
         {!data.total && <p className="sv-empty">{t("emptyList")}</p>}
         {editable && ready && <button type="button" className="small-button"
-          onClick={() => open("create")}>{t("newCampaign")}</button>}
+          onClick={() => {
+            const { mailReady, smsReady, pushReady, s3Ready } = data;
+            setIntegrations({ mailReady, smsReady, pushReady, s3Ready });
+            open("create");
+          }}>{t("newCampaign")}</button>}
         <ul className="sc-campaign-rows">
           {data.items.map(c => <li key={c.id}>
             <div>
               <button type="button" className="sc-campaign-name" onClick={() => open("detail", c.id)}>{c.name}</button>
-              <small>v{c.surveyVersion} · <SurveyTime value={c.startsAt ?? c.createdAt} /></small>
+              <small>{t(channelLabel[c.channel ?? "email"])} · v{c.surveyVersion} · <SurveyTime value={c.startsAt ?? c.createdAt} /></small>
             </div>
             <div><small>{t("recipients")} · {c.total}</small><small>{t("submitted")} · {c.submitted}</small></div>
             <span className="sc-badge" data-status={c.status}>{t(c.status)}</span>
@@ -188,6 +210,7 @@ export function SurveyCampaignPanel(props: Props) {
             <span className="sc-badge" data-status={c.status}>{t(c.status)}</span>
           </div>
           <div className="sv-actions">
+            <strong>{t(channelLabel[c.channel ?? "email"])}</strong>
             {c.startsAt && <small>{t("time")} · <SurveyTime value={c.startsAt} /></small>}
             <small>{t("expiry")} · {c.expiresInDays}</small>
             <small>{c.reminderAfterDays ? t("afterDays") + " · " + c.reminderAfterDays : t("noReminder")}</small>
@@ -196,9 +219,10 @@ export function SurveyCampaignPanel(props: Props) {
             {(["pending", "sent", "reminded", "submitted", "failed"] as const).map(metric =>
               <div key={metric}><dt>{t(metric)}</dt><dd>{c[metric]}</dd></div>)}
           </dl>
-          {editable && !error && <Controls campaign={c} mailReady={data.mailReady}
+          {editable && !error && <Controls campaign={c} deliveryReady={canDeliver(data, c.channel)}
             canStart={ready && c.surveyVersion === version} ask={ask}
-            transition={(action, startsAt) => void run(() => api.transition(c, action, startsAt), result => open("detail", result.id))} />}
+            transition={(action, startsAt) => void run(() => api.transition(c, action, startsAt),
+              result => open("detail", result.id), c.channel)} />}
           <Overview data={data} page={page} change={change} />
         </>;
       }}

@@ -54,9 +54,9 @@ async function campaign(c = draft, mailReady = true) {
   await screen.findByText(recipient.email);
 }
 
-async function editor() {
+async function editor(s3Ready = false) {
   await open();
-  api.mockResolvedValueOnce(page([]));
+  api.mockResolvedValueOnce({ ...page([]), s3Ready });
   click("Campaigns");
   fireEvent.click(await screen.findByRole("button", { name: "New campaign" }));
   change("Campaign name", "Winter");
@@ -99,7 +99,7 @@ describe("Survey campaigns", () => {
     change("Paste or edit CSV", bad);
     expect(save()).toBe(true);
     click("Review recipients");
-    await screen.findByText(/Duplicate email/);
+    await screen.findByText(/Duplicate recipient/);
     expect(save()).toBe(true);
     api.mockResolvedValueOnce(good).mockResolvedValueOnce(good);
     change("Paste or edit CSV", csv + "\n");
@@ -118,10 +118,10 @@ describe("Survey campaigns", () => {
     click("Save campaign draft");
     await screen.findByText("Start campaign");
     expect(writes()).toEqual([
-      { url: root + "/preview", surveyVersion: 3, csv: bad },
-      { url: root + "/preview", surveyVersion: 3, csv: csv + "\n" },
-      { url: root + "/preview", surveyVersion: 3, csv },
-      { url: root, surveyVersion: 3, csv, name: "Winter", expiresInDays: 7, reminderAfterDays: 2 },
+      { url: root + "/preview", surveyVersion: 3, channel: "email", csv: bad },
+      { url: root + "/preview", surveyVersion: 3, channel: "email", csv: csv + "\n" },
+      { url: root + "/preview", surveyVersion: 3, channel: "email", csv },
+      { url: root, surveyVersion: 3, channel: "email", csv, name: "Winter", expiresInDays: 7, reminderAfterDays: 2 },
     ]);
   });
 
@@ -172,6 +172,104 @@ describe("Survey campaigns", () => {
     click("Refresh");
     await screen.findByText(/survey has changed/);
     expect(screen.queryByText("Start campaign")).toBeNull();
+    expect(writes()).toEqual([]);
+  });
+
+  it.each([
+    ["sms", "phone", "Phone number (E.164)", "+12025550120"],
+    ["push", "customerId", "Customer ID", "000350:customer"],
+  ] as const)("saves an unconfigured %s draft without starting and preserves string destinations", async (channel, column, label, value) => {
+    await editor();
+    change("Delivery channel", channel);
+    click("Enter manually");
+    change(label, value);
+    const target = { ...recipient, email: "", [column]: value };
+    const campaign = { ...draft, channel };
+    api.mockResolvedValueOnce({ ...good, recipients: [target] }).mockResolvedValueOnce(campaign)
+      .mockResolvedValueOnce({ ...detail(campaign), items: [{ ...target, status: "pending", id: "1" }] });
+    click("Review recipients");
+    await screen.findByText(value);
+    click("Save campaign draft");
+    const start = await screen.findByRole("button", { name: "Start campaign" });
+    expect(start.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText(value)).toBeTruthy();
+    const rows = column + ',name,language\n"' + value + '","","en"';
+    expect(writes()).toEqual([
+      { url: root + "/preview", surveyVersion: 3, channel, csv: rows },
+      { url: root, surveyVersion: 3, channel, csv: rows, name: "Winter", expiresInDays: 7, reminderAfterDays: null },
+    ]);
+  });
+
+  it("discards the validated preview on channel change and displays invalid phone rows", async () => {
+    await editor();
+    api.mockResolvedValueOnce(good).mockResolvedValueOnce({ total: 1, recipients: [], errors: [{ row: 2, code: "phone" }] });
+    change("Paste or edit CSV", csv);
+    click("Review recipients");
+    await screen.findByText(recipient.email);
+    change("Delivery channel", "sms");
+    expect(screen.queryByText(recipient.email)).toBeNull();
+    expect(button("Save campaign draft").hasAttribute("disabled")).toBe(true);
+    change("Paste or edit CSV", "phone\n01234");
+    click("Review recipients");
+    await screen.findByText(/Use a number in E.164/);
+    expect(writes()[1].channel).toBe("sms");
+  });
+
+  it("requires separate channel readiness and consent for SMS even when SMTP is unavailable", async () => {
+    await open();
+    const c = { ...draft, channel: "sms" as const };
+    api.mockResolvedValueOnce(page([c])).mockResolvedValueOnce({ ...detail(c, false), smsReady: true,
+      items: [{ ...recipient, email: "", phone: "+12025550120", status: "pending", id: "1" }] });
+    click("Campaigns");
+    fireEvent.click(await screen.findByRole("button", { name: c.name }));
+    await screen.findByText("+12025550120");
+    click("Start campaign");
+    expect(screen.getByText(/agreed to receive/).textContent).toContain("SMS");
+    click("Cancel");
+    expect(writes()).toEqual([]);
+  });
+
+  it("blocks unsafe S3 paths, references the reviewed object version and invalidates changed content", async () => {
+    await editor(true);
+    change("Paste or edit CSV", csv);
+    click("Import from S3");
+    for (const key of ["/x.csv", "../x.csv", "a/../x.csv", "a/./x.csv", "a//x.csv", "a/ x.csv",
+      "x.txt", "http://example.test/x.csv", "s3://bucket/x.csv", "a\\b.csv", "x".repeat(509) + ".csv"]) {
+      change("CSV path in S3", key);
+      expect(button("Review recipients").hasAttribute("disabled")).toBe(true);
+    }
+    const key = "winter/contacts 2026.csv";
+    change("CSV path in S3", key);
+    api.mockResolvedValueOnce({ ...good, sourceVersion: "file-version" }).mockRejectedValueOnce({ status: 409 });
+    click("Review recipients");
+    await screen.findByText(recipient.email);
+    click("Save campaign draft");
+    await screen.findByText(/S3 file or survey may have changed/);
+    expect(button("Save campaign draft").hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByText(recipient.email)).toBeNull();
+    expect(writes()).toEqual([
+      { url: root + "/preview", surveyVersion: 3, channel: "email", s3Key: key },
+      { url: root, surveyVersion: 3, channel: "email", s3Key: key, sourceVersion: "file-version",
+        name: "Winter", expiresInDays: 7, reminderAfterDays: null },
+    ]);
+  });
+
+  it("refuses to create a campaign from an S3 preview missing a version", async () => {
+    await editor(true);
+    click("Import from S3");
+    change("CSV path in S3", "contacts.csv");
+    api.mockResolvedValueOnce(good);
+    click("Review recipients");
+    await screen.findByText(/S3 file or survey may have changed/);
+    expect(button("Save campaign draft").hasAttribute("disabled")).toBe(true);
+    expect(writes()).toHaveLength(1);
+  });
+
+  it("disables S3 preview when storage isn't configured", async () => {
+    await editor();
+    click("Import from S3");
+    expect(screen.getByText(/S3 import is unavailable/)).toBeTruthy();
+    expect(button("Review recipients").hasAttribute("disabled")).toBe(true);
     expect(writes()).toEqual([]);
   });
 

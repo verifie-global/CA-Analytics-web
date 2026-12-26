@@ -1,26 +1,39 @@
 import { request } from "./api";
 import type { AppSettings, LocaleCode } from "./types";
 
+export const channels = ["email", "sms", "push"] as const;
+export type Channel = typeof channels[number];
+export type Integrations = { mailReady: boolean; smsReady: boolean; pushReady: boolean; s3Ready: boolean };
+export const destination = { email: "email", sms: "phone", push: "customerId" } as const;
+export const channelLabel = { email: "emailChannel", sms: "sms", push: "push" } as const;
+export const setupMessage = { email: "noMail", sms: "noSms", push: "noPush" } as const;
+export function canDeliver(config: Integrations, channel: Channel = "email") {
+  return channel === "email" ? config.mailReady === true : channel === "sms" ? config.smsReady === true :
+    channel === "push" && config.pushReady === true;
+}
+
 export type Campaign = {
-  id: string; name: string; surveyVersion: number;
+  id: string; name: string; surveyVersion: number; channel?: Channel;
   status: "draft" | "scheduled" | "running" | "paused" | "cancelled" | "completed";
   expiresInDays: number; reminderAfterDays: number | null;
   startsAt: string | null; createdAt: string; updatedAt: string; version: number;
   total: number; sent: number; reminded: number; submitted: number; failed: number; pending: number;
 };
-export type Recipient = { email: string; name: string; language: LocaleCode };
+export type Recipient = { email: string; phone?: string | null; customerId?: string | null; name: string; language: LocaleCode };
 type Delivery = Recipient & {
   id: string; sentAt: string | null; remindedAt: string | null;
   status: "pending" | "sending" | "sent" | "failed" | "reminding" | "reminded" | "reminderFailed" |
     "skipped" | "submitted" | "revoked" | "expired";
 };
 export type Preview = {
-  total: number; recipients: Recipient[];
+  total: number; recipients: Recipient[]; sourceVersion?: string;
   errors: { row: number; code: "empty" | "size" | "limit" | "header" | "csv" | "columns" |
-    "email" | "duplicate" | "name" | "language" }[];
+    "email" | "phone" | "customerId" | "channel" | "duplicate" | "name" | "language" }[];
 };
-type Draft = { name: string; surveyVersion: number; csv: string; expiresInDays: number; reminderAfterDays: number | null };
-type Page<T> = { items: T[]; total: number; mailReady: boolean };
+type Source = { csv: string; s3Key?: never } | { s3Key: string; csv?: never };
+type Draft = { name: string; surveyVersion: number; channel: Channel; expiresInDays: number; reminderAfterDays: number | null } &
+  ({ csv: string; s3Key?: never; sourceVersion?: never } | { s3Key: string; sourceVersion: string; csv?: never });
+type Page<T> = Integrations & { items: T[]; total: number };
 export type Details = Page<Delivery> & { campaign: Campaign };
 export type Action = "start" | "pause" | "resume" | "cancel";
 
@@ -36,9 +49,11 @@ export function surveyCampaignApi(settings: AppSettings, surveyId: string) {
     });
   }
   return {
+    root,
     list: (page: number, signal: AbortSignal) => get<Page<Campaign>>("", page, signal),
     details: (id: string, page: number, signal: AbortSignal) => get<Details>("/" + encodeURIComponent(id), page, signal),
-    preview: (surveyVersion: number, csv: string) => send<Preview>("/preview", { surveyVersion, csv }),
+    preview: (surveyVersion: number, channel: Channel, source: Source) =>
+      send<Preview>("/preview", { surveyVersion, channel, ...source }),
     create: (draft: Draft) => send<Campaign>("", draft),
     transition: (campaign: Campaign, action: Action, startsAt?: string | null) =>
       send<Campaign>("/" + encodeURIComponent(campaign.id) + "/" + action, action === "start"
