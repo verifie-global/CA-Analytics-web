@@ -4,6 +4,7 @@ import "./platform.css";
 import { FinancialOverview, CostManagement, defaultFinance, type FinanceReport, type FinanceQuery, type CostView } from "./Finance";
 import { TariffManagement, type Catalog } from "./TariffManagement";
 import { Invoices, type BillingView } from "./Billing";
+import { Monitoring, type MonitoredCompany } from "./UsageMonitor";
 import { MemberPanel, Usage, type Members, type Statement } from "./Commercial";
 import { AuthenticatorSetup } from "./AuthenticatorSetup";
 import { ContractEditor, Subscriptions, type Contract, type Summary } from "./Subscriptions";
@@ -107,6 +108,8 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const [catalog,setCatalog]=useState<Catalog>();
   const [catalogSaved,setCatalogSaved]=useState(false);
   const [billingSaved,setBillingSaved]=useState(false);
+  const [monitoring,setMonitoring]=useState<MonitoredCompany[]>();
+  const [budgetSaved,setBudgetSaved]=useState(false);
   const [priced,setPriced] = useState(false);
   const [saved,setSaved] = useState(false);
   useEffect(() => {
@@ -121,6 +124,8 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const heading = platformHeading(locale);
   const labels: Record<string, string> = {
     subscriptions: t("Subscriptions","Բաժանորդագրություններ","Подписки"), subscription: t("Subscription","Բաժանորդագրություն","Подписка"),
+    budget:t("Budget updated","Բյուջեն թարմացվել է","Бюджет изменён"),
+    monitoring:t("Usage Monitoring","Օգտագործման մշտադիտարկում","Мониторинг использования"),
     finance:t("Financial Overview","Ֆինանսական ակնարկ","Финансовый обзор"),
     costs:t("Cost Management","Ծախսերի կառավարում","Управление затратами"),
     finance_cost:t("Cost version saved","Ծախսերը պահպանվել են","Затраты сохранены"),
@@ -157,7 +162,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     unlocked: t("Console unlocked","Մուտք հարթակ","Вход в панель"), denied: t("Verification failed","Ստուգումը ձախողվել է","Ошибка проверки"),
     bootstrap: t("Initial setup","Նախնական կարգավորում","Инициализация")
   };
-  function clear() { setFinance(undefined); setCatalog(undefined); setCatalogSaved(false); setPanel(undefined); setPriced(false); setContract(undefined); setSaved(false); setSession(undefined); setSetup(undefined); setDirectory(undefined); setAudit(undefined); setAction(undefined); setTab("companies"); setError(""); }
+  function clear() { setMonitoring(undefined);setBudgetSaved(false);setFinance(undefined); setCatalog(undefined); setCatalogSaved(false); setPanel(undefined); setPriced(false); setContract(undefined); setSaved(false); setSession(undefined); setSetup(undefined); setDirectory(undefined); setAudit(undefined); setAction(undefined); setTab("companies"); setError(""); }
   useEffect(() => {
     if (!session) return;
     const timer = setTimeout(clear, Math.max(0, Date.parse(session.expiresAt) - Date.now()));
@@ -194,6 +199,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
         invalid: t("Check your password or use a fresh authenticator code.","Ստուգեք գաղտնաբառը կամ մուտքագրեք նոր կոդ։","Проверьте пароль или введите новый код."),
         locked: t("Unlock the console again.","Նորից բացեք հարթակը։","Войдите в панель снова."),
         duplicate: t("This company already exists.","Ընկերությունն արդեն կա։","Компания уже существует."),
+        invalid_budget:t("Check your spending limit and grace period.","Ստուգեք բյուջեն և արտոնյալ ժամկետը։","Проверьте лимит расходов и льготный период."),
         stale: t("This record changed. Refresh and try again.","Թարմացրեք էջը և կրկին փորձեք։","Данные изменились. Обновите страницу."),
         details: t("Check the name and email address.","Ստուգեք անունը և էլ. հասցեն։","Проверьте имя и адрес почты."),
         throttled: t("Too many attempts. Try again in 10 minutes.","Փորձեք կրկին 10 րոպեից։","Повторите через 10 минут."),
@@ -254,7 +260,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     const data=next==="billing" ? {billing:await call<BillingView>(settings,path+"/billing",proof)} :
       next==="members" ? {members:await call<Members>(settings,path+"/members",proof)} :
       {usage:await call<Statement>(settings,path+"/usage"+(period?"?period="+period:""),proof)};
-    setBillingSaved(false); setTab(next); setPanel({id,...data}); setPriced(false);
+    setBudgetSaved(false); setBillingSaved(false); setTab(next); setPanel({id,...data}); setPriced(false);
   }
   function openPanel(next:string,id:number,period?:number) {
     void run(()=>loadPanel(next,id,period));
@@ -281,7 +287,11 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     a.download="SatisfAI-finance-"+q.period+"-"+q.currency+".xlsx";
     a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
   }
+  async function loadMonitoring(){
+    setMonitoring(await call<MonitoredCompany[]>(settings,"/monitoring",proof));
+  }
   async function reloadAll() {
+    if(tab==="monitoring")return loadMonitoring();
     if(tab==="finance"||tab==="costs")return loadFinance(tab,finance?.query??defaultFinance());
     if(tab==="catalog") return loadCatalog();
     if(tab==="audit") return historyPage();
@@ -294,6 +304,8 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     setAudit(before && audit ? { items: [...audit.items, ...page.items], more: page.more } : page);
   }
   function switchTab(next: string) {
+    setMonitoring(undefined);setBudgetSaved(false);
+    if(next==="monitoring") void run(loadMonitoring);
     setPanel(undefined); setPriced(false); setTab(next); setSaved(false); setError("");
     setCatalog(undefined); setCatalogSaved(false);
     const fq=finance?.query??defaultFinance();
@@ -346,11 +358,13 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
        key==="pending" ? <path d="M3 5h18v14H3z M3 6l9 7 9-7"/> : <><circle cx="12" cy="12" r="9"/><path d={key==="active"?"M8 12l3 3 5-6":"M10 9v6m4-6v6"}/></>}</svg></span>
       <span><small>{labels[key]}</small><strong>{value}</strong></span></button>)}</div>}
     <div className="pa-card">
-      <div className="pa-row"><div className="pa-tabs">{["companies", ...(directory?.role==="Owner" ? ["subscriptions","catalog","usage","billing","finance","costs","members"] : []), ...(directory?.operators ? ["operators"] : []), "audit"].map(k =>
+      <div className="pa-row"><div className="pa-tabs">{["companies", ...(directory?.role==="Owner" ? ["subscriptions","catalog","usage","monitoring","billing","finance","costs","members"] : []), ...(directory?.operators ? ["operators"] : []), "audit"].map(k =>
         <button type="button" key={k} disabled={busy} onClick={() => switchTab(k)} aria-pressed={tab===k}>{labels[k]}</button>)}</div>
         {tab === "companies" && <input type="search" value={query} onChange={e => setQuery(e.target.value)}
           aria-label={name} placeholder={t("Search by name or ID","Որոնել անունով կամ ID-ով","Поиск по названию или ID")}/>}</div>
       {!action && alert}
+      {tab==="monitoring" && directory?.role==="Owner" && monitoring &&
+        <Monitoring rows={monitoring} t={t} busy={busy} open={id=>openPanel("usage",id)}/>}
       {tab==="finance" && directory?.role==="Owner" && finance?.report &&
         <FinancialOverview key={JSON.stringify(finance.query)} report={finance.report} t={t} busy={busy} query={finance.query}
           change={q=>goFinance("finance",q)} exportFile={()=>void run(()=>exportFinance(finance.query))}
@@ -380,6 +394,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
           <option disabled value="">{t("Choose company","Ընտրեք ընկերություն","Выберите компанию")}</option>
           {list.filter(c=>c.id>1).map(c=><option key={c.id} value={c.id}>{c.name} · #{c.id}</option>)}</select>
           {selected && !selected.isActive && <span className="pa-badge suspended">{labels.suspended}</span>}</div>
+        {budgetSaved && <p role="status" className="pa-hint">{t("Budget saved.","Բյուջեն պահպանվեց։","Бюджет сохранён.")}</p>}
         {priced && <p role="status" className="pa-hint">{t("Tariff saved.","Սակագինը պահպանվեց։","Тариф сохранён.")}</p>}
         {panel?.billing && selected && <>
           {billingSaved && <p className="pa-hint" role="status">{t("Billing updated.","Պահպանված է։","Данные обновлены.")}</p>}
@@ -391,6 +406,10 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
             })}/>
         </>}
         {panel?.usage && selected && <Usage key={panel.id+"-"+panel.usage.version} s={panel.usage} busy={busy} t={t}
+          budget={data=>void run(async()=>{
+            await call(settings,"/companies/"+panel.id+"/budget",proof,data,"PUT");
+            await loadPanel("usage",panel.id); setBudgetSaved(true);
+          })}
           load={period=>openPanel("usage",panel.id,period)} save={data=>void run(async()=>{
             await call(settings,"/companies/"+panel.id+"/tariff",proof,data,"PUT");
             await loadPanel("usage",panel.id); setPriced(true);

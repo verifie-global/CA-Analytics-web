@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { AppSettings } from "./types";
 import "./commercial.css";
+import {BudgetPanel, type Monitor} from "./UsageMonitor";
 
 type T = (en:string, hy:string, ru:string)=>string;
 export type Step = {after:number;rate:number};
@@ -9,7 +10,7 @@ export type Prices = {analyticsTiers?:Step[]|null;voiceTiers?:Step[]|null;analyt
 type Card = {version:number;contractVersion:number;startPeriod:number;currency:string;createdAt:string;prices:Prices};
 type Units = {audioMs:number;processingMs:number;sessions:number};
 type Row = Units & {day:string;status:string;channel:string;events:number;tariffVersion:number;contractVersion:number};
-export type Statement = {companyId:number;period:number;current:number;next:number;timeZone:string;currency?:string;
+export type Statement = {monitor?:Monitor|null;companyId:number;period:number;current:number;next:number;timeZone:string;currency?:string;
   contractVersion:number;plan:string;canPrice:boolean;version:number;tariff?:Card;history?:Card[];rated:Units;
   amounts?:{audio:number;voice:number;fee:number;discount:number;total:number};rows:Row[]};
 type Person = {id:string|number;email:string;fullName:string;role:string;isActive?:boolean;expiresAt?:string;groupId?:string};
@@ -159,7 +160,7 @@ function exportUsage(s:Statement) {
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 
-export function Usage({s,t,busy,load,save}:Shared & {s:Statement;load:(n:number)=>void;save?:(v:unknown)=>void}) {
+export function Usage({s,t,busy,load,save,budget}:Shared & {s:Statement;budget?:(data:unknown)=>void;load:(n:number)=>void;save?:(v:unknown)=>void}) {
   const [editing,setEditing]=useState(false);
   const l=words(t);
   const status:Record<string,string>={review:t("Missing duration","Տևողությունը բացակայում է","Нет длительности"),
@@ -195,6 +196,8 @@ export function Usage({s,t,busy,load,save}:Shared & {s:Statement;load:(n:number)
         {p?.voiceUnit==="minute" && allowance(s.rated.processingMs/60000,p.voiceIncluded)}</div>
       <div><span>{l.total}</span><strong>{cost(a?.total)}</strong><small>{t("Estimate before tax","Առանց հարկի","Оценка до налога")}</small></div>
     </div>
+    {s.monitor && s.period===s.current && <BudgetPanel key={s.companyId+"-"+s.period+"-"+s.monitor.revision}
+      s={s} m={s.monitor} t={t} busy={busy} save={budget}/>}
     {p && a && <><RateSummary p={p} t={t} currency={s.tariff!.currency}/>
       <div className="cm-math"><span>Call Analytics <b>{cost(a.audio)}</b></span><span>Voice Agents <b>{cost(a.voice)}</b></span>
       <span>{l.activeMonthFee} <b>{cost(a.fee)}</b></span><span>{l.discount} <b>−{cost(a.discount)}</b></span></div></>}
