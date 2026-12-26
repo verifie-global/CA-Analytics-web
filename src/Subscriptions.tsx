@@ -1,3 +1,4 @@
+import { CustomerServices, type Bundle } from "./ServiceProducts";
 import { useEffect, useState, type FormEvent } from "react";
 import type { AppSettings } from "./types";
 import { AddOnEditor, AddOnSummary, keys, names, type AddOnFees, type AddOnAccess } from "./AddOns";
@@ -11,7 +12,7 @@ type Terms = Record<Quota,number|null> & {
   start:string; end:string|null; state:string; analytics:boolean; voice:boolean; api:boolean; widget:boolean; historyDays:number;
 };
 export type Summary = Pick<Terms,"analytics"|"voice"|"plan"|"end"> & {companyId:number; status:string; version:number; addOns?:AddOnAccess|null};
-export type Contract = {
+export type Contract = {bundle?:Bundle|null;
   companyId:number; status:string; version:number; terms?:Terms;
   usage:{ period:number; uploads:number; audioMs:number; sessions:number; concurrent:number; deployments:number };
   history:{version:number; actorId:number; changedAt:string; terms:Terms}[];
@@ -135,7 +136,7 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
     <b>{p.plan} · {p.number} · {l[p.state]}</b><span>{p.legalName} · {p.billingEmail}</span>
     <span>{p.start} → {p.end || "∞"} · {p.timeZone} · {p.currency} · Net {p.paymentDays}</span>
     <span>{products(p)} {p.voice && [p.api && "API",p.widget && "Widget"].filter(Boolean).join(" + ")}</span>
-    <AddOnSummary fees={p.addOns} currency={p.currency} t={t}/>
+    {record.bundle&&review===p?<CustomerServices bundle={record.bundle} t={t}/>:<AddOnSummary fees={p.addOns} currency={p.currency} t={t}/>}
     {[...quotas,"historyDays" as const].map(k=><div key={k} className="pa-row"><span>{l[k]}</span><b>{p[k] ?? (k==="sessionSeconds"?1800:l.unlimited)}</b></div>)}
   </div>;
   return <div className="sub-editor">
@@ -185,8 +186,8 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
       </div><small>{t("The live API and web widget require Voice Agents. Existing user permissions still apply.",
         "API-ն և վիջեթը պահանջում են Voice Agents։ Օգտատերերի իրավունքները մնում են ուժի մեջ։",
         "Для API и виджета нужны Voice Agents. Права пользователей сохраняются.")}</small></fieldset>
-      <AddOnEditor initial={initial?.addOns} required={initial?.addOns!=null || record.status==="pending" || terms?.state==="pending"}
-        parent={analytics} currency={currency} t={t}/>
+      {record.bundle?<CustomerServices bundle={record.bundle} t={t}/>:<AddOnEditor initial={initial?.addOns} required={initial?.addOns!=null || record.status==="pending" || terms?.state==="pending"}
+        parent={analytics} currency={currency} t={t}/>}
       <fieldset><legend>{t("Usage limits","Օգտագործման սահմանաչափեր","Лимиты использования")}</legend>
         <p>{t("Leave a quota empty for unlimited use. Zero blocks new admissions. Monthly counters reset on the first day in the contract time zone.",
           "Դատարկ դաշտը նշանակում է անսահմանափակ, զրոն արգելում է նոր մուտքերը։ Ամսական հաշվիչները զրոյացվում են ամսի 1-ին։",

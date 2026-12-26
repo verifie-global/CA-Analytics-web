@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { CustomerServices, estimate } from "./ServiceProducts";
 import { PlatformPage } from "./PlatformPage";
 import { TariffManagement, type Catalog } from "./TariffManagement";
 
@@ -100,4 +101,44 @@ it("retains archived plans for history and duplication only",()=>{
   expect(screen.getByText("Duplicate")).toBeTruthy();
   click("Version history · 1");
   expect(screen.getByText(/v2 · Demo plan/)).toBeTruthy();
+});
+const service={code:"alerts",name:"Call alerts",description:"Route an alert",revision:1,unit:"alert",active:true,currency:"AMD",
+  vat:20,fee:120,included:3,rate:12,cost:2,fixedCost:10};
+const catalog={...data,services:[service],models:[{currency:"AMD",period:202612,audio:1,voice:1,monthly:5}]};
+const offer={...service,mode:"optional",quantity:1,selected:false};
+it("configures a bundle in tariff review without copying private costs into a customer offer",()=>{
+  const save=vi.fn();renderPage(save,catalog);
+  click("Edit");
+  fireEvent.click(screen.getByLabelText("Manage add-ons through this tariff"));
+  change("Call alerts","included");
+  click("Review changes");
+  expect(save).not.toHaveBeenCalled();
+  click("Save tariff");
+  const [path,body]=save.mock.calls[0];
+  expect(path).toBe("");
+  expect(body.prices.bundle[0]).toMatchObject({code:"alerts",mode:"included",selected:false});
+  expect(body.prices.bundle[0]).not.toHaveProperty("cost");
+});
+it("compares VAT-adjusted optional overages and the cost of included services",()=>{
+  const p={...prices,analyticsOnly:true,activeMonthFee:1200,includedVat:20,voiceRate:0,voiceIncluded:0};
+  const extra=estimate({...p,bundle:[{...offer,selected:true}]},"AMD",catalog,10,0,0,4,0,5);
+  expect(extra).toMatchObject({revenue:1120,baseCost:15,extraCost:20,profit:1085});
+  const free=estimate({...p,bundle:[{...offer,mode:"included"}]},"AMD",catalog,10,0,0,4,0,5);
+  expect(free).toMatchObject({revenue:1000,profit:965});
+});
+it("selects options per target only after review",()=>{
+  const save=vi.fn();renderPage(save,{...catalog,companies:[{...company,analytics:true}],plans:[{...plan,prices:{...prices,bundle:[offer]}}]});
+  click("Assign to companies");click("A · #2");fireEvent.click(screen.getByLabelText("Call alerts"));
+  click("Review changes · 1");expect(save).not.toHaveBeenCalled();
+  click("Confirm assignment · 1");
+  expect(save.mock.calls[0][1].targets[0].overrides.bundle[0].selected).toBe(true);
+});
+it("requests activation using the customer route without sending rates or approving it",async()=>{
+  const fetch=vi.fn(async()=>new Response(null,{status:204}));
+  vi.stubGlobal("fetch",fetch);
+  render(<CustomerServices settings={{...settings,companyId:"2"}} t={en=>en} bundle={{currency:"AMD",tariff:3,
+    items:[{offer,revision:0,enabled:true,active:false,tariff:3}]}}/>);
+  click("Request activation");
+  expect(fetch).toHaveBeenCalledWith("https://example.test/api/companies/2/billing/addons",expect.objectContaining({
+    body:JSON.stringify({tariff:3,code:"alerts",revision:0})}));
 });

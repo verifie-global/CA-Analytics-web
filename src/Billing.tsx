@@ -1,3 +1,4 @@
+import {CustomerServices,type Bundle,type Line} from "./ServiceProducts";
 import { AddOnSummary, addOnRows, type AddOnFees } from "./AddOns";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { AppSettings } from "./types";
@@ -13,9 +14,9 @@ type Bill = {period:number;version:number;number?:string;issued?:string;due?:str
   data:{seller:Profile;customer:string;email:string;contract:string;days:number;zone:string;currency:string;tariffVersion:number;
     audioMs:number;processingMs:number;sessions:number;prices:{analyticsOnly?:boolean;includedVat?:number;analyticsTiers?:Step[];voiceTiers?:Step[];voiceUnit:string;analyticsIncluded:number;voiceIncluded:number;
       voiceRate:number;analyticsRate:number;discount:number};
-    amounts:{addOns?:AddOnFees|null;audio:number;voice:number;fee:number;discount:number;total:number};tax:number;total:number};
+    amounts:{services?:Line[];addOns?:AddOnFees|null;audio:number;voice:number;fee:number;discount:number;total:number};tax:number;total:number};
   payments:Entry[];deliveries:{kind:string;status:string;updatedAt:string}[]};
-export type BillingView = {addOns?:AddOnFees|null;addOnCurrency?:string;collections?:CollectionsView;companyId:number;today:string;closed:number;current:number;eligible:boolean;revision:number;
+export type BillingView = {bundle?:Bundle|null;addOns?:AddOnFees|null;addOnCurrency?:string;collections?:CollectionsView;companyId:number;today:string;closed:number;current:number;eligible:boolean;revision:number;
   details?:Profile;nextPeriod?:number;lastError?:string;invoices:Bill[]};
 type Command = {period?:number;body:Record<string,unknown>};
 type Props = {refresh?:()=>Promise<void>;view:BillingView;t:T;settings:AppSettings;busy:boolean;proof?:string;submit?:(command:Command)=>void};
@@ -169,6 +170,7 @@ function DocumentView({bill:b,...props}:Props & {bill:Bill}) {
     {!!d.prices.voiceTiers?.length && <div><b>Voice Agents</b><TierList t={t} currency={d.currency} steps={d.prices.voiceTiers}/></div>}
     <div className="bi-summary"><div>{d.seller.paymentInstructions && <><b>{l.paymentInstructions}</b><p>{d.seller.paymentInstructions}</p></>}</div>
       <div>{[[d.prices.analyticsOnly?t("Monthly fee","Ամսավճար","Абонентская плата"):l.fee,value(d.amounts.fee)],[l.discount+" ("+d.prices.discount+"%)","−"+value(d.amounts.discount)],
+        ...(d.amounts.services||[]).map(x=>[x.name+" · "+x.used+" "+x.unit,value(x.amount)]),
         ...addOnRows(d.amounts.addOns,t,value),[l.subtotal,value(d.amounts.total)],[l.tax+" ("+d.seller.taxPercent+"%)",value(d.tax)],[l.total,value(d.total)]].map(([key,v])=>
           <div className="pa-row" key={key}><span>{key}</span><strong>{v}</strong></div>)}</div></div>
     {b.payments.map(e=><div key={e.sequence} className="bi-entry"><div><b>{e.kind==="payment"?t("Payment","Վճարում","Платёж"):l.credit}</b>
@@ -310,7 +312,7 @@ export function CustomerInvoices({settings,locale}:CustomerProps) {
     </div>
     {busy && !view && <p role="status">{t("Loading invoices…","Հաշիվները բեռնվում են…","Загрузка счетов…")}</p>}
     {error && <p role="alert">{t("Unable to load invoices.","Հաշիվներն անհասանելի են։","Не удалось загрузить счета.")}</p>}
-    {view?.addOns && <AddOnSummary fees={view.addOns} currency={view.addOnCurrency||""} t={t}/>}
+    {view?.bundle?<CustomerServices bundle={view.bundle} settings={settings} t={t} refresh={load}/>:view?.addOns && <AddOnSummary fees={view.addOns} currency={view.addOnCurrency||""} t={t}/>}
     {view && <Invoices view={view} t={t} busy={busy} settings={settings} refresh={load}/>}
   </section>;
 }

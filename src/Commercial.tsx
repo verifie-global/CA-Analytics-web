@@ -5,7 +5,7 @@ import {BudgetPanel, type Monitor} from "./UsageMonitor";
 
 type T = (en:string, hy:string, ru:string)=>string;
 export type Step = {after:number;rate:number};
-export type Prices = {analyticsOnly?:boolean;quoteOnly?:boolean;includedVat?:number;analyticsTiers?:Step[]|null;voiceTiers?:Step[]|null;analyticsRate:number;analyticsIncluded:number;voiceUnit:"minute"|"session"|"outcome";
+export type Prices = {bundle?:import("./ServiceProducts").Offer[];analyticsOnly?:boolean;quoteOnly?:boolean;includedVat?:number;analyticsTiers?:Step[]|null;voiceTiers?:Step[]|null;analyticsRate:number;analyticsIncluded:number;voiceUnit:"minute"|"session"|"outcome";
   audioStep?:number;voiceStep?:number;audioMinimum?:number;voiceMinimum?:number;
   linkedAnalytics?:"separate"|"included"|"discount";linkedDiscount?:number;voiceRate:number;
   voiceIncluded:number;discount:number;activeMonthFee:number};
@@ -14,7 +14,7 @@ type Units = {audioMs:number;processingMs:number;sessions:number};
 type Row = Units & {rawAudio?:number;rawVoice?:number;rawSessions?:number;day:string;status:string;channel:string;events:number;tariffVersion:number;contractVersion:number};
 export type Statement = {monitor?:Monitor|null;companyId:number;period:number;current:number;next:number;timeZone:string;currency?:string;
   contractVersion:number;plan:string;canPrice:boolean;version:number;tariff?:Card;history?:Card[];rated:Units;
-  amounts?:{addOns?:AddOnFees|null;gross?:number;audio:number;voice:number;fee:number;discount:number;total:number};rows:Row[]};
+  amounts?:{services?:import("./ServiceProducts").Line[];addOns?:AddOnFees|null;gross?:number;audio:number;voice:number;fee:number;discount:number;total:number};rows:Row[]};
 type Person = {id:string|number;email:string;fullName:string;role:string;isActive?:boolean;expiresAt?:string;groupId?:string};
 export type Members = {invitations:Person[];users:Person[];groups:{id:string;name:string}[]};
 type Shared = {t:T;busy:boolean};
@@ -261,7 +261,8 @@ export function Usage({s,t,busy,load,save,budget,ratesShown}:Shared & {s:Stateme
         <input aria-label={l.period} type="month" value={month(s.period)} min="2000-01" max={month(s.next)}
           disabled={busy} onChange={e=>{const value=Number(e.target.value.replace("-",""));if(value>=200001 && value<=s.next)load(value);}}/>
         <button disabled={busy || !s.rows.length} onClick={()=>exportUsage(s)}>↓ CSV</button>
-        {save && s.canPrice && <button className="pa-primary" disabled={busy} onClick={()=>setEditing(true)}>
+        {save && s.history?.[0]?.prices.bundle && <small>{t("Edit bundles in Tariff Management","Փաթեթները խմբագրեք սակագների բաժնում","Изменяйте наборы в управлении тарифами")}</small>}
+        {save && s.canPrice && !s.history?.[0]?.prices.bundle && <button className="pa-primary" disabled={busy} onClick={()=>setEditing(true)}>
           {s.version?t("Schedule tariff","Պլանավորել սակագին","Запланировать тариф"):t("Set tariff","Սահմանել սակագին","Задать тариф")}</button>}
       </div>
     </div>
@@ -281,7 +282,7 @@ export function Usage({s,t,busy,load,save,budget,ratesShown}:Shared & {s:Stateme
       s={s} m={s.monitor} t={t} busy={busy} save={budget}/>}
     {p && a && <>{!ratesShown && <RateSummary p={p} t={t} currency={s.tariff!.currency}/>}
       <div className="cm-math"><span>Call Analytics <b>{cost(a.audio)}</b></span><span>Voice Agents <b>{cost(a.voice)}</b></span>
-      <span>{p.analyticsOnly?t("Monthly fee before tax","Ամսավճար առանց հարկի","Плата без налога"):l.activeMonthFee} <b>{cost(a.fee)}</b></span>{addOnRows(a.addOns,t,cost).map(([key,v])=><span key={key}>{key} <b>{v}</b></span>)}
+      <span>{p.analyticsOnly?t("Monthly fee before tax","Ամսավճար առանց հարկի","Плата без налога"):l.activeMonthFee} <b>{cost(a.fee)}</b></span>{a.services?.map(x=><span key={x.code}>{x.name} · {x.used} {x.unit} <b>{cost(x.amount)}</b></span>)}{addOnRows(a.addOns,t,cost).map(([key,v])=><span key={key}>{key} <b>{v}</b></span>)}
       <span>{l.discount} <b>−{cost(a.discount)}</b></span></div></>}
     <p>{t("Totals include all measured usage. Only rated rows contribute to cost. Audio is measured on completion. AI time covers successful API and widget turns, excluding idle time and phone simulations.",
       "Ցուցադրված է բոլոր չափված օգտագործումը։ Արժեքին մասնակցում են միայն հաշվարկված տողերը։ Ձայնը չափվում է ավարտին, AI-ի ժամանակը՝ API-ի և վիջեթի հաջող հարցումների համար՝ առանց սպասման և փորձնական զանգերի։",

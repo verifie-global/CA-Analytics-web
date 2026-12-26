@@ -16,6 +16,7 @@ const partner: Permissions = {
 export function permits(session: AppSettings, component: string, action: "read" | "write" = "read",
   modules?:import("./AddOns").AddOnAccess | null) {
   if (modules) {
+    if(component==="alerts.churn" && modules.churn===false)return false;
     const root=component.split(".")[0];
     if ((root==="qaProfile" || root==="qaReviews" || component==="exports.qa") && !modules.autoQa) return false;
     if ((root==="knowledgeBase" || root==="knowledgeChecks") && !modules.knowledgeChecks) return false;
