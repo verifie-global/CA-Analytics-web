@@ -5,6 +5,7 @@ export type SmsProvider = {
   name: string;
   source: "company" | "server" | "none" | "pending";
   configured: boolean;
+  deliveryAvailable?: boolean;
   enabled: boolean;
   fields: { key: string; secret: boolean; required: boolean; choices: string[] }[];
   values: Record<string, string>;

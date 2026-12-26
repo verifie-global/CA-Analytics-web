@@ -101,6 +101,8 @@ describe("Processing settings navigation and access", () => {
     const processing = await within(nav).findByRole("button", { name: /^Settings$/i }, { timeout: 5000 });
     await user.click(processing);
     expect(processing.classList.contains("nav-item-active")).toBe(true);
+    expect(processing.getAttribute("aria-current")).toBe("page");
+    expect(nav.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
 
     expect(window.location.pathname).toBe(route);
     expect(getRouteFromPath(route)).toBe("processing-settings");

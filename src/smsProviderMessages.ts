@@ -22,6 +22,12 @@ const strings = {
   inactive: ["Disabled", "Անջատված է", "Отключён"],
   missing: ["Not configured", "Կարգավորված չէ", "Не настроен"],
   pending: ["Pending", "Սպասման մեջ", "В ожидании"],
+  offlineOnly: ["Validation only", "Միայն ստուգում", "Только проверка"],
+  offlineHelp: [
+    "You can save and validate this profile offline. All SMS, including tests, are blocked until we verify the provider’s API endpoint and the response confirming message acceptance.",
+    "Կարող եք պահպանել և ստուգել պրոֆիլը՝ առանց մատակարարին միանալու։ Բոլոր SMS-ների, այդ թվում՝ փորձնականների առաքումն արգելափակված է մինչև մատակարարի API հասցեի և հաղորդագրության ընդունումը հաստատող պատասխանի ստուգումը։",
+    "Профиль можно сохранить и проверить без подключения к провайдеру. Отправка SMS, включая тестовые, заблокирована до проверки адреса API и ответа провайдера, подтверждающего приём сообщения.",
+  ],
   pendingHelp: [
     "Setup will be available after the Paradox SMS API is verified.",
     "Կարգավորումը հասանելի կլինի Paradox SMS API-ի ստուգումից հետո։",

@@ -300,29 +300,6 @@ body:has(.db-tv) { overflow:hidden; }
   .db-page .db-nav button { padding:.6rem .4rem; font-size:.82rem; }
 }
 
-/* Keep the application navigation usable without pushing the dashboard off small screens. */
-@media (max-width:860px) {
-  .app-shell:has(.db-page) .sidebar { padding:.45rem 1rem 0; gap:.3rem; justify-content:space-between; }
-  .app-shell:has(.db-page) .sidebar-brand { padding:0; }
-  .app-shell:has(.db-page) .brand-eye { width:48px; }
-  .app-shell:has(.db-page) .sidebar-nav {
-    order:3; width:100%; flex-wrap:nowrap; overflow-x:auto; gap:.25rem;
-    padding:.2rem 0 .5rem; scrollbar-width:thin; scroll-padding-inline:.5rem;
-  }
-  .app-shell:has(.db-page) .nav-item {
-    width:auto; flex:none; white-space:nowrap; gap:.45rem; min-height:42px;
-    font:400 .83rem var(--font-sans); text-transform:none; letter-spacing:normal;
-  }
-  .app-shell:has(.db-page) .nav-item span { display:inline; }
-  .app-shell:has(.db-page) .sidebar-nav .nav-item:focus-visible { outline-offset:-3px; }
-  .app-shell:has(.db-page) .sidebar-language-selector .language-dropdown-menu { left:auto; right:0; }
-  .app-shell:has(.db-page) .app-main { padding-top:.75rem; gap:.85rem; }
-  .app-shell:has(.db-page) .topbar { flex-wrap:nowrap; gap:.55rem; }
-  .app-shell:has(.db-page) .topbar-search { flex:1 1 0; }
-  .app-shell:has(.db-page) .topbar-user { flex-shrink:0; gap:.5rem; max-width:48%; }
-  .app-shell:has(.db-page) .topbar-user-text { max-width:22vw; }
-  .app-shell:has(.db-page) .topbar-user-text strong { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:.78rem; }
-}
 @container dashboard (max-width:890px) {
   .db-page .db-grid .db-tile:not(.db-small) { grid-column:1/-1!important; }
   .db-page .db-grid .db-small:nth-child(3):has(+ :not(.db-small)) { grid-column:1/-1!important; }

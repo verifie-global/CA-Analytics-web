@@ -275,22 +275,6 @@
   .agent-studio .as-body .as-actions > :is(button,select) { flex: 1 1 auto; }
 }
 
-/* Keep the existing navigation reachable without pushing the editor below the first screen. */
-@media (max-width: 860px) {
-  .app-shell[data-studio-active] .sidebar { padding: .55rem .8rem; }
-  .app-shell[data-studio-active] .sidebar-brand { padding: 0; }
-  .app-shell[data-studio-active] .sidebar-brand .brand-eye { width: 50px; }
-  .app-shell[data-studio-active] .sidebar-foot { margin-inline-start: auto; }
-  .app-shell[data-studio-active] .sidebar-nav {
-    order: 3;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(40px, 1fr));
-    flex: 1 0 100%;
-    gap: 2px;
-  }
-  .app-shell[data-studio-active] .nav-item { min-height: 40px; justify-content: center; padding: .5rem; }
-}
-
 .agent-studio .as-phrase-row {
   display: grid;
   grid-template-columns: minmax(7rem, 1fr) minmax(11rem, 1.4fr) minmax(0, 2fr) 40px;

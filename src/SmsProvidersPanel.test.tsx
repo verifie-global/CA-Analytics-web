@@ -33,6 +33,9 @@ const dexatel: SmsProvider = {
 const pending: SmsProvider = {
   name: "Paradox", source: "pending", configured: false, enabled: false, fields: [], values: {}, storedSecrets: [],
 };
+const paradox: SmsProvider = {
+  ...pending, source: "none", deliveryAvailable: false, fields: dexatel.fields,
+};
 const saved: SmsSettings = {
   version: 4, deliveryEnabled: false, canStoreSecrets: true, defaultProvider: "Dexatel",
   providers: [dexatel, pending],
@@ -41,11 +44,14 @@ const saved: SmsSettings = {
 function api(data: SmsSettings = saved) {
   const mock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === path && !init?.method) return json(data);
-    if (url === path + "/Dexatel" && init?.method === "PUT") {
-      const { Sender } = JSON.parse(String(init.body)).values;
-      return json({ ...data, version: 5, providers: [{ ...dexatel, values: { Sender } }, pending] });
+    if ((url === path + "/Dexatel" || url === path + "/Paradox") && init?.method === "PUT") {
+      const { enabled, values: { Sender } } = JSON.parse(String(init.body));
+      const providers = data.providers.map(provider => url === path + "/" + provider.name
+        ? { ...provider, source: "company", configured: true, enabled, values: { Sender }, storedSecrets: ["ApiKey"] }
+        : provider);
+      return json({ ...data, version: 5, providers });
     }
-    if (url === path + "/Dexatel/test" && init?.method === "POST") {
+    if ((url === path + "/Dexatel/test" || url === path + "/Paradox/test") && init?.method === "POST") {
       return json({ status: JSON.parse(String(init.body)).send ? "accepted" : "valid" });
     }
     if (url.startsWith(path + "/logs?")) {
@@ -156,7 +162,7 @@ describe("SMS providers", () => {
     ]);
   });
 
-  it("leaves Paradox unavailable and keeps credentials out of other profiles", async () => {
+  it("preserves the pending Paradox view on older servers", async () => {
     const mock = api();
     render(<SmsProvidersPanel settings={settings} />);
     await screen.findByDisplayValue("Demo");
@@ -165,6 +171,48 @@ describe("SMS providers", () => {
     expect(screen.queryByLabelText("API key")).toBeNull();
     expect(screen.queryByRole("button", { name: /Save provider|Validate settings|Test SMS/ })).toBeNull();
     expect(mock.mock.calls.some(([, init]) => init?.method)).toBe(false);
+  });
+
+  it.each([false, true])("saves and validates Paradox offline with server delivery enabled = %s", async deliveryEnabled => {
+    const mock = api({ ...saved, deliveryEnabled, providers: [dexatel, paradox] });
+    render(<SmsProvidersPanel settings={settings} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Paradox" }));
+    expect(screen.getByText(/API endpoint and the response confirming message acceptance/)).toBeTruthy();
+    expect(field("Enable provider").matches(":disabled")).toBe(true);
+    expect(field("Use as default").matches(":disabled")).toBe(true);
+    expect(field("Sender").value).toBe("");
+    expect(field("API key").type).toBe("password");
+    change("Sender", "DemoBrand");
+    expect(button("Save provider").matches(":disabled")).toBe(true);
+    change("API key", "demo-only");
+    fireEvent.click(button("Save provider"));
+    await screen.findByText("Provider settings saved.");
+    expect(field("API key").value).toBe("");
+    expect(screen.queryByLabelText("Recipient")).toBeNull();
+    expect(button("Test SMS").matches(":disabled")).toBe(true);
+    fireEvent.click(button("Test SMS"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(button("Validate settings"));
+    await screen.findByText("Settings are valid. No SMS was sent.");
+    const requests = mock.mock.calls.filter(([, init]) => init?.method)
+      .map(([url, init]) => [url, init?.method, JSON.parse(String(init?.body))]);
+    expect(requests).toEqual([
+      [path + "/Paradox", "PUT", {
+        version: 4, enabled: false, makeDefault: false, values: { Sender: "DemoBrand", ApiKey: "demo-only" },
+      }],
+      [path + "/Paradox/test", "POST", { version: 5, send: false }],
+    ]);
+    fireEvent.click(button("Dexatel"));
+    expect(!!screen.queryByLabelText("Recipient")).toBe(deliveryEnabled);
+  });
+
+  it("blocks delivery for a provider marked unavailable even when its saved profile is enabled", async () => {
+    api({ ...saved, deliveryEnabled: true, providers: [{ ...dexatel, deliveryAvailable: false }] });
+    render(<SmsProvidersPanel settings={settings} />);
+    await screen.findByDisplayValue("Demo");
+    expect(screen.queryByLabelText("Recipient")).toBeNull();
+    expect(button("Test SMS").matches(":disabled")).toBe(true);
+    expect(button("Validate settings").matches(":disabled")).toBe(false);
   });
 
   it("requires new credentials on account changes and a complete Twilio authentication method", async () => {

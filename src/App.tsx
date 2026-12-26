@@ -1693,6 +1693,27 @@ async function validateAudioFileSampleRate(file: File) {
   */
 }
 
+// A deep link can select a tab outside the narrow navigation strip. Move only the
+// horizontal strip, preserving the user's page position and the desktop sidebar.
+function revealActiveRoute(item: HTMLButtonElement | null) {
+  const row = item?.parentElement;
+  if (!item || !row) return;
+  const reveal = () => {
+    if (row.scrollWidth <= row.clientWidth || getComputedStyle(row).flexDirection !== "row") return;
+    const bounds = row.getBoundingClientRect();
+    const button = item.getBoundingClientRect();
+    if (button.left < bounds.left || button.right > bounds.right) {
+      row.scrollLeft += (button.left + button.right - bounds.left - bounds.right) / 2;
+    }
+  };
+  reveal();
+  if (typeof ResizeObserver === "undefined") return;
+  const observer = new ResizeObserver(reveal);
+  observer.observe(row);
+  for (const tab of row.children) observer.observe(tab);
+  return () => observer.disconnect();
+}
+
 function App() {
   const {
     locale,
@@ -3911,7 +3932,7 @@ function App() {
   };
 
   return (
-    <div className="app-shell" data-studio-active={currentRoute === "agent-studio" && canManageStudio ? "true" : undefined}>
+    <div className="app-shell">
       {studioDialog}
       <aside className="sidebar">
         <div className="sidebar-brand">
@@ -3923,6 +3944,8 @@ function App() {
               <button
                 type="button"
                 className={`nav-item ${item.active ? "nav-item-active" : ""}`}
+                aria-current={item.active ? "page" : undefined}
+                ref={item.active ? revealActiveRoute : undefined}
                 aria-labelledby={currentRoute === "agent-studio" ? `nav-${item.key}` : undefined}
                 onClick={item.onClick}
               >

@@ -10,9 +10,14 @@ import "./SmsProvidersPanel.css";
 type Props = { settings: AppSettings; onUnauthorized?: () => void };
 type Operation = "read" | "save" | "remove" | "check" | "send";
 
+function deliveryAvailable(provider: SmsProvider) {
+  return provider.deliveryAvailable ?? provider.name !== "Paradox";
+}
+
 function profileStatus(provider: SmsProvider): SmsText {
   if (provider.source === "pending") return "pending";
   if (!provider.configured) return "missing";
+  if (!deliveryAvailable(provider)) return "offlineOnly";
   return provider.enabled ? "enabled" : "inactive";
 }
 
@@ -29,8 +34,8 @@ function initialProfile(saved: SmsSettings, provider: SmsProvider): SmsChange {
     }
   }
   return {
-    version: saved.version, values, enabled: provider.enabled,
-    makeDefault: saved.defaultProvider === provider.name,
+    version: saved.version, values, enabled: deliveryAvailable(provider) && provider.enabled,
+    makeDefault: deliveryAvailable(provider) && saved.defaultProvider === provider.name,
   };
 }
 
@@ -188,7 +193,8 @@ function CompanyProviders({ settings, onUnauthorized, write }: Props & { write: 
   const locked = !write || stale || !!pending;
   const canSave = !locked && saved.canStoreSecrets && changed && !invalid && !incomplete;
   const canCheck = !locked && !changed && provider.configured;
-  const canSend = canCheck && saved.deliveryEnabled && provider.enabled;
+  const available = deliveryAvailable(provider);
+  const canSend = canCheck && saved.deliveryEnabled && available && provider.enabled;
   const validNumber = /^\+[1-9]\d{1,14}$/.test(recipient);
   const selectedName = displayName(name);
   const edit = (patch: Partial<SmsChange>) => {
@@ -239,6 +245,7 @@ function CompanyProviders({ settings, onUnauthorized, write }: Props & { write: 
             </div>
           </header>
           {provider.source === "pending" ? <p className="processing-stage-help">{t("pendingHelp")}</p> : <>
+            {!available && <p className="form-message">{t("offlineHelp")}</p>}
             {write && provider.source === "server" && <p className="processing-stage-help">{t("override")}</p>}
             {write && !saved.canStoreSecrets && <div className="form-message error-message">{t("encryption")}</div>}
             {name === "Twilio" && <p className="processing-stage-help">{t("twilio")}</p>}
@@ -264,7 +271,7 @@ function CompanyProviders({ settings, onUnauthorized, write }: Props & { write: 
               })}
               {write && <small className="sms-required-note">* {t("required")}</small>}
               <div className="sms-toggles">
-                <label><input type="checkbox" checked={draft.enabled} onChange={event =>
+                <label><input type="checkbox" checked={draft.enabled} disabled={!available} onChange={event =>
                   edit({ enabled: event.target.checked, makeDefault: event.target.checked && draft.makeDefault })}/>
                   {t("enable")}</label>
                 <label><input type="checkbox" checked={draft.makeDefault} disabled={!draft.enabled}
@@ -291,7 +298,7 @@ function CompanyProviders({ settings, onUnauthorized, write }: Props & { write: 
         {write && provider.source !== "pending" && <section className="processing-stage" aria-labelledby="sms-test-title">
           <header className="processing-stage-heading"><h2 id="sms-test-title">{t("verify")}</h2></header>
           <p className="processing-stage-help">{t(changed || !provider.configured ? "saveFirst" : "validateHelp")}</p>
-          {saved.deliveryEnabled && <label className="stt-settings-field">{t("recipientLabel")}
+          {saved.deliveryEnabled && available && <label className="stt-settings-field">{t("recipientLabel")}
             <input type="tel" autoComplete="off" value={recipient} maxLength={16} disabled={!canSend}
               placeholder="+374XXXXXXXX" aria-invalid={!!recipient && !validNumber}
               onChange={event => { setRecipient(event.target.value); setError(undefined); setSuccess(undefined); }}/>

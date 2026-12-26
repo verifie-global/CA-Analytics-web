@@ -7353,16 +7353,32 @@ td {
     flex-direction: row;
     align-items: center;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    justify-content: space-between;
+    gap: .3rem;
+    padding: .45rem 1rem 0;
     border-right: none;
     border-bottom: 1px solid var(--line);
   }
 
+  .sidebar-brand { padding: 0; }
+  .sidebar-brand .brand-eye { width: 48px; }
+
   .sidebar-nav {
+    order: 3;
     flex-direction: row;
-    flex-wrap: wrap;
-    overflow: visible;
+    flex: 0 0 100%;
+    min-width: 0;
+    gap: .25rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+    scroll-padding-inline: .5rem;
+    padding: .2rem 0 .5rem;
   }
+
+  .sidebar-nav:empty { display: none; }
+  .sidebar-nav .nav-item:focus-visible { outline-offset: -3px; }
 
   .sidebar-foot {
     margin-top: 0;
@@ -7371,22 +7387,42 @@ td {
   .sidebar-language-selector .language-dropdown-menu {
     top: calc(100% + 0.35rem);
     bottom: auto;
-  }
-
-  .nav-item span {
-    display: none;
+    left: auto;
+    right: 0;
   }
 
   .nav-item {
-    padding: 0.6rem;
+    flex: none;
+    width: auto;
+    min-height: 44px;
+    white-space: nowrap;
+    padding: .6rem;
+    gap: .45rem;
+    font: 400 .83rem var(--font-sans);
+    text-transform: none;
+    letter-spacing: normal;
+  }
+
+  .app-main { padding-top: .75rem; gap: .85rem; }
+  .topbar { gap: .55rem; }
+  .topbar-search { flex: 1 1 0; min-width: 0; }
+  .topbar-search input { min-width: 0; }
+  .topbar-user { flex-shrink: 0; gap: .5rem; max-width: 48%; margin-inline-start: auto; }
+  .topbar-user-text { min-width: 0; max-width: 22vw; }
+  .topbar-user-text :is(strong, span) {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: .78rem;
   }
 }
 
-@media (max-width: 720px) {
-  .topbar {
-    flex-wrap: wrap;
-  }
+@media (max-width: 440px) {
+  .topbar-user-text { display: none; }
+}
 
+@media (max-width: 720px) {
   .input-source-options,
   .upload-metadata-grid {
     grid-template-columns: 1fr;
@@ -7401,7 +7437,6 @@ td {
   }
 
   .topbar-search {
-    flex-basis: 100%;
     max-width: none;
   }
 
