@@ -60,6 +60,7 @@ export function AddOnEditor({initial,required,parent,currency,t}:{
         return <div key={k}>
           <div className="sub-switches"><label><input type="checkbox" checked={checked} disabled={!managed || !parent}
             onChange={e=>setActive(e.target.checked?[...active,k]:active.filter(a=>a!==k))}/>{label[k]}</label></div>
+          <small className={checked?"aw-on":""}>{checked?t("Enabled","Միացված","Включено"):t("Disabled","Անջատված","Отключено")}</small>
           <label>{monthly} · {currency}
             <input aria-label={label[k]+" · "+monthly} type="number" name={"extra-"+k} min="0" step="0.01" max="1000000000"
               disabled={!parent || !managed || !checked} required={checked} defaultValue={initial?.[k]??""}/>

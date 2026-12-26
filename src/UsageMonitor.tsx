@@ -59,7 +59,7 @@ function score(r:MonitoredCompany){
   return Math.max(r.review?1:0,m?.paused?110:0,m?.spikes.length?95:0,m&&projected(m)?80:0,m?warnings(m)[0]?.level??0:0);
 }
 
-export function Monitoring({rows,t,busy,open}:Common & {rows:MonitoredCompany[];open:(id:number)=>void}){
+export function Monitoring({rows,t,busy,open,ledger}:Common & {ledger?:(id:number,period:number,review:boolean)=>void;rows:MonitoredCompany[];open:(id:number)=>void}){
   const l=words(t),[filter,set]=useState(""),[issues,only]=useState(false);
   const list=rows.filter(r=>(!issues||score(r)>0)&&(r.name+" #"+r.id).toLowerCase().includes(filter.trim().toLowerCase()))
     .sort((a,b)=>score(b)-score(a)||a.name.localeCompare(b.name));
@@ -77,7 +77,8 @@ export function Monitoring({rows,t,busy,open}:Common & {rows:MonitoredCompany[];
     {list.map(r=><section key={r.id}>
       <div className="pa-row"><div><h3>{r.name} · #{r.id}</h3>
         <small>{String(r.period).slice(0,4)}-{String(r.period).slice(4)}{!r.isActive&&" · "+l.suspended}</small></div>
-        <button disabled={busy} onClick={()=>open(r.id)}>{l.details}</button></div>
+        <div className="pa-actions"><button disabled={busy} onClick={()=>open(r.id)}>{l.details}</button>
+        {ledger&&<button disabled={busy} onClick={()=>ledger(r.id,r.period,r.review>0)}>{r.review?t("Review events","Ստուգել դեպքերը","Проверить события"):t("Usage ledger","Օգտագործման մատյան","Журнал использования")}</button>}</div></div>
       <div className="um-grid">{[ [l.analyticsSpike,num(r.audio)],[l.voiceSpike,num(r.voice)],
         [t("Rated charges","Հաշվարկված վճար","Начислено"),r.spend==null?l.noTariff:cost(r.spend,r.currency)],
         [l.forecast,cost(r.monitor?.forecast,r.currency)],[l.spend,cost(r.monitor?.amount,r.currency)] ].map(([label,value])=>

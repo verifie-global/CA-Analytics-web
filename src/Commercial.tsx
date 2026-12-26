@@ -240,7 +240,7 @@ function exportUsage(s:Statement) {
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 
-export function Usage({s,t,busy,load,save,budget,ratesShown}:Shared & {s:Statement;ratesShown?:boolean;budget?:(data:unknown)=>void;load:(n:number)=>void;save?:(v:unknown)=>void}) {
+export function Usage({s,t,busy,load,save,budget,ratesShown,setup}:Shared & {setup?:()=>void;s:Statement;ratesShown?:boolean;budget?:(data:unknown)=>void;load:(n:number)=>void;save?:(v:unknown)=>void}) {
   const [editing,setEditing]=useState(false);
   const l=words(t);
   const status:Record<string,string>={review:t("Needs review","Ստուգման կարիք ունի","Требует проверки"),
@@ -266,7 +266,7 @@ export function Usage({s,t,busy,load,save,budget,ratesShown}:Shared & {s:Stateme
           {s.version?t("Schedule tariff","Պլանավորել սակագին","Запланировать тариф"):t("Set tariff","Սահմանել սակագին","Задать тариф")}</button>}
       </div>
     </div>
-    {save && !s.canPrice && <p className="pa-hint">{t("Assign a subscription before setting a tariff.","Նախ նշանակեք բաժանորդագրություն։","Сначала назначьте подписку.")}</p>}
+    {save && !s.canPrice && <p className="pa-hint">{setup&&<button disabled={busy} onClick={setup}>{t("Set up subscription","Կարգավորել բաժանորդագրությունը","Настроить подписку")}</button>} {t("Assign a subscription before setting a tariff.","Նախ նշանակեք բաժանորդագրություն։","Сначала назначьте подписку.")}</p>}
     {pending>0 && <p role="alert">{status.review} · {pending} · {status.excluded}</p>}
     <div className="cm-stats">
       <div><span>Call Analytics</span><strong>{minutes(sum("audioMs"))}</strong><small>{l.audio}</small>

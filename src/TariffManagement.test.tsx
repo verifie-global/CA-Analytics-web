@@ -29,7 +29,7 @@ it("creates a tiered tariff from the owner tab before any companies have been as
   render(<PlatformPage settings={settings} locale="en" access={{allowed:true,role:"Owner",enrolled:true}} onUnauthorized={vi.fn()}/>);
   change("6-digit code","123456");
   click("Unlock");
-  fireEvent.click(await screen.findByText("Tariff Management"));
+  fireEvent.click(await screen.findByRole("button",{name:"Pricing"}));
   fireEvent.click(await screen.findByText("Create tariff"));
   change("Tariff name","Demo plan");
   change("Plan type","Business");

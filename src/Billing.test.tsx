@@ -52,6 +52,7 @@ it("opens a customer's billing settings through the owner console with automatio
   const writes:RequestInit[]=[];
   vi.stubGlobal("fetch",vi.fn(async(url:string,init:RequestInit)=>{
     if(url.endsWith("/unlock"))return Response.json({proof:"session",expiresAt:new Date(Date.now()+900000).toISOString()});
+    if(url.endsWith("/companies/2/subscription"))return Response.json({companyId:2,status:"active",version:1,history:[],usage:{period:202612,uploads:0,audioMs:0}});
     if(url.endsWith("/directory"))return Response.json({role:"Owner",companies:[
       {id:1,name:"Operator",isActive:true,users:1,admins:1,createdAt:"2026-01-01"},
       {id:2,name:"Pilot",isActive:true,users:1,admins:1,createdAt:"2026-01-01"}]});
@@ -65,8 +66,9 @@ it("opens a customer's billing settings through the owner console with automatio
   const change=(name:string,value:string)=>fireEvent.change(screen.getByLabelText(name),{target:{value}});
   change("6-digit code","123456");
   fireEvent.click(screen.getByText("Unlock"));
-  fireEvent.click(await screen.findByText("Billing & invoices"));
-  change("Company name","2");
+  fireEvent.click(await screen.findByRole("button",{name:"Open"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Billing & invoices"}));
+  expect((screen.getByLabelText("Switch company") as HTMLSelectElement).value).toBe("2");
   await screen.findByText("Seller legal name");
   change("Seller legal name","Demo Services");
   change("Seller address","Yerevan");

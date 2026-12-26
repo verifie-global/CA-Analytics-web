@@ -51,7 +51,7 @@ export function UsageLedger({t,companies,busy,query:q,data:d,load,inspect,amend,
       <button disabled={busy||!d?.lines.length} onClick={download}>↓ Excel</button></div>
     <div className="ul-filters">
       <select aria-label={t("Company","Ընկերություն","Компания")} value={q?.id??""} disabled={busy}
-        onChange={e=>load({id:Number(e.target.value)})}>
+        onChange={e=>load({id:Number(e.target.value),period:q?.period})}>
         <option value="" disabled>{t("Select company","Ընտրել ընկերություն","Выберите компанию")}</option>
         {companies.filter(c=>c.id>1).map(c=><option key={c.id} value={c.id}>{c.name} · #{c.id}</option>)}
       </select>

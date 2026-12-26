@@ -1,5 +1,5 @@
 import { CustomerServices, Features, type Offer, type Bundle } from "./ServiceProducts";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { AppSettings } from "./types";
 import { AddOnEditor, AddOnSummary, keys, names, type AddOnFees, type AddOnAccess } from "./AddOns";
 import "./subscriptions.css";
@@ -98,19 +98,20 @@ export function ProductNotice({value,locale}:{value:Summary;locale:string}) {
     {value.end && <span>{l.end} · {value.end}</span>}</div>;
 }
 
-export function Subscriptions({ companies, summaries, busy, open, t }: {
+export function Subscriptions({ companies, summaries, busy, open, t, filters, onFilter }: {
+  filters?:{query:string;status:string}; onFilter?:(v:{query:string;status:string})=>void;
   companies:Company[]; summaries:Summary[]; busy:boolean; open:(id:number)=>void; t:Translate;
 }) {
-  const [filter,setFilter]=useState("");
-  const [status,setStatus]=useState("");
+  const [filter,setFilter]=useState(filters?.query||"");
+  const [status,setStatus]=useState(filters?.status||"");
   const l=labels(t);
   const byId=new Map(summaries.map(s=>[s.companyId,s]));
   const rows=companies.filter(c=>c.id>1 && (c.name.toLowerCase().includes(filter.trim().toLowerCase()) || String(c.id)===filter.replace("#","")) &&
     (!status || (byId.get(c.id)?.status || "legacy")===status));
   const search=t("Company name or ID","Անվանում կամ ID","Компания или ID");
   return <div className="sub-list">
-    <div className="pa-row"><input type="search" aria-label={search} placeholder={search} value={filter} onChange={e=>setFilter(e.target.value)}/>
-      <select aria-label={t("Status","Կարգավիճակ","Статус")} value={status} onChange={e=>setStatus(e.target.value)}>
+    <div className="pa-row"><input type="search" aria-label={search} placeholder={search} value={filter} onChange={e=>{setFilter(e.target.value);onFilter?.({query:e.target.value,status});}}/>
+      <select aria-label={t("Status","Կարգավիճակ","Статус")} value={status} onChange={e=>{setStatus(e.target.value);onFilter?.({query:filter,status:e.target.value});}}>
       <option value="">{t("All subscriptions","Բոլոր բաժանորդագրությունները","Все подписки")}</option>
       {["legacy","pending","trial","active","scheduled","paused","cancelled","expired"].map(k=><option value={k} key={k}>{l[k]}</option>)}</select></div>
     {rows.map(c=>{
@@ -138,6 +139,14 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
   const [analytics,setAnalytics]=useState(initial?.analytics??true);
   const [currency,setCurrency]=useState(initial?.currency||"AMD");
   const [review,setReview]=useState<Terms>();
+  const [voice,setVoice]=useState(initial?.voice??record.status==="legacy");
+  const editor=useRef<HTMLDivElement>(null);
+  const [changed,mark]=useState(false);
+  const jump=(id:string)=>{
+    const section=editor.current?.querySelector<HTMLElement>('[data-part="'+id+'"]');
+    section?.focus({preventScroll:true});section?.scrollIntoView?.({block:"start"});
+  };
+  useEffect(()=>{if(review)jump("review");},[review]);
   const [old,setOld]=useState<number>();
   const u=record.usage;
   const usage:Partial<Record<Quota,number>>={uploads:u.uploads,audioMinutes:Math.ceil(u.audioMs/600)/100,sessions:u.sessions,concurrent:u.concurrent,deployments:u.deployments};
@@ -161,30 +170,37 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
     <b>{p.plan} · {p.number} · {l[p.state]}</b><span>{p.legalName} · {p.billingEmail}</span>
     <span>{p.start} → {p.end || "∞"} · {p.timeZone} · {p.currency} · Net {p.paymentDays}</span>
     <span>{products(p)} {p.voice && [p.api && "API",p.widget && "Widget"].filter(Boolean).join(" + ")}</span>
-    {record.bundle&&review===p?<CustomerServices bundle={record.bundle} t={t}/>:<AddOnSummary fees={p.addOns} currency={p.currency} t={t}/>}
+    {record.bundle&&review===p?<CustomerServices bundle={record.bundle} t={t} scope={{analytics:p.analytics,voice:p.voice}}/>:<><AddOnSummary fees={p.addOns} currency={p.currency} t={t}/>{p.addOns&&<div className="aw-disabled"><b>{t("Disabled","Անջատված","Отключены")}</b> · {keys.filter(k=>p.addOns?.[k]==null).map(k=>names(t)[k]).join(", ")||"—"}</div>}</>}
     {[...quotas,"historyDays" as const].map(k=><div key={k} className="pa-row"><span>{l[k]}</span><b>{p[k] ?? (k==="sessionSeconds"?1800:l.unlimited)}</b></div>)}
   </div>;
-  return <div className="sub-editor">
+  return <div ref={editor} className="sub-editor aw-editor">
     <div className="pa-row"><div><h2>{company.name} · #{company.id}</h2><small>{l[record.status]} · v{record.version} {!company.isActive && " · "+l.suspended}</small></div>
     <button disabled={busy} onClick={close}>← {l.back}</button></div>
-    {review && <div className="sub-review"><h3>{t("Review changes","Ստուգեք փոփոխությունները","Проверьте изменения")}</h3>
+    {review && <div className="sub-review" data-part="review" tabIndex={-1}><h3>{t("Review changes","Ստուգեք փոփոխությունները","Проверьте изменения")}</h3>
       {summary(review)}
       <p className="pa-hint">{t("This replaces the current terms immediately. Outside the selected dates, new work is blocked. Existing sessions can finish. No invoices are issued.",
         "Նոր պայմաններն ուժի մեջ կմտնեն անմիջապես։ Նշված ժամկետից դուրս նոր աշխատանքը կարգելափակվի։ Ակտիվ սեսիաները կշարունակվեն։ Հաշիվներ չեն ուղարկվի։",
         "Условия заменят текущие сразу. Вне выбранного периода новые операции блокируются. Начатые сессии продолжатся. Счета не выставляются.")}</p>
       {error && <p role="alert">{error}</p>}
-      <div className="pa-actions"><button disabled={busy} onClick={()=>setReview(undefined)}>{t("Edit","Խմբագրել","Изменить")}</button>
+      <div className="pa-actions aw-save"><button disabled={busy} onClick={()=>setReview(undefined)}>{t("Edit","Խմբագրել","Изменить")}</button>
       <button disabled={busy} className="pa-primary" onClick={()=>onSave({version:record.version,terms:review})}>{l.save}</button></div>
     </div>}
     <div hidden={!!review}>
+    <div className="aw-jump">
+      {Object.entries({terms:t("Contract","Պայմանագիր","Договор"),account:t("Billing account","Վճարային հաշիվ","Платёжный профиль"),products:l.products,
+        extras:t("Add-ons","Լրացումներ","Дополнения"),limits:t("Usage limits","Օգտագործման սահմանաչափեր","Лимиты"),log:t("History","Պատմություն","История")})
+        .map(([id,label])=><button key={id} type="button" onClick={()=>jump(id)}>{label}</button>)}
+    </div>
     <p className="sub-period">{t("Usage since assignment","Օգտագործում նշանակումից հետո","Использование с момента назначения")} · {String(u.period).slice(0,4)}-{String(u.period).slice(4)} · {zone}</p>
     <div className="sub-usage">{quotas.filter(k=>k!=="sessionSeconds").map(k=>{
       const value=usage[k] || 0, cap=terms?.[k];
       return <div key={k}><small>{l[k]}</small><strong>{value.toLocaleString()}</strong> / {cap?.toLocaleString() ?? "∞"}
         <progress max={100} value={cap==null?0:cap===0?100:Math.min(100,value*100/cap)}/></div>;
     })}</div>
-    <form onSubmit={prepare}>
-      <fieldset><legend>{t("Contract and subscription","Պայմանագիր և բաժանորդագրություն","Договор и подписка")}</legend>
+    <form onChange={()=>mark(true)} onSubmit={prepare} onInvalidCapture={e=>{
+      if(e.currentTarget.querySelector(":invalid:not(fieldset)")===e.target)(e.target as HTMLElement).scrollIntoView?.({block:"center"});
+    }}>
+      <fieldset tabIndex={-1} data-part="terms"><legend>{t("Contract and subscription","Պայմանագիր և բաժանորդագրություն","Договор и подписка")}</legend>
       <div className="sub-grid">
         <label>{t("Plan name","Փաթեթ","Тарифный план")}<input name="plan" required maxLength={80} defaultValue={initial?.plan} placeholder="Enterprise"/></label>
         <label>{t("Contract reference","Պայմանագրի համար","Номер договора")}<input name="number" required maxLength={100} defaultValue={initial?.number}/></label>
@@ -197,23 +213,23 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
       <small>{t("The end date is inclusive. Extend it to renew. Trials require an end date. The time zone is fixed after assignment.",
         "Վերջին օրը ներառված է։ Երկարաձգելու համար փոխեք ամսաթիվը։ Փորձաշրջանի ավարտը պարտադիր է։ Ժամային գոտին ամրագրվում է։",
         "Последний день включён. Для продления измените дату. Пробный период требует даты окончания. Часовой пояс фиксируется.")}</small></fieldset>
-      <fieldset><legend>{t("Billing account","Վճարողի տվյալներ","Плательщик")}</legend>
+      <fieldset tabIndex={-1} data-part="account"><legend>{t("Billing account","Վճարողի տվյալներ","Плательщик")}</legend>
       <div className="sub-grid two">
         <label>{t("Legal name","Իրավաբանական անվանում","Юридическое название")}<input name="legalName" required maxLength={200} defaultValue={initial?.legalName || company.name}/></label>
         <label>{t("Billing email","Ֆինանսական էլ. հասցե","Почта для счетов")}<input name="billingEmail" type="email" required maxLength={254} defaultValue={initial?.billingEmail}/></label>
         <label>{t("Currency","Արժույթ","Валюта")}<select name="currency" value={currency} onChange={e=>setCurrency(e.target.value)}>{["AMD","USD","EUR","RUB","GBP","GEL"].map(c=><option key={c}>{c}</option>)}</select></label>
         <label>{t("Payment terms in days","Վճարման ժամկետը օրերով","Срок оплаты в днях")}<input name="paymentDays" type="number" min={0} max={365} required defaultValue={initial?.paymentDays ?? 30}/></label>
       </div></fieldset>
-      <fieldset><legend>{l.products}</legend><div className="sub-switches">
+      <fieldset tabIndex={-1} data-part="products"><legend>{l.products}</legend><div className="sub-switches">
         {(["analytics","voice","api","widget"] as const).map(k=><label key={k}>
-          <input type="checkbox" name={k} onChange={k==="analytics"?e=>setAnalytics(e.target.checked):undefined} defaultChecked={initial?.[k] ?? (record.status==="legacy" || k==="analytics")}/>
+          <input type="checkbox" name={k} onChange={k==="analytics"?e=>setAnalytics(e.target.checked):k==="voice"?e=>setVoice(e.target.checked):undefined} defaultChecked={initial?.[k] ?? (record.status==="legacy" || k==="analytics")}/>
           {{analytics:"Call Analytics",voice:"Voice Agents",api:"Agent Studio API",widget:"Web widget"}[k]}</label>)}
       </div><small>{t("The live API and web widget require Voice Agents. Existing user permissions still apply.",
         "API-ն և վիջեթը պահանջում են Voice Agents։ Օգտատերերի իրավունքները մնում են ուժի մեջ։",
         "Для API и виджета нужны Voice Agents. Права пользователей сохраняются.")}</small></fieldset>
-      {record.bundle?<CustomerServices bundle={record.bundle} t={t}/>:<AddOnEditor initial={initial?.addOns} required={initial?.addOns!=null || record.status==="pending" || terms?.state==="pending"}
-        parent={analytics} currency={currency} t={t}/>}
-      <fieldset><legend>{t("Usage limits","Օգտագործման սահմանաչափեր","Лимиты использования")}</legend>
+      <div data-part="extras" tabIndex={-1}>{record.bundle?<CustomerServices scope={{analytics,voice}} bundle={record.bundle} t={t}/>:<AddOnEditor initial={initial?.addOns} required={initial?.addOns!=null || record.status==="pending" || terms?.state==="pending"}
+        parent={analytics} currency={currency} t={t}/>}</div>
+      <fieldset tabIndex={-1} data-part="limits"><legend>{t("Usage limits","Օգտագործման սահմանաչափեր","Лимиты использования")}</legend>
         <p>{t("Leave a quota empty for unlimited use. Zero blocks new admissions. Monthly counters reset on the first day in the contract time zone.",
           "Դատարկ դաշտը նշանակում է անսահմանափակ, զրոն արգելում է նոր մուտքերը։ Ամսական հաշվիչները զրոյացվում են ամսի 1-ին։",
           "Пустое поле означает отсутствие лимита, ноль блокирует новые операции. Сброс первого числа по часовому поясу договора.")}</p>
@@ -224,10 +240,10 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
           "Հաշվվում են վերբեռնված տեքստերն ու ձայնագրությունները։ Րոպեները հաշվվում են կտրումից հետո։ Սեսիաները ներառում են API-ն ու վիջեթը։ Պատմությունը տեսանելի է 1–30 օր։ Ջնջման կանոնները չեն փոխվում։",
           "Учитываются загрузки текста и записей. Минуты измеряются после обрезки аудио. Сессии включают API и виджет. История видна 1–30 дней. Правила удаления не меняются.")}</small>
       </fieldset>
-      <div className="pa-actions"><button disabled={busy} className="pa-primary">{t("Review changes","Ստուգեք փոփոխությունները","Проверьте изменения")}</button>
+      <div className="pa-actions aw-save"><small>{company.name} · #{company.id}{changed&&" · "+t("Unsaved changes","Չպահպանված փոփոխություններ","Есть изменения")}</small><button disabled={busy} className="pa-primary">{t("Review changes","Ստուգեք փոփոխությունները","Проверьте изменения")}</button>
         <button type="button" disabled={busy} onClick={close}>{l.back}</button></div>
     </form>
-    <h3>{t("Revision history","Փոփոխությունների պատմություն","История изменений")}</h3>
+    <h3 tabIndex={-1} data-part="log">{t("Revision history","Փոփոխությունների պատմություն","История изменений")}</h3>
     {record.bundleHistory?.map(b=><details key={b.version} className="sub-history">
       <summary>{t("Tariff","Սակագին","Тариф")} v{b.version} · {String(b.startPeriod).slice(0,4)}-{String(b.startPeriod).slice(4)} · #{b.actorId}</summary>
       <Features offers={b.offers} currency={b.currency} t={t}/></details>)}

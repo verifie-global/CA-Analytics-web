@@ -89,7 +89,7 @@ function Tile({title,value,note,style=""}:{title:string;value:string;note:string
   return <div className={"fn-tile "+style}><small>{title}</small><strong>{value}</strong><small>{note}</small></div>;
 }
 
-export function FinancialOverview(props:Base&{report:FinanceReport;exportFile:()=>void;costs:(id:number)=>void;bill:(id:number)=>void}){
+export function FinancialOverview(props:Base&{report:FinanceReport;exportFile:()=>void;costs:(id:number)=>void;bill:(id:number,allMonths?:boolean)=>void}){
   const {report:r,t,busy}=props,l=labels(t);
   const [query,filter]=useState("");
   const [sort,order]=useState("profit");
@@ -106,13 +106,15 @@ export function FinancialOverview(props:Base&{report:FinanceReport;exportFile:()
   return <div className="fn">
     <div className="pa-row"><h2>{l.title} · {r.currency}</h2>
       <div className="pa-actions"><button disabled={busy} onClick={props.exportFile}>↓ Excel</button>{openCost(1)}</div></div>
-    <div className="pa-row"><Filters {...props}/><small>{new Date(r.asOf).toLocaleString()}</small></div>
+    <div className="pa-row"><Filters {...props}/><small>{t("All companies","Բոլոր ընկերությունները","Все компании")} · {new Date(r.asOf).toLocaleString()}</small></div>
     <div className="fn-grid">
       <Tile title={l.revenue} value={display(r.revenue)} note={net} style="fn-accent"/>
       <Tile title={l.cost} value={display(r.costs)} note={l.actual+" · "+r.actual+" / "+r.rows.length}/>
       <Tile title={l.profit} value={display(r.profit)} note={l.margin+" · "+pct(r.grossMargin)} style={tone(r.profit)}/>
       <Tile title={l.forecast} value={display(r.forecast)} note={t("At current usage pace","Ըստ ընթացիկ տեմպի","По текущему темпу")}/>
     </div>
+    {!r.rows.length&&<p className="pa-hint">{t("No company data for this month and currency. Costs and margin are unavailable.","Այս ամսվա և արժույթի համար տվյալներ չկան։ Ծախսերն ու մարժան հասանելի չեն։","Нет данных для этого месяца и валюты. Расходы и маржа недоступны.")}</p>}
+    {r.rows.length>0&&r.grossMargin==null&&r.profit!=null&&r.revenue===0&&<small>{t("Margin is undefined when revenue is zero.","Զրոյական հասույթի դեպքում մարժան չի հաշվարկվում։","При нулевой выручке маржа не рассчитывается.")}</small>}
     <div className="fn-inline">
       <span>{l.issued} <b>{display(r.invoiced)}</b></span>
       <span>{l.provisional} <b>{display(r.provisional)}</b></span>
@@ -175,7 +177,7 @@ export function FinancialOverview(props:Base&{report:FinanceReport;exportFile:()
           <span>{l.overdue} <b className={r.overdue?"fn-loss":""}>{display(r.overdue)}</b></span></div>
         {!r.open.length&&<p>{l.empty}</p>}
         {r.open.map(x=><div className="pa-row fn-item" key={x.number}>
-          <button disabled={busy} onClick={()=>props.bill(x.companyId)}>{x.name} · {x.number}</button>
+          <button disabled={busy} onClick={()=>props.bill(x.companyId,true)}>{x.name} · {x.number}</button>
           <span className={x.overdue?"fn-loss":""}>{display(x.balance)}<small>{x.due}</small></span></div>)}
       </section>
       <section><h3>{t("Renewals in the next 90 days","Առաջիկա 90 օրում ավարտվող պայմանագրեր","Продления в ближайшие 90 дней")}</h3>
@@ -257,6 +259,7 @@ export function CostManagement(props:Base&{view:CostView;companies:{id:number;na
       <small>{t("Telephony has no connected-call meter yet. Use allocated expenses. Cost edits affect internal reports only.",
         "Հեռախոսային ժամանակը դեռ չի չափվում։ Նշեք բաշխված ծախսը։ Փոփոխությունները միայն ներքին հաշվետվությունների համար են։",
         "Время телефонного соединения пока не измеряется. Введите распределённые затраты. Изменения влияют только на внутренние отчёты.")}</small>
+      {!last&&!actual&&<small>{t("No effective rates. Review costs before saving.","Գործող գներ չկան։ Պահպանելուց առաջ ստուգեք ծախսերը։","Нет действующих ставок. Проверьте расходы перед сохранением.")}</small>}
       {last&&<div className="pa-hint">{actual?l.actual:last.companyId===1?l.default:l.override} · {month(last.period)} · v{last.revision} · {last.label}</div>}
       <div hidden={!!draft}>
         <form onSubmit={submit}>

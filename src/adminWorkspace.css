@@ -1,0 +1,97 @@
+/* Administration uses the console's type, surfaces and button tokens. */
+.app-shell section.pa-workspace {display:grid;gap:.85rem;grid-template-columns:minmax(0,1fr);align-content:start}
+.app-shell section.pa-workspace .aw-card {margin:0; min-width:0;padding:var(--console-inset);border-radius:var(--radius-md)}
+.pa-workspace .aw-top small {margin:0}
+.pa-workspace .aw-top .pa-actions {width:auto}
+.pa .aw-nav,.pa .aw-local,.pa .aw-jump,.pa .aw-links,.pa .aw-filters,.pa .aw-crumb,.pa .aw-plans {
+  display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;min-width:0
+}
+.pa .aw-nav {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border-bottom:1px solid var(--line-strong);align-items:stretch}
+.pa .aw-nav button {font:600 var(--console-copy,.875rem)/1.4 var(--font-sans);border:0;border-bottom:3px solid transparent;border-radius:10px 10px 0 0;padding:.65rem .25rem;min-height:44px;min-width:0}
+.pa .aw-nav svg {flex:none}
+.pa .aw-nav button[aria-current] {color:var(--blue-ink);background:var(--blue-row);border-bottom-color:var(--blue)}
+.pa .aw-picker {display:none}
+.pa .aw-local button,.pa .aw-filters button,.pa .aw-jump button {font-family:var(--font-sans);font-size:.8125rem;padding:.5rem .75rem;min-height:36px;border-color:transparent;background:var(--surface-alt)}
+.pa .aw-local button[aria-pressed=true],.pa .aw-filters button[aria-pressed=true] {background:var(--blue-row);color:var(--blue-ink);border-color:var(--blue-tint)}
+.pa .aw-local button:focus-visible,.pa .aw-nav button:focus-visible,.pa-workspace summary:focus-visible {outline:2px solid var(--blue);outline-offset:1px}
+.pa .aw-toolbar {gap:.5rem}
+.app-shell .pa .aw-toolbar input[type=search] {flex:1 1 12rem;min-width:9rem;width:auto;max-width:22rem}
+.pa .aw-filters b {font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.pa .aw-filters button {padding:.5rem .6rem}
+.pa .aw-card>.pa-scroll {margin-top:.65rem}
+.pa .aw-card .pa-scroll td {padding:.58rem .65rem}
+.pa .aw-card .pa-scroll td:last-child,.pa .aw-card .pa-scroll th:last-child {min-width:7rem}
+.pa button.aw-name,.pa .aw-crumb button {padding:0;min-height:24px;color:var(--blue-ink);font-size:.875rem;background:none;border:0;text-align:left}
+.pa .aw-context {display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:.75rem}
+.pa .aw-crumb {font:400 .84rem/1.45 var(--font-sans);color:var(--console-muted)}
+.pa .aw-crumb b {font-size:1rem;color:var(--ink)}
+.pa .aw-context select {max-width:min(100%,24rem);font-size:.84rem}
+.pa .aw-more summary {display:flex;justify-content:center;align-items:center;min-width:36px;min-height:34px;border-radius:8px;cursor:pointer;background:var(--surface-alt);color:var(--ink-soft)}
+.pa .aw-more[open] {width:100%}
+.pa .aw-more[open] summary {margin-left:auto;width:2.5rem}
+.pa .aw-more>div {display:flex;flex-wrap:wrap;gap:.3rem;justify-content:flex-end;margin-block:.35rem}
+.pa .aw-expiry {margin:0;background:#fff4df;color:#824c00}
+.pa .aw-wait {margin:1rem auto;font-family:var(--font-sans)}
+.pa .aw-links {justify-content:flex-end;margin:0 0 .6rem}
+.pa .aw-jump {margin-block:.85rem}
+.pa .aw-jump button {color:var(--blue-ink);background:transparent}
+.pa .aw-save {position:sticky;bottom:.35rem;z-index:4;background:var(--panel);border:1px solid var(--line-strong);border-radius:var(--radius-sm);padding:.7rem;box-shadow:0 3px 16px #10141d14;justify-content:flex-end}
+.pa .aw-save small {margin-right:auto}
+.pa .aw-save button.pa-primary,.pa .aw-toolbar button.pa-primary {background:var(--ink);border-color:var(--ink);color:var(--panel)}
+.pa .aw-editor :is(input,select) {scroll-margin-block:5rem 8rem}
+.pa .aw-editor [data-part] {scroll-margin-top:1.25rem}
+.pa .aw-editor small.aw-on {color:var(--green-ink);font-weight:600}
+.pa .aw-muted {background:var(--panel-soft);color:var(--console-muted)}
+.pa .aw-bundle,.pa .aw-catalog-row {display:grid;gap:.7rem;align-items:center;grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr));padding:.65rem .6rem;border-bottom:1px solid var(--line)}
+.pa .aw-bundle .pa-badge {justify-self:start}
+.pa .aw-catalog-row {grid-template-columns:1.45fr 1fr .86fr .85fr 1.65fr;border-bottom:0;font-size:.84rem}
+.pa .aw-catalog-row .pa-actions {gap:.25rem;justify-content:flex-end}
+.pa .aw-catalog-row .pa-actions button {font-size:.78rem;padding:.4rem .55rem;min-height:32px}
+.pa .aw-head {color:var(--console-muted);background:var(--surface-alt);font:600 .75rem/1.5 var(--font-sans);border-radius:8px;text-transform:uppercase}
+.pa .aw-plan {border-bottom:1px solid var(--line-strong);padding:.45rem 0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);column-gap:1rem}
+.pa .aw-plan>.aw-catalog-row,.pa .aw-plan:has(details[open])>.aw-plan-details,.pa .aw-plan:has(details[open])>.tc-pair {grid-column:1/-1}
+.pa .aw-plan details {min-width:0;padding:.2rem .6rem}
+.pa .aw-plan summary,.pa .aw-compare summary {cursor:pointer;color:var(--blue-ink);font-size:.8125rem;padding:.32rem 0}
+.pa .aw-compare,.pa .aw-audit {display:grid;gap:1rem;grid-template-columns:minmax(0,1fr)}
+.pa .aw-plans {gap:.5rem 1.1rem}
+.pa .aw-compare .tc-check {display:flex;align-items:center;gap:.5rem}
+.pa .aw-matrix {overflow-x:auto}
+.pa .aw-matrix table {min-width:34rem}
+.pa .aw-matrix table :is(td,th) {min-width:7rem;max-width:18rem;text-align:right;vertical-align:top;font-size:.82rem;border-bottom:1px solid var(--line);padding:.72rem}
+.pa .aw-matrix table th:first-child {position:sticky;left:0;text-align:left;width:24%;background:var(--panel-soft)}
+.pa .aw-matrix tbody tr:last-child>* {background:var(--blue-row);color:var(--blue-ink);font-weight:600}
+.pa .aw-audit-filters {display:grid;gap:.7rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr))}
+.pa .aw-audit-filters :is(label,input,select) {min-width:0;width:100%}
+.pa .aw-audit .pa-entry {padding:.4rem 0 .85rem}
+.pa .aw-audit .pa-entry small {white-space:pre-wrap}
+@container (max-width:54rem) {
+  .pa .aw-nav {display:none}
+  .pa select.aw-picker {display:block;width:100%;background:var(--blue-row);border-color:var(--blue-tint);color:var(--blue-ink);font-weight:600}
+  .pa .aw-catalog-row,.pa .aw-bundle {grid-template-columns:1fr 1fr}
+  .pa .aw-bundle.aw-head,.pa .aw-catalog-row.aw-head {display:none}
+  .pa .aw-catalog-row .pa-actions {grid-column:1/-1;justify-content:flex-start}
+  .pa .aw-plan {grid-template-columns:minmax(0,1fr)}
+  .pa .aw-catalog-row>span:nth-child(4)::before {content:attr(data-label) " "}
+}
+@container (max-width:42rem) {
+  .app-shell .pa.pa-workspace>.aw-top {gap:.45rem}
+  .app-shell .pa.pa-workspace>.aw-top .pa-actions {width:auto}
+  .pa .aw-top .pa-actions button {min-height:36px;padding:.35rem .55rem}
+  .pa .aw-card .pa-scroll tr {grid-template-columns:1fr 1fr}
+  .pa .aw-card .pa-scroll td {padding:.28rem}
+  .pa .aw-card .pa-scroll td[data-label]::before {content:attr(data-label) " ";font-size:.72rem;color:var(--console-muted)}
+  .pa .aw-card .pa-scroll td:last-child {grid-column:1/-1}
+  .pa .aw-local button,.pa .aw-filters button {flex:1 1 40%;min-height:42px}
+  .pa .aw-filters,.pa .aw-context select {width:100%;max-width:100%}
+  .pa .aw-save {bottom:0;gap:.4rem}
+  .pa .aw-save small {flex-basis:100%}
+  .pa .aw-bundle,.pa .aw-catalog-row {padding:.55rem .1rem}
+}
+@media(max-width:720px){
+  .pa .aw-matrix :is(table,thead,tbody,tr,td,th) {position:static;clip-path:none;width:auto;height:auto}
+  .pa .aw-matrix table {display:table}
+  .pa .aw-matrix thead {display:table-header-group}
+  .pa .aw-matrix tbody {display:table-row-group}
+  .pa .aw-matrix tr {display:table-row}
+  .pa .aw-matrix td,.pa .aw-matrix th {display:table-cell}
+}

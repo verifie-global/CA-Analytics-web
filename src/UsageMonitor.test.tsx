@@ -47,7 +47,7 @@ it("owner opens company usage and reviews a warning-only budget against the effe
   render(<PlatformPage settings={settings} locale="en" access={{allowed:true,role:"Owner",enrolled:true}} onUnauthorized={vi.fn()}/>);
   fireEvent.change(screen.getByLabelText("6-digit code"),{target:{value:"123456"}});
   click("Unlock");
-  fireEvent.click(await screen.findByText("Usage Monitoring"));
+  fireEvent.click(await screen.findByRole("button",{name:"Usage"}));
   const company=await screen.findByText("Pilot · #2");
   fireEvent.click(company.closest("section")!.querySelector("button")!);
   fireEvent.click(await screen.findByText("Edit budget"));

@@ -19,7 +19,7 @@ type Bill = {period:number;version:number;number?:string;issued?:string;due?:str
 export type BillingView = {bundle?:Bundle|null;addOns?:AddOnFees|null;addOnCurrency?:string;collections?:CollectionsView;companyId:number;today:string;closed:number;current:number;eligible:boolean;revision:number;
   details?:Profile;nextPeriod?:number;lastError?:string;invoices:Bill[]};
 type Command = {period?:number;body:Record<string,unknown>};
-type Props = {refresh?:()=>Promise<void>;view:BillingView;t:T;settings:AppSettings;busy:boolean;proof?:string;submit?:(command:Command)=>void};
+type Props = {selectedMonth?:number;onMonth?:(period?:number)=>void;setup?:()=>void;refresh?:()=>Promise<void>;view:BillingView;t:T;settings:AppSettings;busy:boolean;proof?:string;submit?:(command:Command)=>void};
 const amount = (v:number)=>v.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 const units = (v:number)=>v.toLocaleString(undefined,{maximumFractionDigits:6});
 
@@ -209,12 +209,33 @@ export function Invoices(props:Props) {
   const [filter,filterBy]=useState("");
   const [period,setPeriod]=useState(v.closed);
   const l=words(t);
-  const rows=v.invoices.filter(x=>!filter || filter===x.status);
+  const rows=v.invoices.filter(x=>(!filter || filter===x.status)&&(!props.selectedMonth||x.period===props.selectedMonth));
   const existing=v.invoices.some(x=>x.period===period);
   return <div className="bi cm">
     <Totals {...props}/>
-    {v.collections&&<Payments {...props}/>}
-    {submit && (!v.eligible?<p className="pa-hint">{t("Assign a subscription first.","Նշանակեք բաժանորդագրություն։","Сначала назначьте подписку.")}</p>:<>
+{!submit&&v.collections&&<Payments {...props}/>}
+    <div className="pa-row"><h3>{l.invoices}</h3>
+      {props.onMonth&&<div className="pa-actions"><input aria-label={t("Invoice month","Հաշվի ամիս","Месяц счёта")} type="month" min="2000-01" max="2200-12"
+        value={props.selectedMonth?month(props.selectedMonth):""} onChange={e=>{if(e.target.validity.valid)props.onMonth?.(Number(e.target.value.replace("-",""))||undefined);}}/>
+        {props.selectedMonth&&<button onClick={()=>props.onMonth?.()}>{t("All months","Բոլոր ամիսները","Все месяцы")}</button>}</div>}
+      <select aria-label={t("Invoice status","Հաշվի վիճակ","Статус счёта")} value={filter} onChange={e=>filterBy(e.target.value)}>
+        <option value="">{t("All statuses","Բոլոր վիճակները","Все статусы")}</option>
+        {[...(submit?["draft"]:[]),"issued","partial","overdue","paid","credited"].map(k=><option key={k} value={k}>{l[k]}</option>)}
+      </select>
+    </div>
+    {rows.length===0 && <p className="pa-hint">{t("No invoices to show.","Ցուցադրվող հաշիվ չկա։","Нет счетов для отображения.")}</p>}
+    {rows.map(b=><article key={b.period} className="bi-item">
+      <button type="button" className="bi-row" aria-expanded={selected===b.period} disabled={busy} onClick={()=>select(selected===b.period?undefined:b.period)}>
+        <span><b>{b.number || l.draft+" · v"+b.version}</b><small>{month(b.period)}</small></span>
+        <span className={"bi-state "+b.status}>{l[b.status]}</span>
+        <span>{b.due?l.due+" "+b.due:""}</span>
+        <span>{amount(b.data.total)} {b.data.currency}</span>
+        <span aria-hidden="true">{selected===b.period?"−":"+"}</span>
+      </button>
+      {selected===b.period && <DocumentView key={b.version} {...props} bill={b}/>}
+    </article>)}
+    {submit&&v.collections&&<Payments {...props}/>}
+    {submit && (!v.eligible?<p className="pa-hint">{props.setup&&<button onClick={props.setup}>{t("Set up subscription","Կարգավորել բաժանորդագրությունը","Настроить подписку")}</button>} {t("Assign a subscription first.","Նշանակեք բաժանորդագրություն։","Сначала назначьте подписку.")}</p>:<>
       <Settings {...props}/>
       {v.details && <>
         <div className="pa-row bi-close">
@@ -233,23 +254,6 @@ export function Invoices(props:Props) {
           "Ստուգեք օգտագործումը և պայմանագիրը՝","Автозакрытие приостановлено. Проверьте использование и договор за")} {v.nextPeriod && month(v.nextPeriod)}</p>}
       </>}
     </>)}
-    <div className="pa-row"><h3>{l.invoices}</h3>
-      <select aria-label={t("Invoice status","Հաշվի վիճակ","Статус счёта")} value={filter} onChange={e=>filterBy(e.target.value)}>
-        <option value="">{t("All statuses","Բոլոր վիճակները","Все статусы")}</option>
-        {[...(submit?["draft"]:[]),"issued","partial","overdue","paid","credited"].map(k=><option key={k} value={k}>{l[k]}</option>)}
-      </select>
-    </div>
-    {rows.length===0 && <p className="pa-hint">{t("No invoices to show.","Ցուցադրվող հաշիվ չկա։","Нет счетов для отображения.")}</p>}
-    {rows.map(b=><article key={b.period} className="bi-item">
-      <button type="button" className="bi-row" aria-expanded={selected===b.period} disabled={busy} onClick={()=>select(selected===b.period?undefined:b.period)}>
-        <span><b>{b.number || l.draft+" · v"+b.version}</b><small>{month(b.period)}</small></span>
-        <span className={"bi-state "+b.status}>{l[b.status]}</span>
-        <span>{b.due?l.due+" "+b.due:""}</span>
-        <span>{amount(b.data.total)} {b.data.currency}</span>
-        <span aria-hidden="true">{selected===b.period?"−":"+"}</span>
-      </button>
-      {selected===b.period && <DocumentView key={b.version} {...props} bill={b}/>}
-    </article>)}
   </div>;
 }
 

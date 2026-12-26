@@ -1,3 +1,6 @@
+import { AdminNav, navigation, financeQuery, useAdminHistory, companyViews, type Route } from "./AdminNavigation";
+import { AuditTrail } from "./AuditTrail";
+import "./adminWorkspace.css";
 import { useEffect, useState, useRef, type FormEvent, type ReactNode } from "react";
 import type { AppSettings, LocaleCode } from "./types";
 import "./platform.css";
@@ -23,9 +26,9 @@ export const platformHeading = (locale: string) => tr(locale)("Platform Administ
 export const platformTitle = (locale: string) => tr(locale)("Administration", "Կառավարում", "Администрирование");
 const root = (base: string) => base.replace(/\/+$/, "") + "/api/platform";
 class Failure extends Error { constructor(readonly status: number, code: string) { super(code); } }
-async function call<T>(settings: AppSettings, path: string, proof?: string, data?: unknown, method = "POST"): Promise<T> {
+async function call<T>(settings: AppSettings, path: string, proof?: string, data?: unknown, method = "POST", signal?:AbortSignal): Promise<T> {
   const res = await fetch(root(settings.baseUrl) + path, {
-    method: data === undefined ? "GET" : method, cache: "no-store", redirect: "error",
+    signal, method: data === undefined ? "GET" : method, cache: "no-store", redirect: "error",
     headers: { Authorization: "Bearer " + settings.accessToken, ...(proof ? { "X-Platform-Proof": proof } : {}),
       ...(data === undefined ? {} : { "Content-Type": "application/json" }) },
     body: data === undefined ? undefined : JSON.stringify(data)
@@ -93,13 +96,13 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const [session, setSession] = useState<Session>();
   const [directory, setDirectory] = useState<Directory>();
   const [audit, setAudit] = useState<Audit>();
-  const [tab, setTab] = useState("companies");
+
   const [enrolled, setEnrolled] = useState(access.enrolled);
   const [setup, setSetup] = useState<{ key: string; enrollment: string }>();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const [action, setAction] = useState<Action>();
-  const [busy, setBusy] = useState(false);
+
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const authForm = useRef<HTMLFormElement>(null);
@@ -114,6 +117,93 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const [budgetSaved,setBudgetSaved]=useState(false);
   const [priced,setPriced] = useState(false);
   const [saved,setSaved] = useState(false);
+  const nav=useAdminHistory(directory,session?.expiresAt,t);
+  const {route,go}=nav;
+  const tab=route.view;
+  const [revision,reloadPage]=useState(0);
+  const [loading,setLoading]=useState(false);
+  const [saving,setBusy]=useState(false);
+  const busy=loading||saving;
+  const [assignment,rememberPlan]=useState<string>();
+  const [subscriptionFilter,filterSubscriptions]=useState({query:"",status:""});
+  const [invoiceMonth,setInvoiceMonth]=useState<number>();
+  const [loaded,markLoaded]=useState<Route>();
+  const [origin,backTo]=useState<Route>();
+  const currentMonth=tab==="usage"?panel?.usage?.period:tab==="billing"?invoiceMonth:route.period;
+  const ready=!!session&&!!directory;
+  useEffect(()=>{
+    if(!ready||!session||!directory)return;
+    const abort=new AbortController();
+    const get=<T,>(path:string)=>call<T>(settings,path,session.proof,undefined,"GET",abort.signal);
+    setAction(undefined);setError("");setPanel(undefined);setContract(undefined);setLedger(undefined);
+    setMonitoring(undefined);setFinance(undefined);setAudit(undefined);setCatalog(undefined);
+    setInvoiceMonth(route.period);
+    setBillingSaved(false);setBudgetSaved(false);setPriced(false);setCatalogSaved(false);
+    if(tab!=="subscriptions")setSaved(false);
+    if(!navigation(directory).flat().includes(tab))return;
+    const id=route.id;
+    async function load(){
+      const path="/companies/"+id;
+      if(companyViews.includes(tab)&&(!id||id===1||!directory!.companies.some(c=>c.id===id)))return;
+      switch(tab){
+        case "subscription":{
+          const record=await get<Contract>(path+"/subscription");
+          if(!abort.signal.aborted&&record.companyId===id)setContract(record);
+          break;
+        }
+        case "usage":case "billing":case "members":{
+          const data=tab==="billing"?{billing:await get<BillingView>(path+"/billing")}:
+            tab==="members"?{members:await get<Members>(path+"/members")}:
+            {usage:await get<Statement>(path+"/usage"+(route.period?"?period="+route.period:""))};
+          if(!abort.signal.aborted)setPanel({id:id!,...data});
+          break;
+        }
+        case "ledger":{
+          if(!id||!directory!.companies.some(c=>c.id===id))break;
+          const q=route.ledger||{id,period:route.period};
+          const data=await get<Ledger>(ledgerPath(q));
+          if(!abort.signal.aborted)setLedger({query:{...q,period:data.period},data,saved:false});
+          break;
+        }
+        case "monitoring":{
+          const rows=await get<MonitoredCompany[]>("/monitoring");
+          if(!abort.signal.aborted)setMonitoring(rows);
+          break;
+        }
+        case "catalog":{
+          const plans=await get<Catalog>("/tariffs");
+          if(!abort.signal.aborted)setCatalog(plans);
+          break;
+        }
+        case "costs":case "finance":{
+          const q=financeQuery(route);
+          const data=tab==="costs"?{cost:await get<CostView>("/finance/costs"+financeParams(q)+"&companyId="+q.companyId+"&kind="+q.kind)}
+            :{report:await get<FinanceReport>("/finance"+financeParams(q))};
+          if(!abort.signal.aborted)setFinance({query:q,...data});
+          break;
+        }
+        case "audit":{
+          const events=await get<Audit>("/audit");
+          if(!abort.signal.aborted)setAudit(events);
+        }
+      }
+    }
+    setLoading(true);
+    void load().catch(e=>{
+      if(abort.signal.aborted)return;
+      if(e instanceof Failure&&(e.status===401||e.status===403)){clear();if(e.status===401)onUnauthorized();}
+      else setError(t("Unable to load this page. Try Refresh.","Չհաջողվեց բեռնել էջը։ Թարմացրեք այն։","Не удалось загрузить страницу. Обновите её."));
+    }).finally(()=>{if(!abort.signal.aborted){setLoading(false);markLoaded(route);}});
+    return ()=>abort.abort();
+  },[ready,route,revision,directory?.role]);
+  useEffect(()=>{
+    if(loaded!==route||loading||nav.restore.current===undefined)return;
+    const y=nav.restore.current;
+    nav.restore.current=undefined;
+    if(window.scrollY!==y)window.scrollTo(0,y);
+  },[loaded,route,loading]);
+  function ledgerLink(q:LedgerQuery,replace=false){go({view:"ledger",id:q.id,period:q.period,ledger:q},replace)}
+
   useEffect(() => {
     if (!setup) return;
     const timeout = setTimeout(() => {
@@ -170,7 +260,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     unlocked: t("Console unlocked","Մուտք հարթակ","Вход в панель"), denied: t("Verification failed","Ստուգումը ձախողվել է","Ошибка проверки"),
     bootstrap: t("Initial setup","Նախնական կարգավորում","Инициализация")
   };
-  function clear() { setLedger(undefined);setMonitoring(undefined);setBudgetSaved(false);setFinance(undefined); setCatalog(undefined); setCatalogSaved(false); setPanel(undefined); setPriced(false); setContract(undefined); setSaved(false); setSession(undefined); setSetup(undefined); setDirectory(undefined); setAudit(undefined); setAction(undefined); setTab("companies"); setError(""); }
+  function clear() { setLedger(undefined);setMonitoring(undefined);setBudgetSaved(false);setFinance(undefined); setCatalog(undefined); setCatalogSaved(false); setPanel(undefined); setPriced(false); setContract(undefined); setSaved(false); setSession(undefined); setSetup(undefined); setDirectory(undefined); setAudit(undefined); setAction(undefined); setQuery(""); setStatus(""); setLoading(false); markLoaded(undefined); backTo(undefined); rememberPlan(undefined); filterSubscriptions({query:"",status:""}); setError(""); }
   useEffect(() => {
     if (!session) return;
     const timer = setTimeout(clear, Math.max(0, Date.parse(session.expiresAt) - Date.now()));
@@ -250,22 +340,16 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
       </form></div></section>;
   const proof = session.proof;
   const list = directory?.companies || [];
-  function openContract(id:number) {
-    void run(async () => {
-      const next = await call<Contract>(settings,"/companies/"+id+"/subscription",proof);
-      setTab("subscriptions"); setContract(next); setSaved(false);
-    });
+  function openContract(id:number,plan?:string) {
+    backTo(route);
+    rememberPlan(plan);
+    go({view:"subscription",id,period:currentMonth});
   }
-  const company = list.find(c => c.id === contract?.companyId);
-  if (contract && company && directory?.role === "Owner") return <section className="pa">
-    <h1>{labels.subscriptions}</h1>
-    <div className="pa-card"><ContractEditor key={contract.companyId} company={company} record={contract} t={t} busy={busy} error={error}
-      close={()=>{setContract(undefined);setError("");}}
-      onSave={data=>void run(async()=>{
-        await call(settings,"/companies/"+contract.companyId+"/subscription",proof,data,"PUT");
-        setContract(undefined); setSaved(true); await refresh();
-      })}/></div>
-  </section>;
+  function closeContract(){
+    if(assignment)go({view:"catalog",plan:assignment});
+    else go(origin||{view:"subscriptions"});
+  }
+  const company=list.find(c=>c.id===contract?.companyId);
   const counts = { companies: list.length, active: list.filter(c => c.isActive).length, pending: list.filter(c => c.invitation).length, suspended: list.filter(c => !c.isActive).length };
   const results = list.filter(c => (!status || (status === "pending" ? c.invitation : c.isActive === (status === "active"))) &&
     (c.name.toLowerCase().includes(query.trim().toLowerCase()) || String(c.id) === query.replace("#", "")));
@@ -275,10 +359,10 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     const data=next==="billing" ? {billing:await call<BillingView>(settings,path+"/billing",proof)} :
       next==="members" ? {members:await call<Members>(settings,path+"/members",proof)} :
       {usage:await call<Statement>(settings,path+"/usage"+(period?"?period="+period:""),proof)};
-    setBudgetSaved(false); setBillingSaved(false); setTab(next); setPanel({id,...data}); setPriced(false);
+    setBudgetSaved(false); setBillingSaved(false); nav.dirty.current=false; setPanel({id,...data}); setPriced(false);
   }
   function openPanel(next:string,id:number,period?:number) {
-    void run(()=>loadPanel(next,id,period));
+    go({view:next,id,period});
   }
   async function loadCatalog(saved=false) {
     setCatalog(await call<Catalog>(settings,"/tariffs",proof));
@@ -290,9 +374,9 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
       ? {cost:await call<CostView>(settings,"/finance/costs"+financeParams(q)+"&companyId="+q.companyId+"&kind="+q.kind,proof)}
       : {report:await call<FinanceReport>(settings,"/finance"+financeParams(q),proof)};
     setFinance({query:q,...data,saved});
-    setTab(next);
+    nav.dirty.current=false;
   }
-  function goFinance(next:string,q:FinanceQuery) { void run(()=>loadFinance(next,q)); }
+  function goFinance(view:string,q:FinanceQuery){go({view,id:q.companyId,period:q.period,kind:q.kind,currency:q.currency});}
   async function exportFinance(q:FinanceQuery) {
     const response=await fetch(root(settings.baseUrl)+"/finance/export"+financeParams(q),{
       cache:"no-store",redirect:"error",headers:{Authorization:"Bearer "+settings.accessToken,"X-Platform-Proof":proof}});
@@ -320,34 +404,14 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     a.download="SatisfAI-ledger-"+q.id+"-"+q.period+".xlsx";
     a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
   }
-  async function loadMonitoring(){
-    setMonitoring(await call<MonitoredCompany[]>(settings,"/monitoring",proof));
-  }
-  async function reloadAll() {
-    if(tab==="ledger"&&ledger)return loadLedger(ledger.query);
-    if(tab==="monitoring")return loadMonitoring();
-    if(tab==="finance"||tab==="costs")return loadFinance(tab,finance?.query??defaultFinance());
-    if(tab==="catalog") return loadCatalog();
-    if(tab==="audit") return historyPage();
-    await refresh();
-    if(panel && (tab==="members" || tab==="usage" || tab==="billing")) await loadPanel(tab,panel.id,panel.usage?.period);
+  function refreshPage(){
+    if(!nav.allow())return;
+    void run(async()=>{await refresh();reloadPage(n=>n+1);});
   }
   function show(a?: Action) { setError(""); setAction(a); setCopied(false); }
-  async function historyPage(before?: number) {
-    const page = await call<Audit>(settings, "/audit" + (before ? "?before=" + before : ""), proof);
-    setAudit(before && audit ? { items: [...audit.items, ...page.items], more: page.more } : page);
-  }
-  function switchTab(next: string) {
-    setLedger(undefined);
-    setMonitoring(undefined);setBudgetSaved(false);
-    if(next==="monitoring") void run(loadMonitoring);
-    setPanel(undefined); setPriced(false); setTab(next); setSaved(false); setError("");
-    setCatalog(undefined); setCatalogSaved(false);
-    const fq=finance?.query??defaultFinance();
-    setFinance(undefined);
-    if(next==="finance"||next==="costs")goFinance(next,{...fq,period:Math.min(defaultFinance().period,fq.period)});
-    if(next==="catalog") void run(()=>loadCatalog());
-    if (next === "audit") void run(() => historyPage());
+  async function older(before:number,signal:AbortSignal){
+    try{return await call<Audit>(settings,"/audit?before="+before,proof,undefined,"GET",signal);}
+    catch(e){if(!signal.aborted&&e instanceof Failure&&(e.status===403||e.status===401)){clear();if(e.status===401)onUnauthorized();}throw e;}
   }
   function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -377,44 +441,62 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const name = t("Company name","Ընկերության անվանում","Название компании");
   const date = (s: string) => new Date(s).toLocaleDateString(locale);
   const empty = t("No results","Արդյունք չկա","Нет результатов");
-  return <section className="pa">
-    <div className="pa-row"><div><h1>{heading}</h1><p>{labels[access.role]} · {t("Company","Ընկերություն","Компания")} 1</p></div>
+  return <section className="pa pa-workspace">
+    <div className="pa-row aw-top"><div><h1>{platformTitle(locale)}</h1><small>{labels[access.role]} · SatisfAI</small></div>
       <div className="pa-actions">
-        <button disabled={busy} onClick={() => void run(reloadAll)}>{reload}</button>
-        <button disabled={busy} onClick={() => { clear(); void call(settings,"/lock",proof,{}).catch(() => {}); }}>{t("Lock","Կողպել","Заблокировать")}</button>
-        <button className="pa-primary" disabled={busy} onClick={() => show({type:"create"})}>＋ {labels.create}</button>
+        <button disabled={busy} onClick={refreshPage}>{reload}</button>
+        <button disabled={saving} onClick={() => {if(!nav.allow())return; clear(); void call(settings,"/lock",proof,{}).catch(() => {}); }}>{t("Lock","Կողպել","Заблокировать")}</button>
       </div>
     </div>
-    {directory && <div className="pa-stats">{Object.entries(counts).map(([key,value]) => <button key={key} disabled={busy}
-      aria-pressed={tab==="companies" && (status || "companies") === key}
-      onClick={() => {switchTab("companies"); setStatus(key === "companies" ? "" : key); setQuery("");}}>
-      <span className={"pa-symbol " + key} aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      {key==="companies" ? <path d="M3 21h18M5 21V5l10-2v18M15 9h5v12M9 8h2m-2 4h2m-2 4h2"/> :
-       key==="pending" ? <path d="M3 5h18v14H3z M3 6l9 7 9-7"/> : <><circle cx="12" cy="12" r="9"/><path d={key==="active"?"M8 12l3 3 5-6":"M10 9v6m4-6v6"}/></>}</svg></span>
-      <span><small>{labels[key]}</small><strong>{value}</strong></span></button>)}</div>}
-    <div className="pa-card">
-      <div className="pa-row"><div className="pa-tabs">{["companies", ...(directory?.role==="Owner" ? ["subscriptions","catalog","usage","monitoring","ledger","billing","finance","costs","members"] : []), ...(directory?.operators ? ["operators"] : []), "audit"].map(k =>
-        <button type="button" key={k} disabled={busy} onClick={() => switchTab(k)} aria-pressed={tab===k}>{labels[k]}</button>)}</div>
-        {tab === "companies" && <input type="search" value={query} onChange={e => setQuery(e.target.value)}
-          aria-label={name} placeholder={t("Search by name or ID","Որոնել անունով կամ ID-ով","Поиск по названию или ID")}/>}</div>
-      {!action && alert}
+    {nav.warning&&<div className="aw-expiry" role="alert">{t("Administration locks in less than two minutes. Finish your edits before it locks.","Երկու րոպեից պակաս ժամանակում բաժինը կկողպվի։ Ավարտեք խմբագրումը։","Менее чем через две минуты раздел заблокируется. Завершите редактирование.")}</div>}
+    {directory&&loaded&&<AdminNav d={directory} route={route} go={go} period={currentMonth} t={t} labels={labels} busy={saving}/>}
+    {(!directory||loading||route!==loaded)&&!error&&<p role="status" className="aw-wait">{t("Loading…","Բեռնվում է…","Загрузка…")}</p>}
+    {!action&&alert}
+    {directory&&loaded===route&&!loading&&<div className="pa-card aw-card" onChangeCapture={e=>{
+      if((e.target as Element).closest("form, .sub-editor fieldset")&&!(e.target as Element).closest(".fn-sim, .svc-compare, [type=search]"))nav.dirty.current=true;
+    }}>
+    {tab==="companies"&&<>
+      <div className="pa-row aw-toolbar">
+        <div className="aw-filters">{Object.entries(counts).map(([key,value])=><button key={key} disabled={busy}
+          aria-pressed={(status||"companies")===key} onClick={()=>setStatus(key==="companies"?"":key)}>
+          {key==="companies"?t("All","Բոլորը","Все"):labels[key]} <b>{value}</b></button>)}</div>
+        <input type="search" value={query} onChange={e=>setQuery(e.target.value)}
+          aria-label={name} placeholder={t("Search by name or ID","Որոնել անունով կամ ID-ով","Поиск по имени или ID")}/>
+        <button className="pa-primary" disabled={busy} onClick={()=>show({type:"create"})}>＋ {labels.create}</button>
+      </div>
+    </>}
+    {tab==="subscription"&&company&&contract&&directory.role==="Owner"&&<>
+      <ContractEditor key={company.id} company={company} record={contract} t={t} busy={busy} error=""
+        close={closeContract} onSave={data=>void run(async()=>{
+          await call(settings,"/companies/"+company.id+"/subscription",proof,data,"PUT");
+          nav.dirty.current=false;
+          await refresh();
+          setSaved(true);
+          go(assignment?{view:"catalog",plan:assignment}:{view:"subscriptions"});
+        })}/>
+    </>}
+    {tab==="ledger"&&ledger&&<div className="aw-links">
+      <button disabled={busy} onClick={()=>openPanel("usage",ledger.query.id,ledger.data.period)}>{labels.usage}</button>
+      <button disabled={busy} onClick={()=>openPanel("billing",ledger.query.id,ledger.data.period)}>{labels.billing}</button>
+    </div>}
       {tab==="ledger" && directory?.role==="Owner" &&
         <UsageLedger key={JSON.stringify(ledger?.query)} t={t} companies={list} busy={busy} query={ledger?.query} data={ledger?.data}
-          saved={ledger?.saved} load={q=>void run(()=>loadLedger(q))}
+          saved={ledger?.saved} load={q=>ledgerLink(q,q.id===route.id&&q.period===route.period)}
           inspect={(source,done)=>ledger&&void run(async()=>done(await call<LedgerDetail>(settings,
             ledgerPath(ledger.query)+"&source="+encodeURIComponent(source),proof)))}
           amend={input=>ledger&&void run(async()=>{
             await call(settings,"/companies/"+ledger.query.id+"/ledger",proof,{...input,period:ledger.query.period},"PUT");
-            await loadLedger({...ledger.query,page:0},true);
+            nav.dirty.current=false; await loadLedger({...ledger.query,page:0},true);
           })}
           download={()=>ledger&&void run(()=>downloadLedger(ledger.query))}/>}
       {tab==="monitoring" && directory?.role==="Owner" && monitoring &&
-        <Monitoring rows={monitoring} t={t} busy={busy} open={id=>openPanel("usage",id)}/>}
+        <Monitoring rows={monitoring} t={t} busy={busy} open={id=>openPanel("usage",id)}
+          ledger={(id,period,review)=>ledgerLink({id,period,status:review?"review":undefined})}/>} 
       {tab==="finance" && directory?.role==="Owner" && finance?.report &&
         <FinancialOverview key={JSON.stringify(finance.query)} report={finance.report} t={t} busy={busy} query={finance.query}
           change={q=>goFinance("finance",q)} exportFile={()=>void run(()=>exportFinance(finance.query))}
           costs={companyId=>goFinance("costs",{...finance.query,companyId,kind:"rates"})}
-          bill={id=>openPanel("billing",id)}/>}
+          bill={(id,allMonths)=>openPanel("billing",id,allMonths?undefined:finance.query.period)}/>} 
       {tab==="costs" && directory?.role==="Owner" && finance?.cost &&
         <CostManagement key={JSON.stringify([finance.query,finance.cost.revision,finance.cost.effective?.revision])}
           view={finance.cost} companies={list} t={t} busy={busy} query={finance.query} saved={!!finance.saved}
@@ -428,36 +510,34 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
         {catalogSaved && <p className="pa-hint" role="status">{t("Tariff changes saved.","Փոփոխությունները պահպանված են։","Изменения тарифов сохранены.")}</p>}
         {catalog && <TariffManagement key={JSON.stringify([catalog.plans.map(p=>[p.planId,p.revision]),catalog.companies.map(c=>[c.id,c.version,c.contractVersion,c.current,c.isActive])])}
           data={catalog} busy={busy} t={t} usage={id=>openPanel("usage",id)} subscribe={openContract}
+          initialPage={route.mode} initialAssignment={route.plan} navigate={mode=>go({view:"catalog",mode})}
           save={(path,body)=>void run(async()=>{
             setCatalogSaved(false);
             await call(settings,"/tariffs"+path,proof,body);
-            await loadCatalog(true);
+            nav.dirty.current=false; await loadCatalog(true);
           })}/>}
       </>}
       {(tab==="usage" || tab==="members" || tab==="billing") && directory?.role==="Owner" && <>
-        <div className="pa-row cm-toolbar"><select aria-label={name} value={panel?.id || ""} disabled={busy} onChange={e=>openPanel(tab,Number(e.target.value))}>
-          <option disabled value="">{t("Choose company","Ընտրեք ընկերություն","Выберите компанию")}</option>
-          {list.filter(c=>c.id>1).map(c=><option key={c.id} value={c.id}>{c.name} · #{c.id}</option>)}</select>
-          {selected && !selected.isActive && <span className="pa-badge suspended">{labels.suspended}</span>}</div>
+        {tab==="usage"&&panel?.usage&&<div className="aw-links"><button disabled={busy} onClick={()=>ledgerLink({id:panel.id,period:panel.usage?.period})}>{labels.ledger}</button></div>}
         {budgetSaved && <p role="status" className="pa-hint">{t("Budget saved.","Բյուջեն պահպանվեց։","Бюджет сохранён.")}</p>}
         {priced && <p role="status" className="pa-hint">{t("Tariff saved.","Սակագինը պահպանվեց։","Тариф сохранён.")}</p>}
         {panel?.billing && selected && <>
           {billingSaved && <p className="pa-hint" role="status">{t("Billing updated.","Պահպանված է։","Данные обновлены.")}</p>}
-          <Invoices key={panel.id} refresh={()=>loadPanel("billing",panel.id)} view={panel.billing} t={t} settings={settings} busy={busy} proof={proof}
+          <Invoices selectedMonth={invoiceMonth} onMonth={setInvoiceMonth} setup={()=>openContract(panel.id)} key={panel.id} refresh={()=>loadPanel("billing",panel.id)} view={panel.billing} t={t} settings={settings} busy={busy} proof={proof}
             submit={({period,body})=>void run(async()=>{
               const path="/companies/"+panel.id+"/billing";
               await call(settings,period?path+"/"+period:path,proof,body,period?"POST":"PUT");
               await loadPanel("billing",panel.id);setBillingSaved(true);
             })}/>
         </>}
-        {panel?.usage && selected && <Usage key={panel.id+"-"+panel.usage.version} s={panel.usage} busy={busy} t={t}
+        {panel?.usage && selected && <Usage setup={()=>openContract(panel.id)} key={panel.id+"-"+panel.usage.version} s={panel.usage} busy={busy} t={t}
           budget={data=>void run(async()=>{
             await call(settings,"/companies/"+panel.id+"/budget",proof,data,"PUT");
-            await loadPanel("usage",panel.id); setBudgetSaved(true);
+            await loadPanel("usage",panel.id,route.period); setBudgetSaved(true);
           })}
           load={period=>openPanel("usage",panel.id,period)} save={data=>void run(async()=>{
             await call(settings,"/companies/"+panel.id+"/tariff",proof,data,"PUT");
-            await loadPanel("usage",panel.id); setPriced(true);
+            await loadPanel("usage",panel.id,route.period); setPriced(true);
           })}/>}
         {panel?.members && selected && <MemberPanel key={panel.id+"-"+panel.members.invitations.length}
           data={panel.members} busy={busy} t={t} active={selected.isActive}
@@ -472,19 +552,24 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
       </>}
       {tab==="subscriptions" && directory?.role==="Owner" && <>
         {saved && <p role="status" className="pa-hint">{t("Subscription saved.","Բաժանորդագրությունը պահպանվեց։","Подписка сохранена.")}</p>}
-        <Subscriptions companies={list} summaries={directory.subscriptions || []} busy={busy} open={openContract} t={t}/>
+        <Subscriptions filters={subscriptionFilter} onFilter={filterSubscriptions} companies={list} summaries={directory.subscriptions || []} busy={busy} open={openContract} t={t}/>
       </>}
       {tab === "companies" && directory && <div className="pa-scroll"><table><thead><tr><th>{name}</th><th>{t("Status","Կարգավիճակ","Статус")}</th>
-        <th>{t("Users / Admins","Օգտատերեր / Ադմիններ","Пользователи / Админы")}</th><th>{t("Created","Ստեղծվել է","Создана")}</th><th>{t("Actions","Գործողություններ","Действия")}</th></tr></thead>
-        <tbody>{results.map(c => <tr key={c.id}><td><b>{c.name}</b><small>#{c.id}{c.id===1 && " · SatisfAI"}</small></td>
+        {directory.role==="Owner"&&<th>{labels.subscription}</th>}<th>{t("Users / Admins","Օգտատերեր / Ադմիններ","Пользователи / Админы")}</th><th>{t("Created","Ստեղծվել է","Создана")}</th><th>{t("Actions","Գործողություններ","Действия")}</th></tr></thead>
+        <tbody>{results.map(c => <tr key={c.id}><td>{c.id>1&&directory.role==="Owner"?<button className="aw-name" disabled={busy} onClick={()=>openContract(c.id)}>{c.name}</button>:<b>{c.name}</b>}<small>#{c.id}{c.id===1 && " · SatisfAI"}</small></td>
         <td><span className={"pa-badge " + (c.isActive ? "active" : "suspended")}>{c.isActive ? labels.active : labels.suspended}</span>
         {c.invitation && <small>{Date.parse(c.invitation) < Date.now() ? labels.expired : labels.pending}</small>}</td>
-        <td data-label={t("Users / Admins","Օգտատերեր / Ադմիններ","Пользователи / Админы")}>{c.users} / {c.admins}</td><td>{date(c.createdAt)}</td><td>{c.id === 1 ? <small>{t("Platform operator","Հարթակի օպերատոր","Владелец платформы")}</small> :
-        <div className="pa-actions"><button disabled={busy} onClick={() => show({type:"rename",company:c})}>{labels.rename}</button>
-            {c.id !== 1 && directory.role==="Owner" && <button disabled={busy} onClick={()=>openContract(c.id)}>{labels.subscription}</button>}
-            {directory.role==="Owner" && <button disabled={busy} onClick={()=>openPanel("members",c.id)}>{t("Users","Օգտատերեր","Пользователи")}</button>}
+        {directory.role==="Owner"&&<td data-label={labels.subscription}>{c.id===1?"—":directory.subscriptions?.find(s=>s.companyId===c.id)?.plan||t("No plan","Առանց պլանի","Без плана")}</td>}
+        <td data-label={t("Users / Admins","Օգտատերեր / Ադմիններ","Пользователи / Админы")}>{c.users} / {c.admins}</td><td data-label={t("Created","Ստեղծվել է","Создано")}>{date(c.createdAt)}</td><td>{c.id === 1 ? <small>{t("Platform operator","Հարթակի օպերատոր","Владелец платформы")}</small> :
+        <div className="pa-actions">
+        {directory.role==="Owner"&&<button disabled={busy} onClick={()=>openContract(c.id)}>{t("Open","Բացել","Открыть")}</button>}
+        <details className="aw-more"><summary aria-label={t("Actions","Գործողություններ","Действия")+" · "+c.name}>•••</summary>
+        <div>
+        <button disabled={busy} onClick={()=>show({type:"rename",company:c})}>{labels.rename}</button>
+                    {directory.role==="Owner" && <button disabled={busy} onClick={()=>openPanel("members",c.id)}>{t("Users","Օգտատերեր","Пользователи")}</button>}
         {c.invitation && c.isActive && <button disabled={busy} onClick={() => show({type:"invite",company:c})}>{labels.invite}</button>}
-        <button disabled={busy} className={c.isActive ? "pa-danger" : ""} onClick={() => show({type:"status",company:c})}>{c.isActive ? labels.suspend : labels.restore}</button></div>}</td></tr>)}</tbody></table>
+        <button disabled={busy} className={c.isActive ? "pa-danger" : ""} onClick={() => show({type:"status",company:c})}>{c.isActive ? labels.suspend : labels.restore}</button>
+        </div></details></div>}</td></tr>)}</tbody></table>
         {!results.length && <p>{empty}</p>}</div>}
       {tab === "operators" && <><p className="pa-hint">{t("Owners manage access. Operations can manage companies and view the audit log. Each operator must set up MFA.",
         "Սեփականատերերը կառավարում են հասանելիությունը։ Կառավարիչները կարող են կառավարել ընկերությունները և դիտել մատյանը։ MFA-ն պարտադիր է։",
@@ -492,11 +577,8 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
         {directory?.operators?.map(m => <div className="pa-row pa-entry" key={m.id}><div><b>{m.fullName || m.email}</b><small>#{m.id} · {m.email}{m.role && (m.enrolled ? " · MFA ✓" : " · MFA —")}</small></div>
           <select aria-label={m.email} value={m.role || "None"} disabled={busy || m.id === directory.actorId}
             onChange={e => show({type:"operator", member:m, role:e.target.value})}>{["None","Operations","Owner"].map(r => <option key={r} value={r}>{labels[r]}</option>)}</select></div>)}</>}
-      {tab === "audit" && audit && <>{audit.items.map(a => <div className="pa-row pa-entry" key={a.id}>
-        <div><b>{labels[a.action] || a.action}</b> · {t("Company","Ընկերություն","Компания")} #{a.targetId}<small>{a.detail}</small></div>
-        <div>{new Date(a.occurredAt).toLocaleString(locale)}<small>{a.actorId ? t("User","Օգտատեր","Пользователь") + " #" + a.actorId : "SatisfAI"}</small></div></div>)}
-        {audit.more && <button disabled={busy} onClick={() => void run(() => historyPage(audit.items.at(-1)?.id))}>{t("Load more","Ցույց տալ ավելին","Ещё")}</button>}</>}
-    </div>
+      {tab==="audit"&&audit&&<AuditTrail key={revision} first={audit} older={older} companies={directory.companies} actors={directory.operators||[]} labels={labels} t={t} locale={locale}/>}
+    </div>}
     {action && <Modal busy={busy} title={actionTitle!} close={() => show()}>
       {action.type === "link" ? <><p>{t("Share this private, single-use link with the invited user. It expires in 24 hours. No email was sent.",
         "Այս մեկանգամյա հղումը փոխանցեք հրավիրված անձին։ Այն գործում է 24 ժամ։ Նամակ չի ուղարկվել։",

@@ -32,7 +32,7 @@ async function unlock(role="Owner"){
   }));
   render(<PlatformPage settings={settings} locale="en" access={{allowed:true,role,enrolled:true}} onUnauthorized={vi.fn()}/>);
   change("6-digit code","123456");click("Unlock");
-  await screen.findByText("Audit log");
+  await screen.findByRole("button",{name:"Companies"});
   return calls;
 }
 
@@ -45,7 +45,7 @@ it("keeps both finance tabs out of Operations",async()=>{
 
 it("loads private reports, without converting missing expenses into profit",async()=>{
   const calls=await unlock();
-  click("Financial Overview");
+  fireEvent.click(screen.getByRole("button",{name:"Finance"}));
   await screen.findByText(/Portfolio profit is hidden/);
   expect(calls[0].init.headers).toHaveProperty("X-Platform-Proof","elevated");
   expect(calls[0].init.cache).toBe("no-store");
@@ -57,7 +57,8 @@ it("loads private reports, without converting missing expenses into profit",asyn
 
 it("reviews rates, compares a saved tariff and never assigns it",async()=>{
   const calls=await unlock();
-  click("Cost Management");
+  fireEvent.click(screen.getByRole("button",{name:"Finance"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Cost Management"}));
   await screen.findByText("Source or provider reference");
   change("Source or provider reference","Provider 1");
   change("Speech recognition · Per audio min","1.5");

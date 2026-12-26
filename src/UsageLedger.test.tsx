@@ -33,6 +33,7 @@ it("requires owner review, scopes the request, and keeps original measurements",
   vi.stubGlobal("fetch",vi.fn(async(url:string,init:RequestInit)=>{
     if(url.endsWith("/unlock"))return Response.json({proof:"owner",expiresAt:new Date(Date.now()+900000).toISOString()});
     if(url.endsWith("/directory"))return Response.json({role:"Owner",companies});
+    if(url.endsWith("/monitoring"))return Response.json([]);
     if(!url.includes("/companies/2/ledger"))throw Error("unexpected request");
     if(init.method==="PUT"){writes.push(init);return new Response(null,{status:204})}
     if(url.includes("source="))return Response.json({details:[],history:[]});
@@ -41,8 +42,10 @@ it("requires owner review, scopes the request, and keeps original measurements",
   render(<PlatformPage settings={settings} locale="en" access={{allowed:true,role:"Owner",enrolled:true}} onUnauthorized={vi.fn()}/>);
   edit("6-digit code","123456");
   fireEvent.click(screen.getByText("Unlock"));
+  fireEvent.click(await screen.findByRole("button",{name:"Usage"}));
   fireEvent.click(await screen.findByText("Usage Ledger"));
   expect(screen.queryByText(/Operator ·/)).toBeNull();
+  await screen.findByLabelText("Company");
   edit("Company","2");
   fireEvent.click(await screen.findByText("Details"));
   await screen.findByText("Billing correction");

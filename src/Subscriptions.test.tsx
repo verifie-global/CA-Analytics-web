@@ -54,7 +54,7 @@ it("lets an owner review terms before saving the correct company and version",as
   fill("6-digit code","123456");
   fireEvent.click(screen.getByText("Unlock"));
   fireEvent.click(await screen.findByText("Subscriptions"));
-  fireEvent.click(screen.getByText("Manage"));
+  fireEvent.click(await screen.findByText("Manage"));
   await screen.findByLabelText("Plan name");
   fill("Plan name","Pilot plan");
   fill("Contract reference","C-2");

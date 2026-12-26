@@ -9,7 +9,7 @@ type Assignment={version:number;startPeriod:number;createdAt:string;prices:Price
 type Company={analytics?:boolean;voice?:boolean;options?:Option[]|null;analyticsOnly?:boolean;id:number;name:string;currency?:string;isActive:boolean;eligible:boolean;current:number;next:number;
   version:number;contractVersion:number;history:Assignment[]};
 export type Catalog={services?:Definition[];models?:Model[];plans:Plan[];companies:Company[]};
-export type Props={data:Catalog;t:T;busy:boolean;save:(path:string,body:unknown)=>void;usage:(id:number)=>void;subscribe:(id:number)=>void};
+export type Props={data:Catalog;t:T;busy:boolean;save:(path:string,body:unknown)=>void;usage:(id:number)=>void;subscribe:(id:number,plan?:string)=>void;initialPage?:string;initialAssignment?:string;navigate?:(mode:string)=>void};
 type Editor={mode:"new"|"edit"|"copy"|"archive"|"assign";plan?:Plan};
 type Draft={name:string;category:string;currency:string;prices:Prices};
 type Target={companyId:number;version:number;contractVersion:number;startPeriod:number;overrides?:Prices};
@@ -89,7 +89,7 @@ function source(a:Assignment|undefined,data:Catalog,t:T){
     (a.customized?" · "+labels(t).custom:"");
 }
 
-function Assign({plan,close,data,busy,t,save}:Props&{plan:Plan;close:()=>void}){
+function Assign({plan,close,data,busy,t,save,subscribe}:Props&{plan:Plan;close:()=>void}){
   const l=labels(t);
   const [selected,choose]=useState<number[]>([]);
   const [custom,override]=useState<number[]>([]);
@@ -127,6 +127,8 @@ function Assign({plan,close,data,busy,t,save}:Props&{plan:Plan;close:()=>void}){
               <label className="tc-check"><input type="checkbox" disabled={!!reason||(!on&&selected.length>=100)} checked={on}
                 onChange={()=>{choose(toggle(selected,c.id));if(on)override(custom.filter(x=>x!==c.id));}}/> {c.name} · #{c.id}</label>
               <small>{reason || source(latest(c),data,t)}</small>
+              {c.isActive&&!c.eligible&&<button type="button" disabled={busy} onClick={()=>subscribe(c.id,plan.planId)}>
+                {t("Set up subscription","Կարգավորել բաժանորդագրությունը","Настроить подписку")}</button>}
             </div>
             {on && <><div className="pa-row">
               <label>{l.effective}<select name={"start"+c.id} defaultValue={c.next}>
@@ -163,13 +165,17 @@ function matches(value:string,q:string){return value.toLowerCase().includes(q.tr
 export function TariffManagement(props:Props){
   const {t,data,busy,save,usage,subscribe}=props;
   const l=labels(t);
-  const [editor,open]=useState<Editor>();
+  const [editor,open]=useState<Editor|undefined>(()=>{
+    const plan=data.plans.find(p=>p.planId===props.initialAssignment);
+    return plan&&!plan.archived&&!plan.prices.quoteOnly?{mode:"assign",plan}:undefined;
+  });
   const [search,filter]=useState("");
-  const [mode,setMode]=useState("catalog");
+  const [mode,localMode]=useState(props.initialPage||"catalog");
+  const setMode=(next:string)=>props.navigate?props.navigate(next):localMode(next);
   const plans=data.plans.filter((p,i)=>data.plans.findIndex(x=>x.planId===p.planId)===i)
     .sort((a,b)=>a.name.localeCompare(b.name));
   const shown=plans.filter(p=>p.archived===(mode==="archive")&&matches(p.name+" "+p.category+" "+p.currency,search));
-  const close=()=>open(undefined);
+  const close=()=>props.initialAssignment&&props.navigate?props.navigate("catalog"):open(undefined);
   const selected=editor?.plan;
   if(editor?.mode==="assign"&&selected)return <div className="cm tc"><Assign {...props} plan={selected} close={close}/></div>;
   if(editor?.mode==="archive"&&selected)return <div className="cm tc"><section className="tc-card">
@@ -184,7 +190,7 @@ export function TariffManagement(props:Props){
   const sections=[["catalog",t("Tariffs","Սակագներ","Тарифы")],["services",t("Add-ons","Լրացուցիչ ծառայություններ","Дополнения")],
     ["compare",t("Tariff Comparison","Սակագների համեմատություն","Сравнение тарифов")],
     ["requests",t("Activation requests","Ակտիվացման հարցումներ","Запросы на подключение")+" · "+pending]];
-  const nav=<div className="pa-actions">{sections.map(([key,title])=><button key={key} aria-pressed={mode===key||(key==="catalog"&&["archive","companies"].includes(mode))}
+  const nav=<div className="aw-local">{sections.map(([key,title])=><button key={key} aria-pressed={mode===key||(key==="catalog"&&["archive","companies"].includes(mode))}
     disabled={busy} onClick={()=>{setMode(key);filter("");}}>{title}</button>)}</div>;
   if(mode==="services"||mode==="compare"||mode==="requests")return <div className="cm tc">{nav}
     {mode==="services"?<ServiceLibrary key={data.services?.length} {...props}/>:mode==="compare"?<Comparison plans={plans} data={data} t={t}/>:<Decisions {...props}/>}</div>;
@@ -221,17 +227,27 @@ export function TariffManagement(props:Props){
           <b>v{a.version} · {month(a.startPeriod)} · {source(a,data,t)}</b>
           <small>{new Date(a.createdAt).toLocaleString()}</small>
           <RateSummary p={a.prices} t={t} currency={a.currency}/><Features offers={a.prices.bundle} t={t} currency={a.currency}/></div>)}</details>}
-    </article>):shown.map(p=>{
+    </article>):!!shown.length&&<div className="aw-catalog">
+      <div className="aw-catalog-row aw-head">
+        <span>{t("Tariff","Սակագին","Тариф")}</span><span>{t("Monthly fee","Ամսավճար","Абонплата")}</span>
+        <span>{t("Add-ons","Լրացումներ","Дополнения")}</span><span>{t("Companies","Ընկերություններ","Компании")}</span>
+        <span>{t("Actions","Գործողություններ","Действия")}</span>
+      </div>
+      {shown.map(p=>{
       const versions=data.plans.filter(x=>x.planId===p.planId);
       const assigned=data.companies.filter(c=>latest(c)?.planId===p.planId||scheduled(c)?.planId===p.planId);
       const action=(key:"edit"|"archive"|"copy"|"assign")=><button className={key==="assign"?"pa-primary":""}
         disabled={busy} onClick={()=>open({mode:key,plan:p})}>{l[key]}</button>;
-      return <article className="tc-card" key={p.planId}>
-        <div className="pa-row"><div><h3>{p.name} <span className="pa-badge">{p.category}</span></h3>
+      return <article className="aw-plan" key={p.planId}>
+        <div className="aw-catalog-row"><div><b>{p.name}</b> <span className="pa-badge aw-muted">{p.category}</span>
           <small>{p.currency} · v{p.revision} · {new Date(p.createdAt).toLocaleDateString()}</small></div>
+          <span>{p.prices.quoteOnly?t("Quote","Ըստ առաջարկի","По запросу"):p.prices.activeMonthFee.toLocaleString()+" "+p.currency}</span>
+          <span>{p.prices.bundle?.filter(o=>o.mode==="included").length??0} {t("included","ներառված","включено")}</span>
+          <span data-label={t("Companies","Ընկերություններ","Компании")}>{assigned.length||t("Unassigned","Չնշանակված","Не назначен")}</span>
           <div className="pa-actions">{!p.archived&&action("edit")}{action("copy")}{!p.archived&&<>{action("archive")}{!p.prices.quoteOnly&&action("assign")}</>}</div></div>
+        <details className="aw-plan-details"><summary>{t("Rates & add-ons","Գներ և լրացումներ","Ставки и дополнения")}</summary>
         <RateSummary p={p.prices} currency={p.currency} t={t}/>
-        <Features offers={p.prices.bundle} t={t} currency={p.currency}/>
+        <Features offers={p.prices.bundle} t={t} currency={p.currency}/></details>
         <div className="tc-pair">
           <details><summary>{l.history} · {versions.length}</summary>
             {versions.map(v=><div className="tc-revision" key={v.revision}>
@@ -245,6 +261,6 @@ export function TariffManagement(props:Props){
               {scheduled(c)?.planId===p.planId&&<small>{l.next} · {month(c.next)} · {source(scheduled(c),data,t)}</small>}</div>)}</details>
         </div>
       </article>;
-    })}
+    })}</div>}
   </div>;
 }

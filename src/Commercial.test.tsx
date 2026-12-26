@@ -16,6 +16,7 @@ it("requires review and schedules a company-specific tariff with the current con
   const writes:RequestInit[]=[];
   vi.stubGlobal("fetch",vi.fn(async(url:string,init:RequestInit)=>{
     if(url.endsWith("/unlock"))return Response.json({proof:"session",expiresAt:new Date(Date.now()+900000).toISOString()});
+    if(url.endsWith("/companies/2/subscription"))return Response.json({companyId:2,status:"active",version:1,history:[],usage:{period:202612,uploads:0,audioMs:0}});
     if(url.endsWith("/directory"))return Response.json({role:"Owner",companies:[
       {id:1,name:"Operator",isActive:true,users:1,admins:1,createdAt:"2026-01-01"},
       {id:2,name:"Pilot",isActive:true,users:1,admins:1,createdAt:"2026-01-01"}]});
@@ -26,9 +27,10 @@ it("requires review and schedules a company-specific tariff with the current con
   render(<PlatformPage settings={settings} locale="en" access={{allowed:true,role:"Owner",enrolled:true}} onUnauthorized={vi.fn()}/>);
   change("6-digit code","123456");
   fireEvent.click(screen.getByText("Unlock"));
-  fireEvent.click(await screen.findByText("Tariffs & usage"));
+  fireEvent.click(await screen.findByRole("button",{name:"Open"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Tariffs & usage"}));
   expect(screen.queryByText(/Operator ·/)).toBeNull();
-  change("Company name","2");
+  expect((screen.getByLabelText("Switch company") as HTMLSelectElement).value).toBe("2");
   fireEvent.click(await screen.findByText("Set tariff"));
   change("Rate per audio minute","1.75");
   change("Rate per voice unit","3");

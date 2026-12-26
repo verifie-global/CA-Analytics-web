@@ -97,7 +97,7 @@ export function ServiceLibrary({data,t,busy,save}:Props){
         <small>{price(d,d.currency,t)} · {d.active?l.active:l.unavailable}</small>
         <small>{l.fixedCost} {num(d.fixedCost)} · {l.cost} {num(d.cost)}</small></div>
         <button disabled={busy} onClick={()=>start(d)}>{t("Edit","Խմբագրել","Изменить")}</button></div>)}
-      {!list.some(d=>d.code===k)&&<div><button disabled={busy} onClick={()=>{start();setCode(k);setUnit(units[k][0]);}}>{title} · {l[k]}</button></div>}
+      {!list.some(d=>d.code===k)&&<div className="pa-row"><small>{t("Unpriced","Գին սահմանված չէ","Цена не задана")}</small><button disabled={busy} onClick={()=>{start();setCode(k);setUnit(units[k][0]);}}>{t("Set price","Սահմանել գին","Задать цену")} · {l[k]}</button></div>}
     </article>)}</>;
 }
 
@@ -187,7 +187,7 @@ export function Decisions({data,busy,t,save}:Props){
     })}</>;
 }
 
-export function CustomerServices({bundle,settings,t,refresh}:{bundle:Bundle;settings?:AppSettings;t:T;refresh?:()=>Promise<void>}){
+export function CustomerServices({bundle,settings,t,refresh,scope}:{scope?:{analytics:boolean;voice:boolean};bundle:Bundle;settings?:AppSettings;t:T;refresh?:()=>Promise<void>}){
   const l=labels(t);
   const [busy,wait]=useState(false);
   const [error,fail]=useState(false);
@@ -201,6 +201,27 @@ export function CustomerServices({bundle,settings,t,refresh}:{bundle:Bundle;sett
       if(!res.ok)throw Error();
       await refresh?.();
     }catch{fail(true);}finally{wait(false);}
+  }
+  if(scope&&!settings){
+    const enabled=(code:string)=>code==="history"?scope.voice:scope.analytics;
+    const alerts=bundle.items.some(a=>a.offer.code==="alerts"&&a.active&&a.enabled);
+    return <section className="sub-extras"><h3>{t("Add-ons","Լրացումներ","Дополнения")} · {t("Tariff","Սակագին","Тариф")} v{bundle.tariff}</h3>
+      <small>{t("These settings belong to the assigned tariff. Access also requires an active subscription and user permissions.","Կարգավորումները սահմանվում են սակագնով։ Պահանջվում են նաև ակտիվ բաժանորդագրություն և օգտատիրոջ իրավունքներ։","Настройки заданы тарифом. Для доступа также нужны активная подписка и права пользователя.")}</small>
+      <div className="aw-bundle aw-head"><b>{t("Feature","Գործառույթ","Функция")}</b><b>{t("In tariff","Սակագնում","В тарифе")}</b>
+        <b>{t("Company setting","Ընկերության կարգավորում","Настройка компании")}</b><b>{t("Product access","Հասանելիություն","Доступ")}</b></div>
+      {Object.keys(units).map(code=>{
+        const a=bundle.items.find(item=>item.offer.code===code);
+        const missing=!enabled(code)?parent(code):code==="churn"&&!alerts?l.alerts:"";
+        const on=!!a?.active&&a.enabled&&!missing;
+        return <div className="aw-bundle" key={code}><div><b>{a?.offer.name||l[code]}</b>
+          {missing&&<small>{t("Requires","Պահանջվում է","Требуется")} {missing}</small>}
+          {a?.offer.mode==="optional"&&<small>{price(a.offer,bundle.currency,t)}</small>}</div>
+          <span>{a?l[a.offer.mode]:l.unavailable}</span>
+          <span>{a?.status==="request"?l.request:a?.offer.mode==="included"?t("Use tariff","Ըստ սակագնի","По тарифу"):a?.active?l.active:"—"}</span>
+          <span className={"pa-badge "+(on?"active":"aw-muted")}>{on?t("Enabled","Միացված","Включено"):t("Disabled","Անջատված","Отключено")}</span>
+        </div>;
+      })}
+    </section>;
   }
   return <section className="sub-extras">
     <h3>{t("Add-ons","Լրացուցիչ ծառայություններ","Дополнения")}</h3>
@@ -261,16 +282,52 @@ export function Projection({p,data,currency,t,usage}:{p:Prices;data:Catalog;curr
   </div>;
 }
 export function Comparison({plans,data,t}:{plans:Plan[];data:Catalog;t:T}){
+  const active=plans.filter(p=>!p.archived);
+  const [currency,selectCurrency]=useState(active[0]?.currency||"AMD");
+  const options=active.filter(p=>p.currency===currency);
+  const [selected,choose]=useState(options.slice(0,3).map(p=>p.planId));
   const [usage,set]=useState([1000,0,0,334,0,0]);
-  const titles=[t("Audio minutes","Աուդիո րոպեներ","Минуты аудио"),t("AI minutes","ԱԲ րոպեներ","Минуты ИИ"),
-    t("Sessions / outcomes","Սեսիաներ / արդյունքներ","Сессии / результаты"),t("Calls","Զանգեր","Звонки"),labels(t).workflows,labels(t).alerts];
-  return <><div className="sub-editor"><div className="sub-grid">{usage.map((n,i)=><label key={i}>{titles[i]}
-    <input type="number" min="0" max="1000000000" value={n} onChange={e=>set(usage.map((x,j)=>i===j?Math.min(1e9,Math.max(0,Math.floor(Number(e.target.value)))):x))}/></label>)}</div></div>
-    <small>{t("Compare monthly billable units. Only included add-ons count here. Adjust usage for your customer mix.",
-      "Համեմատեք ամսական վճարովի միավորները։ Հաշվվում են միայն ներառված ծառայությունները։","Сравните расчётные единицы за месяц. Учтены только включённые услуги.")}</small>
-    <div className="svc-compare">{plans.filter(p=>!p.archived).map(p=><article className="tc-card" key={p.planId}>
-      <h3>{p.name} · {p.currency}</h3>
-      <small>{labels(t).fee} {num(p.prices.activeMonthFee)} · {p.prices.analyticsIncluded} min · {num(p.prices.analyticsRate)}/min · {p.prices.voiceIncluded} {p.prices.voiceUnit} · {num(p.prices.voiceRate)}/{p.prices.voiceUnit}</small>
-      <Projection p={p.prices} data={data} currency={p.currency} t={t} usage={usage}/><Features offers={p.prices.bundle} t={t} currency={p.currency}/>
-    </article>)}</div></>;
+  const [diff,only]=useState(false);
+  const l=labels(t);
+  const titles=[t("Audio minutes","Աուդիո րոպեներ","Аудиоминуты"),t("AI minutes","AI րոպեներ","Минуты ИИ"),
+    t("Sessions / outcomes","Սեանսներ / արդյունքներ","Сеансы / результаты"),t("Calls","Զանգեր","Звонки"),l.workflows,l.alerts];
+  const picked=options.filter(p=>selected.includes(p.planId));
+  const [audio,voice,sessions,calls,runs,alerts]=usage;
+  const estimates=picked.map(p=>estimate(p.prices,currency,data,audio,voice,sessions,calls,runs,alerts));
+  const missing=t("No cost data","Ծախսերի տվյալներ չկան","Нет данных о расходах");
+  const quote=t("Quotation required","Ըստ առաջարկի","По запросу");
+  const rows:[string,string[]][]=[
+    [l.fee,picked.map(p=>p.prices.quoteOnly?quote:money(p.prices.activeMonthFee))],
+    [titles[0]+" · "+l.included,picked.map(p=>num(p.prices.analyticsIncluded))],
+    [l.rate+" · "+l.minute,picked.map(p=>p.prices.quoteOnly?quote:num(p.prices.analyticsRate))],
+    ["Voice Agents",picked.map(({prices:p})=>p.analyticsOnly?l.unavailable:p.quoteOnly?quote:num(p.voiceIncluded)+" + "+num(p.voiceRate)+" / "+p.voiceUnit)],
+    ...Object.keys(units).filter(k=>picked.some(p=>p.prices.bundle?.some(o=>o.code===k))).map((k):[string,string[]]=>[l[k],picked.map(p=>{
+      const o=p.prices.bundle?.find(o=>o.code===k);
+      return o?l[o.mode]+(o.mode==="optional"?" · "+price(o,currency,t):""):l.unavailable;
+    })]),
+    [t("Base cost","Հիմնական ծախս","Базовая себестоимость"),estimates.map(x=>x.baseCost==null?missing:money(x.baseCost))],
+    [t("Add-on cost","Լրացումների ծախս","Себестоимость дополнений"),estimates.map(x=>x.extraCost==null?missing:money(x.extraCost))],
+    [t("Profit","Շահույթ","Прибыль"),estimates.map((x,i)=>picked[i].prices.quoteOnly?quote:x.profit==null?missing:money(x.profit))],
+    [t("Margin","Մարժա","Маржа"),estimates.map(x=>x.margin==null?"—":money(x.margin)+"%")],
+    [t("Monthly estimate before tax","Ամսական գնահատում առանց հարկի","Оценка за месяц без налогов"),estimates.map((x,i)=>picked[i].prices.quoteOnly?quote:money(x.revenue))]
+  ];
+  if(!active.length)return <p className="pa-hint">{t("No active tariffs.","Գործող սակագներ չկան։","Нет активных тарифов.")}</p>;
+  return <section className="aw-compare">
+    <div className="pa-row"><h2>{t("Compare up to three tariffs","Համեմատեք մինչև երեք սակագին","Сравните до трёх тарифов")}</h2>
+      <select aria-label={t("Currency","Արժույթ","Валюта")} value={currency} onChange={e=>{
+        selectCurrency(e.target.value);choose(active.filter(p=>p.currency===e.target.value).slice(0,3).map(p=>p.planId));
+      }}>{[...new Set(active.map(p=>p.currency))].map(k=><option key={k}>{k}</option>)}</select></div>
+    <div className="aw-plans">{options.map(p=><label className="tc-check" key={p.planId}>
+      <input type="checkbox" checked={selected.includes(p.planId)} disabled={selected.length>=3&&!selected.includes(p.planId)}
+        onChange={e=>choose(e.target.checked?[...selected,p.planId]:selected.filter(id=>id!==p.planId))}/>{p.name}</label>)}</div>
+    <details className="sub-editor"><summary>{t("Adjust usage","Փոխել օգտագործումը","Изменить объёмы")} · {num(audio)} {titles[0]} · {num(calls)} {titles[3]}</summary>
+      <div className="sub-grid">{usage.map((n,i)=><label key={i}>{titles[i]}
+        <input type="number" min="0" max="1000000000" value={n} onChange={e=>set(usage.map((x,j)=>i===j?Math.min(1e9,Math.max(0,Math.floor(Number(e.target.value)))):x))}/></label>)}</div>
+    </details>
+    <div className="pa-row"><small>{t("Before tax. Optional services are excluded.","Առանց հարկի և ընտրովի ծառայությունների։","Без налога и дополнительных опций.")} · {currency}</small>
+      <label className="tc-check"><input type="checkbox" checked={diff} onChange={e=>only(e.target.checked)}/>{t("Differences only","Միայն տարբերությունները","Только различия")}</label></div>
+    {!!picked.length&&<div className="aw-matrix" tabIndex={0}><table><thead><tr><th>{currency}</th>{picked.map(p=><th key={p.planId} scope="col">{p.name}</th>)}</tr></thead>
+      <tbody>{rows.map(([title,values],i)=>diff&&picked.length>1&&new Set(values).size===1&&i<rows.length-1?null:
+        <tr key={title}><th scope="row">{title}</th>{values.map((v,j)=><td key={j}>{v}</td>)}</tr>)}</tbody></table></div>}
+  </section>;
 }
