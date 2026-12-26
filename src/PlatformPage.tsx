@@ -635,6 +635,11 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
           view={finance.cost} companies={list} t={t} busy={busy} query={finance.query} saved={!!finance.saved}
           change={q=>goFinance("costs",q)} overview={()=>goFinance("finance",{...finance.query,period:Math.min(defaultFinance().period,finance.query.period)})}
           compare={(values,done)=>void run(async()=>done(await call<Parameters<typeof done>[0]>(settings,"/finance/compare",proof,{...finance.query,...values})))}
+          saveAddon={values=>void run(async()=>{
+            const {companyId,currency,period}=finance.query;
+            await call(settings,"/finance/addons",proof,{...values,companyId,currency,period},"PUT");
+            await loadFinance("costs",finance.query,true);
+          })}
           save={values=>void run(async()=>{
             await call(settings,"/finance/costs",proof,values,"PUT");
             await loadFinance("costs",finance.query,true);

@@ -55,3 +55,30 @@
 .fn .fn-lines>div{grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem}.fn-lines>div>:first-child{grid-column:1/-1}
 .pa .fn-lines input{padding:.55rem .25rem}.pa .fn .fn-trend small{font-size:.68rem}.fn .fn-trend{gap:.2rem}
 .fn-pair section:has(.fn-item){max-height:none}.pa .fn .pa-actions,.fn-filters label,.pa .fn-filters select{width:100%;max-width:100%}.fn-filters{display:grid;grid-template-columns:1fr 1fr;align-items:end}}
+
+.ac-panel .ac-item{border-top:1px solid var(--line)}
+.pa .ac-panel .ac-row{display:grid;grid-template-columns:minmax(0,1.45fr) repeat(3,minmax(0,1fr)) 1rem;align-items:center;gap:.7rem;width:100%;text-align:left;padding:.78rem .6rem}
+.pa .ac-panel button.ac-row{border:0;box-shadow:none;background:transparent;color:inherit;white-space:normal;line-height:1.45;font-size:.84rem}
+.pa .ac-panel button.ac-row:hover,.pa .ac-panel button.ac-row[aria-expanded=true]{background:#f4f8ff;color:#235fbd}
+.pa .ac-panel .ac-row i{font-size:1.15rem;color:#2463ca;font-style:normal}
+.ac-row span{text-align:right}
+.pa .ac-panel .ac-row small{display:none}
+.ac-head{font-size:.75rem;color:#536982}
+.ac-head b:not(:first-child){text-align:right}
+.ac-detail,.ac-version,.ac-sources,.pa .fn form.ac-entry{display:grid;grid-template-columns:minmax(0,1fr);gap:.7rem;min-width:0}
+.ac-detail{background:#f8fafe;padding:1rem;border-radius:12px;margin:.25rem 0 .85rem}
+.ac-sources>div{display:flex;flex-wrap:wrap;gap:.4rem 1rem;justify-content:space-between;font-size:.8rem}
+.ac-version{border-top:1px solid var(--line);padding:.7rem 0;gap:.3rem}
+.ac-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:.8rem;align-items:end}
+.pa .ac-fields label,.pa .ac-fields input{min-width:0;width:100%;font-size:.8rem}
+.pa .ac-entry label.ac-switch{display:flex;align-items:center;gap:.5rem}
+.pa .ac-switch input{width:auto}
+@media(max-width:760px){
+.pa .ac-panel .ac-head{display:none}
+.pa .ac-panel button.ac-row{grid-template-columns:repeat(3,minmax(0,1fr));position:relative;padding:.75rem .3rem}
+.ac-row b{grid-column:1/-1;padding-right:2rem}
+.ac-row i{position:absolute;top:.6rem;right:.4rem}
+.ac-row span{text-align:left}
+.pa .ac-panel .ac-row small{display:block;font-size:.7rem}
+.ac-detail{padding:.65rem}
+}

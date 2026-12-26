@@ -1,5 +1,6 @@
 import {useState,type FormEvent} from "react";
 import {month} from "./Commercial";
+import {AddOnCosts,type AddOnPanel} from "./AddOnCosts";
 import "./finance.css";
 
 type T=(en:string,hy:string,ru:string)=>string;
@@ -14,7 +15,7 @@ export type FinanceReport={period:number;currency:string;asOf:string;rows:Row[];
   forecast:number|null;missing:number;actual:number;costs:number|null;profit:number|null;grossMargin:number|null};
 type Line={code:string;analytics:number;voice:number;fixed:number};
 type Version={companyId:number;period:number;revision:number;label:string;lines:Line[];createdAt:string;actorId:number};
-export type CostView={companyId:number;currency:string;period:number;kind:string;revision:number;codes:string[];
+export type CostView={addons?:AddOnPanel|null;companyId:number;currency:string;period:number;kind:string;revision:number;codes:string[];
   effective:Version|null;versions:Version[]};
 export type FinanceQuery={companyId:number;currency:string;period:number;kind:string};
 type Result={cost:Values|null;plans:{name:string;revision:number;voiceUnit:string;totalCost?:number|null;revenue:number;profit:number|null;margin:number|null}[]};
@@ -152,7 +153,7 @@ export function FinancialOverview(props:Base&{report:FinanceReport;exportFile:()
           <button className="fn-row" aria-expanded={selected===c.companyId} onClick={()=>expand(selected===c.companyId?undefined:c.companyId)}>
             <span><b>{selected===c.companyId?"−":"+"} {c.name}</b><small>{l[c.source]} · #{c.companyId}</small></span>
             <span><small>{l.revenue}</small>{display(c.revenue)}</span>
-            <span><small>{l.cost}</small>{display(c.costs?.total)}<em>{c.costSource==="actual"?l.actual:c.costSource?l.rates:l.missing}</em></span>
+            <span><small>{l.cost}</small>{display(c.costs?.total)}<em>{!c.costs?l.missing:c.costSource==="actual"?l.actual:l.rates}</em></span>
             <strong className={tone(c.profit)}><small>{l.profit}</small>{display(c.profit)}</strong>
             <span className={tone(c.margin)}><small>{l.margin}</small>{pct(c.margin)}</span>
           </button>
@@ -229,7 +230,7 @@ function ReadLines({lines,t}:{lines:Line[];t:T}){
 }
 
 export function CostManagement(props:Base&{view:CostView;companies:{id:number;name:string}[];saved:boolean;
-  save:(v:object)=>void;compare:(v:object,done:(r:Result)=>void)=>void;overview:()=>void}){
+  saveAddon:(v:object)=>void;save:(v:object)=>void;compare:(v:object,done:(r:Result)=>void)=>void;overview:()=>void}){
   const {t,view:v,busy,save}=props,l=labels(t);
   const actual=v.kind==="actual";
   const last=v.versions[0]||(!actual?v.effective:null);
@@ -247,6 +248,13 @@ export function CostManagement(props:Base&{view:CostView;companies:{id:number;na
     <div className="pa-row"><h2>{l.manage} · {v.currency}</h2><button disabled={busy} onClick={props.overview}>{l.title}</button></div>
     <Filters {...props} companies={props.companies}/>
     {props.saved&&<p role="status" className="pa-hint">{t("Cost version saved.","Ծախսերը պահպանված են։","Версия затрат сохранена.")}</p>}
+    {v.companyId===1?<div className="pa-hint">{t("Select a customer to view add-on costs and model usage.",
+      "Հավելումների ծախսերն ու մոդելների օգտագործումը տեսնելու համար ընտրեք ընկերություն։",
+      "Выберите компанию для просмотра расходов по дополнениям и использования моделей.")}</div>:
+      v.addons?<AddOnCosts t={t} currency={v.currency} panel={v.addons} busy={busy} save={props.saveAddon}/>:
+      <small>{t("Add-on costs require a customer contract, its currency and a current or past month.",
+        "Ընտրեք պայմանագիր ունեցող ընկերություն, պայմանագրի արժույթը և ընթացիկ կամ անցած ամիսը։",
+        "Расходы доступны для компании с договором в валюте договора за текущий или прошедший месяц.")}</small>}
     <section>
       <div className="pa-row"><h3>{scope} · {month(v.period)}</h3>
         <span className="pa-badge">{actual?l.actual:v.companyId===1?l.default:l.override}</span></div>

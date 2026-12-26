@@ -141,12 +141,11 @@ export function Settlement({id,initial,settings,proof,t}:{id:number;initial:numb
   const [month,select]=useState(initial),[result,set]=useState<Check>(),[busy,wait]=useState(false),[error,fail]=useState(false);
   const [operation,choose]=useState("refund"),[amount,change]=useState("");
   const url=settings.baseUrl.replace(/\/+$/,"")+"/api/platform/companies/"+id+"/collections/check";
-  async function send(cost?:{code:string;revision:number;cost:number}){
+  async function send(){
     wait(true);fail(false);
     const post=(body:unknown)=>fetch(url,{method:"POST",cache:"no-store",redirect:"error",
       headers:{Authorization:"Bearer "+settings.accessToken,"Content-Type":"application/json","X-Platform-Proof":proof},body:JSON.stringify(body)});
     try{
-      if(cost&&!(await post({action:"cost",period:month,...cost})).ok)throw Error();
       const r=await post({action:"preview",period:month,operation,amount:operation==="refund"?Number(amount):0});
       if(!r.ok)throw Error();
       set(await r.json());
@@ -171,13 +170,11 @@ export function Settlement({id,initial,settings,proof,t}:{id:number;initial:numb
         <button onClick={()=>download("SIMULATION-eInvoice-"+month,sim.eInvoiceDraft)}>e-Invoice · {sim.fiscal} ↓</button></div></>:
         <small>{t("No billable snapshot for this month.","Այս ամսվա համար հաշիվ չկա։","За месяц нет расчёта.")}</small>}
       {result.services.length>0&&<><h4>{t("Actual monthly cost by service","Փաստացի ամսական ծախս","Фактические расходы за месяц")}</h4>
-      <small>{t("Enter incremental costs only. A company-wide actual cost takes precedence.","Մուտքագրեք միայն հավելյալ ծախսերը։ Ընդհանուր փաստացի ծախսն առաջնահերթ է։","Только дополнительные расходы. Общие фактические расходы имеют приоритет.")}</small></>}
-      {result.services.map(o=><form className="pa-row" key={month+o.code+o.revision} onSubmit={e=>{
-        e.preventDefault();const cost=Number(new FormData(e.currentTarget).get("cost"));
-        if(window.confirm(o.name+" · "+number(cost)+" "+result.currency+"?"))void send({code:o.code,cost,revision:o.revision});
-      }}><label>{o.name} · {number(o.used)} {o.unit}<input type="number" required step=".01" min="0" name="cost" defaultValue={o.cost??""} placeholder={result.currency}/></label>
-        <small>{o.cost!=null&&o.used>0?number(o.cost/o.used)+" "+result.currency+" / "+o.unit:"—"}</small>
-        <button disabled={busy}>{t("Save cost","Պահպանել ծախսը","Сохранить расход")}</button></form>)}
+      <small>{t("Record supplier costs in Finance → Cost Management for this company and month.",
+        "Մուտքագրեք ծախսերը Ֆինանսներ → Ծախսերի կառավարում բաժնում՝ ըստ ընկերության և ամսվա։",
+        "Внесите затраты в разделе Финансы → Управление затратами, выбрав компанию и месяц.")}</small></>}
+      {result.services.map(o=><div className="pa-row" key={o.code}>
+        <span>{o.name} · {number(o.used)} {o.unit}</span><b>{o.cost==null?"—":number(o.cost)+" "+result.currency}</b></div>)}
     </>}
   </details>;
 }
