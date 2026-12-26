@@ -8,7 +8,7 @@ import {InvitationActivation} from "./InvitationActivation";
 afterEach(()=>{cleanup();vi.unstubAllGlobals()});
 
 it("previews without sending and submits the group and MFA once",async()=>{
-  const calls=vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+  const calls=vi.fn(async(input:RequestInfo|URL,_init?:RequestInit)=>{
     if(String(input).endsWith("/preview"))return Response.json({subject:"Your invitation",html:"<b>Test</b>"});
     if(String(input).endsWith("/send"))return Response.json({id:"sample"});
     return Response.json({company:"Example",groups:[{id:"abc",name:"Support"}],rows:[]});
