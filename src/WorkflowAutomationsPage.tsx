@@ -342,6 +342,7 @@ export function WorkflowAutomationsPage({
   const mail = mailText[locale];
   const canReadCalls = permits(settings, "calls");
   const canEdit = canReadCalls && permits(settings, "workflows", "write");
+  const canUseQa = permits(settings, "qaReviews");
   const canEditAlerts = canEdit && permits(settings, "alerts.notifications", "write");
   const canManage = (destination: WorkflowDestination) =>
     destination.eventType === alertEvent ? canEditAlerts : canEdit;
@@ -1224,8 +1225,7 @@ export function WorkflowAutomationsPage({
                   ["maxSatisfactionScore", "Max satisfaction score"],
                   ["minFriendlinessScore", "Min friendliness score"],
                   ["maxFriendlinessScore", "Max friendliness score"],
-                  ["minQaScore", "Min QA score"],
-                  ["maxQaScore", "Max QA score"],
+                  ...(canUseQa ? [["minQaScore", "Min QA score"], ["maxQaScore", "Max QA score"]] : []),
                 ].map(([key, label]) => (
                   <label key={key}>
                     <span className="qa-field-label">{label}</span>
@@ -1242,7 +1242,7 @@ export function WorkflowAutomationsPage({
                     />
                   </label>
                 ))}
-                <label>
+                {canUseQa && <label>
                   <span className="qa-field-label">QA applicable</span>
                   <select
                     value={draft.filters.qaApplicable == null ? "any" : draft.filters.qaApplicable ? "yes" : "no"}
@@ -1257,7 +1257,7 @@ export function WorkflowAutomationsPage({
                     <option value="yes">Yes</option>
                     <option value="no">No</option>
                   </select>
-                </label>
+                </label>}
                 <label>
                   <span className="qa-field-label">Call direction</span>
                   <select
@@ -1287,7 +1287,7 @@ export function WorkflowAutomationsPage({
                   ["includeRedactedTranscript", "Include redacted transcript"],
                   ["includeAnalysisJson", "Include analysis fields"],
                   ["includeDiarization", "Include speaker diarization"],
-                  ["includeQaEvaluationJson", "Include QA evaluation"],
+                  ...(canUseQa ? [["includeQaEvaluationJson", "Include QA evaluation"]] : []),
                 ].map(([key, label]) => (
                   <label key={key} className="selection-toggle">
                     <input

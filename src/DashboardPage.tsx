@@ -338,9 +338,9 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
     type Row={label:string;n:number;filter:Partial<CallFilters>;note?:string;tone?:string};
     let rows:Row[]=[];
     if(k==="attention"){
-      if(data.critical!=null)rows.push({label:t("critical"),n:data.critical,filter:{alertSeverity:"critical",alertStatus:"active"},tone:"bad"});
-      if(data.overdue!=null)rows.push({label:t("overdue"),n:data.overdue,filter:{alertStatus:"overdue"},tone:"warn"});
-      if(data.contradictions!=null)rows.push({label:t("contradictions"),n:data.contradictions,filter:{onlyKnowledgeIssues:true}});
+      if(permits(settings,"alerts") && data.critical!=null)rows.push({label:t("critical"),n:data.critical,filter:{alertSeverity:"critical",alertStatus:"active"},tone:"bad"});
+      if(permits(settings,"alerts") && data.overdue!=null)rows.push({label:t("overdue"),n:data.overdue,filter:{alertStatus:"overdue"},tone:"warn"});
+      if(permits(settings,"knowledgeChecks") && data.contradictions!=null)rows.push({label:t("contradictions"),n:data.contradictions,filter:{onlyKnowledgeIssues:true}});
     }else if(k==="sentiment"||k==="processing"){
       const list:Metric[]=k==="sentiment"?["positive","neutral","negative"]:["completed","pending","failed"];
       rows=list.map((m,index)=>({label:t(m),n:value(current,m)??0,filter:drill(m),tone:["good",k==="sentiment"?"neutral":"muted","bad"][index]}));

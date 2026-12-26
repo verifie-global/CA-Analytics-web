@@ -153,6 +153,8 @@ export type CallDataAskRequest = {
 export type CallDataAskResponse = AskResponse;
 
 export type AppSettings = {
+  // Ephemeral company entitlements. Never restored from browser storage.
+  addOnAccess?: import("./AddOns").AddOnAccess;
   permissions?: import("./permissions").Permissions;
   baseUrl: string;
   companyId: string;
