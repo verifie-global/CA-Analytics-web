@@ -59,6 +59,7 @@ const labels: Record<string, readonly string[]> = {
   "agentStudio.phrases": ["Agent phrases", "Գործակալի արտահայտություններ", "Фразы агента"],
   "agentStudio.settings": ["Agent settings", "Գործակալի կարգավորումներ", "Настройки агента"],
   "agentStudio.history": ["Agent history", "Գործակալի պատմություն", "История агента"],
+  surveys: ["Survey Management", "Հարցումների կառավարում", "Управление опросами"],
   alerts: ["Alert Management", "Ահազանգերի կառավարում", "Управление оповещениями"],
   smtpSettings: ["SMTP email settings", "Էլ․ փոստի SMTP կարգավորումներ", "Настройки почты SMTP"],
   "alerts.rules": ["Alert rules", "Ահազանգերի կանոններ", "Правила оповещений"],

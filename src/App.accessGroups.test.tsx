@@ -45,7 +45,7 @@ function mount(route: string, role: "User" | "Admin", permissions: Record<string
       return Response.json({
         users: members ? [user] : [],
         components: ["calls", "qaProfile", "reports", "calls.details", "calls.upload", "audio", "users",
-          "users.groups", "agentStudio", "agentStudio.history"],
+          "users.groups", "agentStudio", "agentStudio.history", "surveys"],
         parents: { "calls.details": "calls", "calls.upload": "calls", "agentStudio.history": "agentStudio" },
         readOnlyComponents: ["users.groups", "agentStudio.history"],
         groups: [{ ...group, memberCount: 1, userIds: members ? [11] : [] }],
@@ -61,6 +61,43 @@ function mount(route: string, role: "User" | "Admin", permissions: Record<string
 afterEach(() => {
   cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals();
   window.history.replaceState({}, "", "/"); localStorage.clear(); sessionStorage.clear();
+});
+
+it("protects the survey route and does not fetch drafts without survey access", async () => {
+  const requests = mount("/surveys/", "User", { reports: "read" });
+  await screen.findByRole("heading", { name: "Permission denied" });
+  expect(within(screen.getByRole("navigation")).queryByRole("button", { name: "Surveys" })).toBeNull();
+  expect(requests.some(row => row.path.includes("/surveys"))).toBe(false);
+});
+
+it("lands a survey-only user on drafts at the site root", async () => {
+  mount("/", "User", { surveys: "write" });
+  await screen.findByRole("button", { name: "New survey" });
+  expect(window.location.pathname).toBe("/surveys");
+});
+
+it("opens surveys without call access and scopes reads to the authenticated company", async () => {
+  const requests = mount("/calls", "User", { surveys: "read" });
+  const nav = within(await screen.findByRole("navigation"));
+  fireEvent.click(await nav.findByRole("button", { name: "Surveys" }));
+  expect(window.location.pathname).toBe("/surveys");
+  await screen.findByText("No drafts yet");
+  expect(screen.queryByRole("button", { name: "New survey" })).toBeNull();
+  const reads = requests.filter(row => row.path.includes("/surveys"));
+  expect(reads.length).toBeGreaterThan(0);
+  expect(reads.every(row => row.method === "GET" && row.path.startsWith("/api/companies/8/surveys?"))).toBe(true);
+});
+
+it("allows administrators to grant surveys independently of calls", async () => {
+  const requests = mount("/admin/access-groups", "Admin");
+  fireEvent.click(await screen.findByRole("button", { name: "Create group" }));
+  fireEvent.change(screen.getByLabelText("Group name"), { target: { value: "Survey editors" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Survey Management · Read & write" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save group" }));
+  await screen.findByText("Group saved.");
+  expect(requests.find(row => row.method === "POST")?.body).toMatchObject({
+    permissions: { surveys: "write" },
+  });
 });
 
 it("creates a group in the authenticated company, keeps omitted grants empty, and selects a member", async () => {

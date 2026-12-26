@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { request } from "./api";
+import { SurveysPage } from "./SurveysPage";
+import type { Survey } from "./surveysApi";
+import type { AppSettings } from "./types";
+
+vi.mock("./api", () => ({ request: vi.fn() }));
+const api = vi.mocked(request);
+const settings: AppSettings = {
+  baseUrl: "https://example.test", companyId: "24", userId: 1, userRole: "User",
+  apiToken: "", accessToken: "test", permissions: { surveys: "write" },
+};
+const props = { settings, onUnauthorized: vi.fn() };
+const root = "/api/companies/24/surveys";
+const survey: Survey = {
+  id: "3316c400-aaaa-4000-bbbb-111111111111", status: "draft", version: 3, name: "Counter service",
+  description: "After a branch visit", defaultLanguage: "hy",
+  createdAt: "2026-01-05T09:31:00Z", updatedAt: "2026-01-08T12:00:00Z",
+};
+const page = { items: [survey], total: 1 };
+const empty = { items: [], total: 0 };
+const button = (name: string) => screen.getByRole("button", { name });
+const click = (name: string) => fireEvent.click(button(name));
+const confirm = (name: string) => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name }));
+const mutations = () => api.mock.calls.filter(call => call[2]?.method).map(call =>
+  [call[1], call[2]?.method, JSON.parse(String(call[2]?.body))]);
+const query = () => api.mock.calls.at(-1)?.[3];
+afterEach(() => { cleanup(); vi.resetAllMocks(); });
+
+describe("Survey workspace", () => {
+  it("checks access before fetching, allows inspection without write controls and clears details on company change", async () => {
+    api.mockResolvedValueOnce(page).mockResolvedValueOnce(empty);
+    const { rerender } = render(<SurveysPage {...props} settings={{ ...settings, permissions: {} }} />);
+    expect(api).not.toHaveBeenCalled();
+    const reader: AppSettings = { ...settings, permissions: { surveys: "read" } };
+    rerender(<SurveysPage {...props} settings={reader} />);
+    fireEvent.click(await screen.findByText(survey.name));
+    expect(screen.getByRole("dialog").textContent).toContain("Armenian");
+    for (const name of ["New survey", "Edit", "Archive"])
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    rerender(<SurveysPage {...props} settings={{ ...reader, companyId: "25" }} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(survey.name)).toBeNull();
+    await screen.findByText("No drafts yet");
+    expect(api.mock.calls.map(call => call[1])).toEqual([root, "/api/companies/25/surveys"]);
+  });
+
+  it("uses server-side paging, search and archive filters, dropping stale results", async () => {
+    api.mockResolvedValueOnce({ ...page, total: 26 }).mockResolvedValueOnce({ ...page, total: 26 })
+      .mockResolvedValueOnce(empty).mockResolvedValueOnce(page).mockResolvedValueOnce(empty);
+    render(<SurveysPage {...props} />);
+    await screen.findByText(survey.name);
+    expect(Object.fromEntries(query()!)).toEqual({ page: "1", size: "25", status: "draft" });
+    click("Next");
+    await screen.findByText(survey.name);
+    expect(query()?.get("page")).toEqual("2");
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "  branch  " } });
+    click("Search surveys");
+    await screen.findByText("No matching surveys");
+    expect(query()?.get("page")).toBe("1");
+    expect(query()?.get("q")).toBe("branch");
+    click("Clear search");
+    await screen.findByText(survey.name);
+    expect(query()?.has("q")).toBe(false);
+    click("Archived");
+    await screen.findByText("No archived surveys");
+    expect(query()?.get("status")).toBe("archived");
+    expect(api.mock.calls[0][2]?.signal?.aborted).toBe(true);
+  });
+
+  it("validates the draft and only submits survey metadata", async () => {
+    api.mockResolvedValueOnce(empty).mockResolvedValueOnce(survey).mockResolvedValueOnce(page);
+    render(<SurveysPage {...props} />);
+    await screen.findByText("No drafts yet");
+    click("New survey");
+    const name = screen.getByLabelText("Survey name");
+    expect(name.getAttribute("maxlength")).toBe("160");
+    fireEvent.change(name, { target: { value: "   " } });
+    expect(button("Save draft").hasAttribute("disabled")).toBe(true);
+    fireEvent.change(name, { target: { value: "  Counter service  " } });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "hy" } });
+    const description = screen.getByRole("textbox", { name: "Description" });
+    expect(description.getAttribute("maxlength")).toBe("1000");
+    fireEvent.change(description, { target: { value: survey.description } });
+    click("Save draft");
+    await screen.findByText(survey.name);
+    expect(mutations()).toEqual([[root, "POST", {
+      name: survey.name, description: survey.description, defaultLanguage: "hy",
+    }]]);
+  });
+
+  it("preserves edits on version conflict, blocks a stale retry and reloads the current version", async () => {
+    api.mockResolvedValueOnce(page).mockRejectedValueOnce({ status: 409 })
+      .mockResolvedValueOnce({ items: [{ ...survey, name: "Other change", version: 4 }], total: 1 });
+    render(<SurveysPage {...props} />);
+    await screen.findByText(survey.name);
+    click("Edit");
+    fireEvent.change(screen.getByLabelText("Survey name"), { target: { value: "My change" } });
+    click("Save changes");
+    await screen.findByRole("alert");
+    expect((screen.getByDisplayValue("My change") as HTMLInputElement).readOnly).toBe(true);
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(mutations()).toEqual([[root + "/" + survey.id, "PUT", {
+      name: "My change", description: survey.description, defaultLanguage: "hy", version: 3,
+    }]]);
+    click("Reload list");
+    await screen.findByText("Other change");
+  });
+
+  it.each(["archive", "restore"] as const)("confirms %s and sends the original version", async action => {
+    const restoring = action === "restore";
+    const label = restoring ? "Restore" : "Archive";
+    if (restoring) api.mockResolvedValueOnce(empty);
+    api.mockResolvedValueOnce(restoring ? { items: [{ ...survey, status: "archived" }], total: 1 } : page)
+      .mockResolvedValueOnce(survey).mockResolvedValueOnce(empty);
+    render(<SurveysPage {...props} />);
+    if (restoring) {
+      await screen.findByText("No drafts yet");
+      click("Archived");
+    }
+    await screen.findByText(survey.name);
+    if (restoring) expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    click(label);
+    click("Cancel");
+    expect(mutations()).toEqual([]);
+    click(label);
+    confirm(label);
+    await screen.findByText(restoring ? "No archived surveys" : "No drafts yet");
+    expect(mutations()).toEqual([[root + "/" + survey.id + "/" + action, "POST", { version: 3 }]]);
+  });
+
+  it("clears company data when write access is revoked", async () => {
+    api.mockResolvedValueOnce(page).mockRejectedValueOnce({ status: 403 });
+    render(<SurveysPage {...props} />);
+    await screen.findByText(survey.name);
+    click("Edit");
+    click("Save changes");
+    await screen.findByRole("alert");
+    expect(screen.queryByText(survey.name)).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: "New survey" })).toBeNull();
+  });
+
+  it("offers a retry on load failure and delegates an expired session to the shell", async () => {
+    api.mockRejectedValueOnce({ status: 500 }).mockRejectedValueOnce({ status: 401 });
+    render(<SurveysPage {...props} />);
+    await screen.findByRole("alert");
+    click("Try again");
+    await waitFor(() => expect(props.onUnauthorized).toHaveBeenCalledOnce());
+  });
+});

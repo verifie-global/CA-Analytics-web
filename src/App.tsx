@@ -3,6 +3,8 @@ import { CustomerBilling, billingTitle, billingHelp } from "./Billing";
 import { useProducts, ProductNotice, noAddOns } from "./Subscriptions";
 import { DashboardPage } from "./DashboardPage";
 import { AlertsPage } from "./AlertsPage";
+import { SurveysPage } from "./SurveysPage";
+import { surveyMessages } from "./surveyMessages";
 import { AlertBell, AlertFilters, AlertMarkers, alertLabel, useAlertMarkers } from "./AlertLinks";
 import { useStudioConfirm } from "./useStudioConfirm";
 import { AccessGroupsPage, UserManagementTabs } from "./AccessGroupsPage";
@@ -116,6 +118,7 @@ export type AppRoute =
   | "platform"
   | "billing"
   | "alerts"
+  | "surveys"
   | "dashboard"
   | "overview"
   | "agent-studio"
@@ -139,6 +142,7 @@ type AppNavKey =
   | "reports"
   | "record"
   | "alerts"
+  | "surveys"
   | "grid"
   | "demo"
   | "qa"
@@ -515,6 +519,7 @@ export const getRouteFromPath = (pathName: string, hash = ""): AppRoute => {
   }
 
   if (pathName === "/alerts" || pathName === "/alerts/") return "alerts";
+  if (pathName === "/surveys" || pathName === "/surveys/") return "surveys";
   if (pathName === "/settings/workflow-automations") {
     return "workflow-automations";
   }
@@ -1379,6 +1384,13 @@ const NavIcon = ({ name }: { name: AppNavKey }) => {
           {...common}
         />
       )}
+      {name === "surveys" && (
+        <g {...common}>
+          <path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3" />
+          <rect x="9" y="3" width="6" height="4" rx="1.5" />
+          <path d="m8 13 2.5 2.5L16 10" />
+        </g>
+      )}
       {name === "alerts" && (
         <path
           d="M18 9a6 6 0 0 0-12 0C6 16 3.5 16 3.5 17.5h17C20.5 16 18 16 18 9ZM10 21h4M12 2v1"
@@ -1810,6 +1822,7 @@ function App() {
     billing: canViewBilling,
     platform: !!platformAccess,
     alerts: canSeeAlerts,
+    surveys: read("surveys"),
     overview: canSeeCalls, dashboard: canSeeCalls, reports: read("reports"), "qa-profile": canConfigureQa || canOpenKnowledge,
     "workflow-automations": read("workflows"), "user-management": read("users"), "access-groups": admin || read("users.groups"), invitations: admin,
     "voice-connectors": read("voiceConnectors"), "text-connector-poc": read("textConnectors"),
@@ -1899,6 +1912,7 @@ function App() {
       route === "overview" ? "/dashboard" :
       route === "dashboard" ? "/calls" :
       route === "alerts" ? "/alerts" :
+      route === "surveys" ? "/surveys" :
       route === "agent-studio"
         ? "/agent-studio"
         : route === "dataset-studio"
@@ -1928,6 +1942,14 @@ function App() {
     window.history.pushState({}, "", nextPath);
     setCurrentRoute(route);
   };
+
+  useEffect(() => {
+    if (isAuthorized && !canSeeCalls && routeAllowed.surveys && currentRoute === "dashboard" &&
+        window.location.pathname === "/" && !window.location.search && !window.location.hash) {
+      window.history.replaceState({}, "", "/surveys");
+      setCurrentRoute("surveys");
+    }
+  }, [isAuthorized, canSeeCalls, routeAllowed.surveys, currentRoute]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...sessionSettings, permissions: undefined, addOnAccess: undefined }));
@@ -3812,6 +3834,12 @@ function App() {
       onClick: () => navigateTo("demo-call"),
     }] : []),
     {
+      key: "surveys",
+      label: surveyMessages(locale)("title"),
+      active: currentRoute === "surveys",
+      onClick: () => navigateTo("surveys"),
+    },
+    {
       key: "alerts",
       label: alertLabel(locale),
       active: currentRoute === "alerts",
@@ -3872,6 +3900,7 @@ function App() {
     billing: canViewBilling,
     platform: !!platformAccess,
     dashboard: canSeeCalls, grid: canSeeCalls, alerts: canSeeAlerts, record: canUpload,
+    surveys: routeAllowed.surveys,
     reports: routeAllowed.reports, "agent-studio": canManageStudio, dataset: showDatasetStudioMenu,
     demo: routeAllowed["demo-call"], qa: routeAllowed["qa-profile"], workflow: routeAllowed["workflow-automations"],
     processing: canManageProcessing, users: routeAllowed["user-management"] || routeAllowed["access-groups"],
@@ -4180,6 +4209,8 @@ function App() {
             onSave={handleSaveQaProfile}
             onSaveQaScoringSettings={handleSaveQaScoringSettings}
           />
+          ) : currentRoute === "surveys" ? (
+            <SurveysPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
           ) : currentRoute === "alerts" ? (
             <AlertsPage key={accessKey+(alertId ?? "all")} settings={settings} initialId={alertId}
               onOpenCall={openAlertCall} onUnauthorized={handleUnauthorizedSession}

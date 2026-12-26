@@ -1,0 +1,55 @@
+import { request } from "./api";
+import type { AppSettings, LocaleCode } from "./types";
+
+export type SurveyDraft = {
+  name: string;
+  description: string;
+  defaultLanguage: LocaleCode;
+};
+
+export type Survey = SurveyDraft & {
+  id: string;
+  status: "draft" | "archived";
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type SurveyList = { items: Survey[]; total: number };
+export type SurveyFilter = { status: Survey["status"]; page: number; q: string };
+export const surveyPageSize = 25;
+
+const root = (settings: AppSettings) =>
+  `/api/companies/${encodeURIComponent(settings.companyId)}/surveys`;
+
+export async function getSurveys(settings: AppSettings, filter: SurveyFilter, signal: AbortSignal) {
+  const query = new URLSearchParams({
+    status: filter.status, page: String(filter.page), size: String(surveyPageSize),
+  });
+  if (filter.q) query.set("q", filter.q);
+  const result = await request<SurveyList>(settings, root(settings), { signal, cache: "no-store" }, query);
+  if (!Array.isArray(result?.items) || !Number.isInteger(result.total) || result.total < 0)
+    throw new Error("Invalid survey list");
+  return result;
+}
+
+export function saveSurvey(settings: AppSettings, draft: SurveyDraft, original?: Survey) {
+  const path = original ? `${root(settings)}/${encodeURIComponent(original.id)}` : root(settings);
+  return request<Survey>(settings, path, {
+    method: original ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: draft.name.trim(), description: draft.description.trim(),
+      defaultLanguage: draft.defaultLanguage, version: original?.version,
+    }),
+  });
+}
+
+export function changeSurveyStatus(settings: AppSettings, survey: Survey) {
+  const action = survey.status === "draft" ? "archive" : "restore";
+  return request<Survey>(settings, `${root(settings)}/${encodeURIComponent(survey.id)}/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version: survey.version }),
+  });
+}
