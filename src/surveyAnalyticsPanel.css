@@ -1,0 +1,47 @@
+.sva-panel, .sva-controls { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.sva-controls {
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+}
+.sva-filter-row, .sva-caption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .85rem;
+  align-items: end;
+}
+.sva-filter-row label {
+  display: grid;
+  flex: 1 1 10rem;
+  min-width: 0;
+  gap: .35rem;
+  font-size: .8rem;
+  font-weight: 600;
+  color: var(--console-muted, #536075);
+}
+.sva-filter-row .sva-survey { flex: 2 1 15rem; }
+.sva-filter-row :is(select, input, button) { min-width: 0; min-height: 40px; }
+.sva-filter-row :is(select, input) {
+  width: 100%;
+  min-inline-size: 0;
+  font-size: var(--console-copy, .875rem);
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.sva-range label { max-width: 14rem; }
+.sva-caption {
+  border-top: 1px solid var(--line);
+  padding-top: .85rem;
+  color: var(--console-muted, #536075);
+  font-size: .825rem;
+  justify-content: space-between;
+  align-items: center;
+}
+@container (max-width: 44rem) {
+  .sva-filter-row label, .sva-filter-row .sva-survey, .sva-filter-row > button { flex: 1 1 11rem; }
+  .sva-range label { max-width: none; }
+  .sva-caption .sv-actions { width: 100%; }
+  .sva-caption button { flex: 1 1 auto; }
+  .sva-controls { padding: .85rem; }
+}

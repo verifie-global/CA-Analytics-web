@@ -10,6 +10,7 @@ import type { AppSettings, LocaleCode } from "./types";
 import "./surveys.css";
 
 const SurveyDesigner = lazy(() => import("./SurveyDesigner"));
+const SurveyAnalyticsPanel = lazy(() => import("./SurveyAnalyticsPanel"));
 const SurveyCollection = lazy(() => import("./SurveyCollection").then(m => ({ default: m.SurveyCollection })));
 
 type Props = { settings: AppSettings; onUnauthorized: () => void; onDirtyChange?: (dirty: boolean) => void };
@@ -145,7 +146,7 @@ export function SurveysPage(props: Props) {
   const write = permits(settings, "surveys", "write");
   const identity = [settings.baseUrl, settings.companyId, settings.userId, settings.accessToken, write,
     permits(settings, "surveyResponses"), permits(settings, "surveyCampaigns"), permits(settings, "surveyCampaigns", "write"),
-    permits(settings, "surveyFeedback"), permits(settings, "surveyFeedback", "write")];
+    permits(settings, "surveyFeedback"), permits(settings, "surveyFeedback", "write"), permits(settings, "exports")];
   return <Workspace key={JSON.stringify(identity)} {...props} write={write} />;
 }
 
@@ -153,6 +154,7 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
   const { locale } = useI18n();
   const t = surveyMessages(locale);
   const [session] = useState(settings);
+  const [analytics, setAnalytics] = useState(false);
   const unauthorized = useRef(onUnauthorized);
   unauthorized.current = onUnauthorized;
   const [filter, setFilter] = useState<SurveyFilter>({ status: "draft", page: 1, q: "" });
@@ -175,6 +177,7 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
   }
 
   useEffect(() => {
+    if (analytics) return;
     const controller = new AbortController();
     const { signal } = controller;
     setData(undefined);
@@ -190,7 +193,7 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
       else setError("error");
     });
     return () => controller.abort();
-  }, [session, filter]);
+  }, [session, filter, analytics]);
 
   function change(next: Partial<SurveyFilter>) {
     setNotice(undefined);
@@ -220,17 +223,25 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
         <span className="dashboard-head-icon"><Icon name="survey" /></span>
         <h1>{t("title")}</h1>
       </div>
-      <div className="sv-actions">
+      {!analytics && <div className="sv-actions">
         <button className="secondary-button small-button button-with-icon" disabled={loading}
           onClick={() => change({})}><Icon name="refresh" />{t("refresh")}</button>
         {write && data && !emptyDrafts && create}
-      </div>
+      </div>}
     </header>
     <nav className="ac-tabs" aria-label={t("title")}>
       {(["draft", "archived"] as const).map(status =>
-        <button key={status} aria-current={status === filter.status ? "page" : undefined}
-          onClick={() => change({ status, page: 1 })}>{t(status === "draft" ? "drafts" : "archived")}</button>)}
+        <button key={status} aria-current={!analytics && status === filter.status ? "page" : undefined}
+          onClick={() => { setAnalytics(false); change({ status, page: 1 }); }}>{t(status === "draft" ? "drafts" : "archived")}</button>)}
+      <button aria-current={analytics ? "page" : undefined} onClick={() => {
+        setData(undefined);
+        setNotice(undefined);
+        setAnalytics(true);
+      }}>{t("analytics")}</button>
     </nav>
+    {analytics ? <Suspense fallback={<p role="status">{t("loading")}</p>}>
+      <SurveyAnalyticsPanel settings={session} onUnauthorized={onUnauthorized} />
+    </Suspense> : <>
     {error !== "denied" && <form className="sv-search" role="search"
       onSubmit={e => { e.preventDefault(); change({ page: 1, q: search.trim() }); }}>
       <input type="search" aria-label={t("search")} placeholder={t("search")} maxLength={160}
@@ -309,5 +320,6 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
       <SurveyDesigner settings={session} id={designId} onDenied={denied} onDirtyChange={onDirtyChange}
         onClose={() => { setDesignId(undefined); change({}); }} />
     </Suspense>}
+    </>}
   </section>;
 }
