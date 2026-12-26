@@ -255,7 +255,7 @@ function translate(locale:string):T {
 }
 
 export const billingTitle=(locale:string)=>translate(locale)(
-  "Billing & tariffs","Վճարումներ և սակագներ","Оплата и тарифы");
+  "Billing","Վճարումներ","Оплата");
 export const billingHelp=(locale:string)=>translate(locale)(
   "Contact your company administrator for tariffs, invoices and card payments.",
   "Սակագների, հաշիվների և քարտով վճարումների համար դիմեք ձեր ընկերության ադմինիստրատորին։",

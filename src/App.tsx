@@ -3754,12 +3754,6 @@ function App() {
       onClick: () => navigateTo("overview"),
     },
     {
-      key: "billing",
-      label: billingTitle(locale),
-      active: currentRoute === "billing",
-      onClick: () => navigateTo("billing"),
-    },
-    {
       key: "record",
       label: "Add Call",
       active: false,
@@ -3838,6 +3832,12 @@ function App() {
             label: platformTitle(locale),
             active: currentRoute === "platform",
             onClick: () => navigateTo("platform"),
+          },
+          {
+            key: "billing" as const,
+            label: billingTitle(locale),
+            active: currentRoute === "billing",
+            onClick: () => navigateTo("billing"),
           },
           {
             key: "users" as const,

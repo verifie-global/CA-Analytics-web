@@ -37,7 +37,10 @@ afterEach(()=>{
 
 it("opens billing from the sidebar using the authenticated company, even without a plan",async()=>{
   const requests=open(5,"Admin","/account");
-  fireEvent.click(await screen.findByRole("button",{name:"Billing & tariffs"},{timeout:7000}));
+  const billing=await screen.findByRole("button",{name:"Billing"},{timeout:7000});
+  expect(billing.nextElementSibling).toBe(screen.getByRole("button",{name:"User Management"}));
+  fireEvent.click(billing);
+  expect(screen.getByRole("heading",{name:"Billing",level:1})).toBeTruthy();
   expect(window.location.pathname).toBe("/billing");
   expect(await screen.findByText(/No tariff assigned/)).toBeTruthy();
   expect((await screen.findByText("Attach card") as HTMLButtonElement).disabled).toBe(true);
@@ -49,6 +52,6 @@ it.each([[5,"User",false],[1,"Admin",false],[5,"Admin",true]] as const)(
   "protects direct billing navigation for company %s, role %s, API token %s",async(id,role,partner)=>{
     const requests=open(id,role,"/billing",partner);
     await screen.findByText("Permission denied",{},{timeout:7000});
-    expect(screen.queryByText("Billing & tariffs")).toBeNull();
+    expect(screen.queryByText("Billing")).toBeNull();
     expect(requests).toEqual([]);
   });
