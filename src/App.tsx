@@ -124,6 +124,7 @@ export type AppRoute =
   | "workflow-automations"
   | "user-management"
   | "access-groups"
+  | "invitations"
   | "voice-connectors"
   | "text-connector-poc"
   | "demo-call"
@@ -520,6 +521,7 @@ export const getRouteFromPath = (pathName: string, hash = ""): AppRoute => {
     return "reports";
   }
 
+  if (/^\/admin\/invitations\/?$/.test(pathName)) return "invitations";
   if (pathName === "/admin/access-groups" || pathName === "/admin/access-groups/") return "access-groups";
   if (pathName === "/admin/users" || pathName === "/admin/users/") {
     return "user-management";
@@ -1783,7 +1785,7 @@ function App() {
     platform: !!platformAccess,
     alerts: canSeeAlerts,
     overview: canSeeCalls, dashboard: canSeeCalls, reports: read("reports"), "qa-profile": canConfigureQa || canOpenKnowledge,
-    "workflow-automations": read("workflows"), "user-management": read("users"), "access-groups": admin || read("users.groups"),
+    "workflow-automations": read("workflows"), "user-management": read("users"), "access-groups": admin || read("users.groups"), invitations: admin,
     "voice-connectors": read("voiceConnectors"), "text-connector-poc": read("textConnectors"),
     "dataset-studio": canSeeCalls && read("audio") && read("annotations"), "agent-studio": canManageStudio,
     "processing-settings": canManageProcessing, "demo-call": productAccess?.analytics !== false && write("demoCalls"), account: true,
@@ -1882,6 +1884,7 @@ function App() {
           ? "/settings/workflow-automations"
           : route === "demo-call"
             ? "/democall"
+            : route === "invitations" ? "/admin/invitations"
             : route === "access-groups"
               ? "/admin/access-groups"
             : route === "user-management"
@@ -3825,7 +3828,7 @@ function App() {
           {
             key: "users" as const,
             label: groupMessages(locale).text("management"),
-            active: currentRoute === "user-management" || currentRoute === "access-groups",
+            active: currentRoute === "invitations" || currentRoute === "user-management" || currentRoute === "access-groups",
             onClick: () => navigateTo(routeAllowed["user-management"] ? "user-management" : "access-groups"),
           },
   ];
@@ -4058,12 +4061,12 @@ function App() {
               setFilters({ ...getDefaultFilters(), conversationId: "", ...partial });
               navigateTo("dashboard");
             }} />
-        ) : currentRoute === "access-groups" || currentRoute === "user-management" ? (
-          <UserManagementTabs active={currentRoute} onSelect={navigateTo}
+        ) : currentRoute === "access-groups" || currentRoute === "user-management" || currentRoute === "invitations" ? (
+          <UserManagementTabs invitations={admin} active={currentRoute} onSelect={navigateTo}
             users={routeAllowed["user-management"]} groups={routeAllowed["access-groups"]}>
             {currentRoute === "access-groups"
               ? <AccessGroupsPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
-              : <UserManagementPage settings={settings} onUnauthorized={handleUnauthorizedSession} />}
+              : <UserManagementPage inbox={currentRoute === "invitations"} openInvitations={()=>navigateTo("invitations")} settings={settings} onUnauthorized={handleUnauthorizedSession} />}
           </UserManagementTabs>
         ) : currentRoute === "dataset-studio" ? (
           hasDatasetStudioAccess && datasetAccess.workspace ? <DatasetStudioPage

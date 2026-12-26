@@ -6,6 +6,19 @@ import { I18nProvider } from "./i18n";
 import { parsePermissions, permits } from "./permissions";
 
 configure({ asyncUtilTimeout: 6000 });
+it("keeps one management tab row and exposes manual creation without a popup",async()=>{
+  mount("/admin/users","Admin");
+  const tab=await screen.findByRole("tab",{name:"Invitations"});
+  expect(screen.getAllByRole("tab",{name:"Users"})).toHaveLength(1);
+  expect(screen.getByRole("button",{name:"Create user"})).toBeTruthy();
+  expect(screen.getByRole("button",{name:"Invite user"})).toBeTruthy();
+  fireEvent.click(tab);
+  expect(window.location.pathname).toBe("/admin/invitations");
+  expect(await screen.findByText("No invitations yet")).toBeTruthy();
+  fireEvent.keyDown(tab,{key:"ArrowRight"});
+  expect(window.location.pathname).toBe("/admin/users");
+});
+
 const root = "/api/companies/8/access-groups";
 const user = { id: 11, fullName: "A. Example", email: "a@example.test", isActive: true };
 const group = { name: "Support", id: "group-id", userIds: [11], permissions: { calls: "read" }, version: 3 };
@@ -24,6 +37,7 @@ function mount(route: string, role: "User" | "Admin", permissions: Record<string
     const body = options?.body ? JSON.parse(String(options.body)) : undefined;
     requests.push({ path: path + url.search, method, body });
     if (path === "/api/auth/me") return Response.json({ companyId: 8, userId: 3, userRole: role, permissions });
+    if (path === "/api/companies/8/invitations") return Response.json({company:"Example",groups:[],rows:[]});
     if (path.startsWith(root)) {
       if (method === "DELETE") return new Response(null, { status: 204 });
       if (method === "POST" || method === "PUT") return Response.json(group, { status: conflict ? 409 : 200 });

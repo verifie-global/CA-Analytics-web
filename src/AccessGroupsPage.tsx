@@ -7,15 +7,16 @@ import type { AppSettings } from "./types";
 import "./accessGroups.css";
 
 type Props = { settings: AppSettings; onUnauthorized: () => void };
-type Tab = "user-management" | "access-groups";
+type Tab = "user-management" | "access-groups" | "invitations";
 
-export function UserManagementTabs({ active, onSelect, users, groups, children }: {
+export function UserManagementTabs({ active, onSelect, users, groups, invitations, children }: {
+  invitations?: boolean;
   active: Tab; onSelect: (route: Tab) => void; users: boolean; groups: boolean; children: ReactNode;
 }) {
   const { locale } = useI18n();
   const { text } = groupMessages(locale);
-  const tabs = (["user-management", "access-groups"] as const).filter(tab =>
-    tab === "user-management" ? users : groups);
+  const tabs = (["user-management", "access-groups", "invitations"] as const).filter(tab =>
+    tab === "user-management" ? users : tab === "access-groups" ? groups : invitations);
   return <div className="management-workspace">
     <div role="tablist" aria-label={text("management")} className="management-tabs" data-i18n-skip>
       {tabs.map(tab => <button type="button" role="tab" key={tab} id={"tab-" + tab}
@@ -25,12 +26,12 @@ export function UserManagementTabs({ active, onSelect, users, groups, children }
           if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
           event.preventDefault();
           const target = event.key === "Home" ? tabs[0] : event.key === "End"
-            ? tabs[tabs.length - 1] : tabs.find(item => item !== active);
+            ? tabs[tabs.length - 1] : tabs[(tabs.indexOf(tab) + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
           if (target && target !== active) {
             onSelect(target);
             document.getElementById("tab-" + target)?.focus();
           }
-        }}>{text(tab === "user-management" ? "users" : "title")}</button>)}
+        }}>{tab === "invitations" ? (locale === "hy" ? "Հրավերներ" : locale === "ru" ? "Приглашения" : "Invitations") : text(tab === "user-management" ? "users" : "title")}</button>)}
     </div>
     <div id="management-page" role="tabpanel" aria-labelledby={"tab-" + active}>{children}</div>
   </div>;

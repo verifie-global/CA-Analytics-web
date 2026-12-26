@@ -15,6 +15,8 @@ import "./userManagement.css";
 import { Invitations } from "./Invitations";
 
 type Props = {
+  inbox?: boolean;
+  openInvitations?: () => void;
   settings: AppSettings;
   onUnauthorized: () => void;
 };
@@ -46,7 +48,7 @@ const formatDate = (value?: string | null) => {
   </time>;
 };
 
-export function UserManagementPage({ settings, onUnauthorized }: Props) {
+export function UserManagementPage({ settings, onUnauthorized, inbox=false, openInvitations }: Props) {
   const { locale, options, enumLabel, t } = useI18n();
   const onUnauthorizedRef = useRef(onUnauthorized);
   const [users, setUsers] = useState<CompanyUser[]>([]);
@@ -91,10 +93,10 @@ export function UserManagementPage({ settings, onUnauthorized }: Props) {
     }
   }, [handleError, settings]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if(!inbox) void load(); }, [load,inbox]);
 
   const admin = isCompanyAdmin(settings);
-  const [inbox,setInbox]=useState(false);
+
   const [compose,setCompose]=useState(false);
   const canWrite = permits(settings, "users", "write");
   const currentUserId = String(settings.userId ?? "");
@@ -191,17 +193,22 @@ export function UserManagementPage({ settings, onUnauthorized }: Props) {
   return (
     <section className="panel user-management">
       <div className="section-heading user-management-heading">
-        <div><h1>User Management</h1><p>Create users, control access, and assign visible agents.</p></div>
-        {admin && canWrite ? <div className="iv-tools">
-          <button type="button" onClick={()=>setCompose(true)}>✉ {locale==="hy"?"Հրավիրել օգտատեր":locale==="ru"?"Пригласить пользователя":"Invite user"}</button>
-          <details><summary aria-label="More actions">•••</summary><button type="button" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");setEditor(emptyEditor(locale))}}>Create user</button></details>
-        </div> : canWrite && <button type="button" onClick={() => setEditor(emptyEditor(locale))}>Create user</button>}
+        {inbox ? <div data-i18n-skip>
+          <h1>{locale==="hy"?"Հրավերներ":locale==="ru"?"Приглашения":"Invitations"}</h1>
+          <p>{locale==="hy"?"Հետևեք հրավերների կարգավիճակին և կառավարեք մուտքը։":locale==="ru"?"Проверяйте статус приглашений и управляйте доступом.":"Track delivery, resend invitations, and revoke pending links."}</p>
+        </div> : <div><h1>User Management</h1><p>Create users, control access, and assign visible agents.</p></div>}
+        {canWrite && <div className="iv-tools">
+          {!inbox && <button type="button" className="secondary-button iv-create" onClick={()=>setEditor(emptyEditor(locale))}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-1a6.5 6.5 0 0 1 13 0v1M19 8v6m-3-3h6"/></svg>
+            {t("Create user")}
+          </button>}
+          {admin && <button type="button" onClick={()=>setCompose(true)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4.5" width="20" height="15" rx="3"/><path d="m3 6 9 7 9-7"/></svg>
+            {locale==="hy"?"Հրավիրել օգտատեր":locale==="ru"?"Пригласить пользователя":"Invite user"}
+          </button>}
+        </div>}
       </div>
-      {admin && <div className="iv-tabs">
-        <button aria-pressed={!inbox} onClick={()=>setInbox(false)}>{locale==="hy"?"Օգտատերեր":locale==="ru"?"Пользователи":"Users"}</button>
-        <button aria-pressed={inbox} onClick={()=>setInbox(true)}>{locale==="hy"?"Հրավերներ":locale==="ru"?"Приглашения":"Invitations"}</button>
-      </div>}
-      {admin && (inbox || compose) && <Invitations key={JSON.stringify([settings.baseUrl,settings.companyId,settings.userId])} settings={settings} composing={compose} close={(sent)=>{setCompose(false);if(sent)setInbox(true)}}/>}
+      {admin && (inbox || compose) && <Invitations key={JSON.stringify([settings.baseUrl,settings.companyId,settings.userId])} settings={settings} composing={compose} close={(sent)=>{setCompose(false);if(sent&&!inbox)openInvitations?.()}}/>}
       {(!admin || !inbox) && <>
       <div className="assignment-notice" role="note">
         Users with no assigned agents cannot see any call data. Admin users automatically have unrestricted access.

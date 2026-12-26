@@ -62,7 +62,7 @@ export function Invitations({settings,composing,close}:Props){
   const notice=message&&<div role="status" className="iv-notice">{message}</div>;
   return <div className="iv" data-i18n-skip>
     {!composing&&<>{notice}
-      <div className="iv-line"><h2>{t("Invitation history","Հրավերների պատմություն","История приглашений")}</h2><button className="secondary-button" disabled={busy} onClick={()=>void load()}>↻ {t("Refresh","Թարմացնել","Обновить")}</button></div>
+      <div className="iv-line"><span>{t("Invitation history","Հրավերների պատմություն","История приглашений")} · {data?.rows.length??"…"}</span><button className="secondary-button" disabled={busy} onClick={()=>void load()}>↻ {t("Refresh","Թարմացնել","Обновить")}</button></div>
       {!data?"…":!data.rows.length?<p>{t("No invitations yet","Դեռ հրավերներ չկան","Приглашений пока нет")}</p>:
       <div className="iv-scroll"><table><thead><tr><th>{t("Recipient","Ստացող","Получатель")}</th><th>{group}</th><th>{t("Invited by","Հրավիրող","Отправитель")}</th><th>{expiry}</th><th>{t("Status","Կարգավիճակ","Статус")}</th><th>{t("Actions","Գործողություններ","Действия")}</th></tr></thead>
         <tbody>{data.rows.map(row=>{
