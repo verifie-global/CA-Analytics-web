@@ -52,7 +52,7 @@
 /* A tab can be a link-like button, a pressed toggle, or a tablist item.
    Keep the existing ARIA and keyboard behaviour for each implementation. */
 .app-shell .app-main :is(
-  .ac-tabs, .as-tabs, .management-tabs, .smtp-settings-nav, .qa-knowledge-tabs, .pa-tabs
+  .ac-tabs, .as-tabs, .management-tabs, .smtp-settings-nav, .qa-knowledge-tabs, .pa-tabs, .call-dialog-modes
 ) {
   gap: .25rem;
   padding-block: 0;
@@ -61,53 +61,49 @@
   border-bottom: 1px solid var(--line-strong);
   background: transparent;
   border-radius: 0;
+
+  & > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .375rem;
+    min-height: var(--console-control);
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
+    padding: .65rem clamp(.45rem, 1vw, .9rem);
+    border: 0;
+    border-bottom: 3px solid transparent;
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    background: transparent;
+    color: var(--ink-soft);
+    font: 600 var(--console-copy)/1.4 var(--font-sans);
+    letter-spacing: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    box-shadow: none;
+    transform: none;
+  }
+
+  & > button:hover:enabled {
+    background: var(--blue-row);
+    color: var(--blue-ink);
+    transform: none;
+  }
+
+  & > button:is([aria-selected=true], [aria-pressed=true], [aria-current]:not([aria-current=false])) {
+    color: var(--blue-ink);
+    border-bottom-color: var(--blue);
+    background: var(--blue-row);
+  }
+
+  & > button:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: -3px;
+  }
 }
-.app-shell .app-main :is(
-  .ac-tabs, .as-tabs, .management-tabs, .smtp-settings-nav, .qa-knowledge-tabs, .pa-tabs
-) > button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: .375rem;
-  min-height: var(--console-control);
-  min-width: 0;
-  max-width: 100%;
-  margin: 0;
-  padding: .65rem clamp(.45rem, 1vw, .9rem);
-  border: 0;
-  border-bottom: 3px solid transparent;
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  background: transparent;
-  color: var(--ink-soft);
-  font: 600 var(--console-copy)/1.4 var(--font-sans);
-  letter-spacing: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  box-shadow: none;
-  transform: none;
-}
-.app-shell .app-main :is(.ac-tabs, .as-tabs, .management-tabs, .smtp-settings-nav, .qa-knowledge-tabs, .pa-tabs)
-  > button:hover:enabled {
-  background: var(--blue-row);
-  color: var(--blue-ink);
-  transform: none;
-}
-.app-shell .app-main :is(
-  .ac-tabs, .as-tabs, .management-tabs, .smtp-settings-nav, .qa-knowledge-tabs, .pa-tabs
-) > button:is([aria-selected=true], [aria-pressed=true], [aria-current]:not([aria-current=false])) {
-  color: var(--blue-ink);
-  border-bottom-color: var(--blue);
-  background: var(--blue-row);
-}
-.app-shell .app-main :is(.ac-tabs, .as-tabs, .management-tabs, .smtp-settings-nav, .qa-knowledge-tabs, .pa-tabs)
-  > button:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: -3px;
-}
-.app-shell section.pa .pa-tabs {
-  width: 100%;
-  padding-inline: 0;
-}
+.app-shell section.pa .pa-tabs { width: 100%; }
+.app-shell .app-main :is(.pa-tabs, .call-dialog-modes) { padding-inline: 0; }
 .app-shell .qa-knowledge-tabs { margin-block: .75rem 1rem; }
 
 /* Reuse the same surfaces for ordinary forms, cards and reports. */
@@ -164,7 +160,7 @@
   .workflow-page-head, .user-management-heading, .group-page > .section-heading,
   .qa-wizard-heading, .as-page-heading .as-actions, .text-connector-heading,
   .voice-connectors-heading, .dataset-page-heading, .pa .pa-actions,
-  .pa .fn-sim, .processing-stage-actions, .password-form-actions
+  .pa .fn-sim, .processing-stage-actions, .password-form-actions, .modal-actions
 ) > button {
   min-height: var(--console-control);
   max-width: 100%;
@@ -212,7 +208,7 @@
 }
 
 @media (max-width: 720px) {
-  .app-shell .app-main :is(.ac-tabs, .as-tabs, .management-tabs, .qa-knowledge-tabs, .smtp-settings-nav) > button {
+  .app-shell .app-main :is(.ac-tabs, .as-tabs, .management-tabs, .qa-knowledge-tabs, .smtp-settings-nav, .call-dialog-modes) > button {
     flex: 1 1 auto;
     padding-inline: .4rem;
   }
