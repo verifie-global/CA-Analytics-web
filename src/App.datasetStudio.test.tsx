@@ -54,7 +54,7 @@ describe("Dataset Studio tenant permissions", () => {
     await user.click(await screen.findByRole("button", { name: "Open session" }));
     expect(await screen.findByLabelText("Corrected transcript")).toBeTruthy();
     expect(api.annotationCalls().every(([url]) => String(url).includes("/api/companies/1/annotation-sessions"))).toBe(true);
-    if (role === "User") expect(screen.queryByRole("button", { name: "TEXT CONNECTORS" })).toBeNull();
+    if (role === "User") expect(screen.queryByRole("button", { name: "Connectors" })).toBeNull();
   });
 
   it.each(["Admin", "User"] as const)("hides the menu for a permitted %s outside company 1, even with a cached company 1 session", async role => {
@@ -87,7 +87,7 @@ describe("Dataset Studio tenant permissions", () => {
     expect(screen.queryByRole("button", { name: "Dataset Studio" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Dataset Studio" })).toBeNull();
     expect(api.annotationCalls()).toHaveLength(0);
-    expect(screen.queryByRole("button", { name: "TEXT CONNECTORS" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Connectors" })).toBeNull();
   });
 
   it("retains drafts during app navigation within the same account", async () => {

@@ -428,7 +428,7 @@ export function TextConnectorPocPage({ settings, onUnauthorized }: Props) {
   return (
     <section className="panel text-connector-page text-accounts-page">
       <header className="text-connector-heading">
-        <div><span className="text-kicker">Admin · Connector settings</span><h1>Text Connectors</h1><p>Manage Chat2Desk, Trengo, and Chatwoot webhook accounts for this company.</p></div>
+        <p>Manage Chat2Desk, Trengo, and Chatwoot webhook accounts for this company.</p>
         {canEdit && <button type="button" onClick={openCreate} disabled={loading || catalog.length === 0}>Create account</button>}
       </header>
 

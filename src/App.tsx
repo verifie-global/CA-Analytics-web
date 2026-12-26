@@ -61,8 +61,7 @@ import { CallSummaryReportPage } from "./CallSummaryReportPage";
 import { WorkflowAutomationsPage } from "./WorkflowAutomationsPage";
 import { UserManagementPage } from "./UserManagementPage";
 import { AccountPage } from "./AccountPage";
-import { VoiceConnectorsPage } from "./VoiceConnectorsPage";
-import { TextConnectorPocPage } from "./TextConnectorPocPage";
+import { ConnectorsPage } from "./ConnectorsPage";
 import { SttDiagnostics } from "./SttDiagnostics";
 import { ProcessingSettingsPage } from "./ProcessingSettingsPage";
 import { DatasetStudioPage } from "./DatasetStudioPage";
@@ -149,8 +148,7 @@ type AppNavKey =
   | "processing"
   | "workflow"
   | "users"
-  | "voice"
-  | "text"
+  | "connectors"
   | "dataset"
   | "logout";
 
@@ -1430,11 +1428,8 @@ const NavIcon = ({ name }: { name: AppNavKey }) => {
       {name === "users" && (
         <path d="M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM18 8v6m3-3h-6" {...common} />
       )}
-      {name === "voice" && (
-        <path d="M4 9v6M8 6v12M12 3v18M16 7v10M20 10v4" {...common} />
-      )}
-      {name === "text" && (
-        <path d="M4 5h16v10H9l-5 4V5Zm4 4h8M8 12h5" {...common} />
+      {name === "connectors" && (
+        <path d="M9 3v5m6-5v5M5 8h14m-12 0v4a5 5 0 0 0 10 0V8m-5 9v4" {...common} />
       )}
       {name === "dataset" && (
         <path d="M4 4h16v16H4zM8 8h8M8 12h3M8 16h3m3-2 2 2 4-5" {...common} />
@@ -3792,6 +3787,9 @@ function App() {
     .map((word) => word.charAt(0).toUpperCase())
     .join("");
 
+  const inConnectors = currentRoute === "voice-connectors" || currentRoute === "text-connector-poc";
+  const canViewVoice = routeAllowed["voice-connectors"];
+  const canViewText = routeAllowed["text-connector-poc"];
   const navItems: Array<{
     key: AppNavKey;
     label: string;
@@ -3872,18 +3870,16 @@ function App() {
           onClick: () => navigateTo("processing-settings"),
         }]
       : []),
-          {
-            key: "text" as const,
-            label: "TEXT CONNECTORS",
-            active: currentRoute === "text-connector-poc",
-            onClick: () => navigateTo("text-connector-poc" as AppRoute),
-          },
-          {
-            key: "voice" as const,
-            label: "Voice Connectors",
-            active: currentRoute === "voice-connectors",
-            onClick: () => navigateTo("voice-connectors" as AppRoute),
-          },
+    {
+      key: "connectors",
+      label: t("Connectors"),
+      active: inConnectors && routeAllowed[currentRoute],
+      onClick: () => {
+        if (!inConnectors || !routeAllowed[currentRoute]) {
+          navigateTo(canViewVoice ? "voice-connectors" : "text-connector-poc");
+        }
+      },
+    },
           {
             key: "platform" as const,
             label: platformTitle(locale),
@@ -3911,7 +3907,7 @@ function App() {
     reports: routeAllowed.reports, "agent-studio": canManageStudio, dataset: showDatasetStudioMenu,
     demo: routeAllowed["demo-call"], qa: routeAllowed["qa-profile"], workflow: routeAllowed["workflow-automations"],
     processing: canManageProcessing, users: routeAllowed["user-management"] || routeAllowed["access-groups"],
-    voice: routeAllowed["voice-connectors"], text: routeAllowed["text-connector-poc"], logout: true,
+    connectors: canViewVoice || canViewText, logout: true,
   };
 
   return (
@@ -4189,10 +4185,16 @@ function App() {
               sttSettings={sttSettings}
               onUnauthorized={handleUnauthorizedSession}
             />
-        ) : currentRoute === "text-connector-poc" ? (
-            <TextConnectorPocPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
-        ) : currentRoute === "voice-connectors" ? (
-            <VoiceConnectorsPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
+        ) : inConnectors ? (
+          <ConnectorsPage
+            key={JSON.stringify([settings.baseUrl, settings.companyId, settings.userId, settings.userRole, settings.permissions])}
+            active={currentRoute}
+            voice={canViewVoice}
+            text={canViewText}
+            settings={settings}
+            onSelect={navigateTo}
+            onUnauthorized={handleUnauthorizedSession}
+          />
         ) : currentRoute === "qa-profile" ? (
           <QaProfilePage
             canEdit={write("qaProfile.editor")}

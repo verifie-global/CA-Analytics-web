@@ -144,7 +144,7 @@ describe("text connector accounts", () => {
     mockApi();
     renderPage();
 
-    expect(await screen.findByRole("heading", { name: "Text Connectors" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Connector accounts" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Support Inbox" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Sales Inbox" })).toBeTruthy();
     expect(screen.getByText("No webhook activity yet")).toBeTruthy();
@@ -155,7 +155,7 @@ describe("text connector accounts", () => {
     const { requests } = mockApi({ accounts: [] });
     const user = userEvent.setup();
     renderPage();
-    await screen.findByRole("heading", { name: "Text Connectors" });
+    await screen.findByRole("heading", { name: "Connector accounts" });
 
     await user.click(screen.getAllByRole("button", { name: "Create account" })[0]);
     expect(screen.getByRole("switch", { name: "Enabled" })).toHaveProperty("checked", false);
