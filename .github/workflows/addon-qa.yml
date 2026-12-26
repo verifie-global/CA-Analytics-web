@@ -1,0 +1,72 @@
+name: Add-on cost checks
+on:
+  push:
+    branches: ['codex/addon-cost-check-962a3a55-browser']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-fund --no-audit
+      - name: Verify localized desktop and mobile confirmations in Chrome
+        run: |
+          npm install --ignore-scripts --no-save --no-audit --no-fund playwright-core@1.55.0
+          echo '<div id="root"></div><script type="module" src="/check.tsx"></script>' > check.html
+          cat > check.tsx <<'EOF'
+          import React from 'react';
+          import {createRoot} from 'react-dom/client';
+          import {CostManagement} from './src/Finance';
+          import './src/adminWorkspace.css';
+          import './src/platform.css';
+          import './src/styles.css';
+          import './src/administration.css';
+          import './src/console.css';
+          const t=(...labels)=>labels[Number(location.search.slice(1))];
+          const query={companyId:2,currency:"AMD",period:202601,kind:"rates"};
+          const row={code:'autoQa',name:'AutoQA',unit:'minute',units:30,responses:2,credits:0.25,changed:false,history:[],
+            sources:[{model:"test-model",provider:"OpenRouter",input:100,output:20,responses:2,withTokens:2,credits:0.25,withCost:2}]};
+          const view={...query,revision:0,versions:[],codes:['stt','storage'],addons:{companyActual:false,rows:[row]}};
+          createRoot(document.getElementById('root')).render(<section className="pa pa-workspace"><CostManagement view={view} companies={[{id:2,name:"Demo"}]} query={query} t={t} saveAddon={v=>window.expense=v} busy={false}/></section>);
+          EOF
+          cat > smoke.mjs <<'EOF'
+          import {chromium} from 'playwright-core';
+          import assert from 'node:assert/strict';
+          const browser=await chromium.launch({channel:'chrome',headless:true});
+          try{
+           for(const width of [390,1366])for(const language of [0,1,2]){
+             const page=await browser.newPage({viewport:{width,height:880}});
+             page.on('pageerror',e=>console.error(e.message));
+             await page.route('**/*',route=>route.request().url().startsWith('http://127.0.0.1:5173/')?route.continue():route.abort());
+             page.setDefaultTimeout(8000);
+             await page.goto('http://127.0.0.1:5173/check.html?'+language);
+             await page.locator('button.ac-row').click();
+             await page.check('.ac-switch input');
+             await page.fill('input[name=creditRate]','360');
+             await page.fill('input[name=infrastructure]','10');
+             await page.fill('input[name=reference]','SYNTHETIC');
+             await page.click('.ac-entry button[type=submit]');
+             assert.equal(await page.evaluate(()=>window.expense),undefined);
+             const overflow=await page.locator('.ac-panel').evaluate(e=>e.scrollWidth-e.clientWidth);
+             console.log('QA browser dimensions and overflow',width,language,overflow);
+             assert.ok(overflow<=2);
+             await page.click('.ac-entry .pa-primary');
+             const e=await page.evaluate(()=>window.expense);
+             assert.equal(e.credits*e.creditRate+e.infrastructure,100);
+             assert.equal(e.code,'autoQa');
+             await page.close();
+           }
+          }finally{await browser.close()}
+          EOF
+          node node_modules/vite/bin/vite.js --host 127.0.0.1 --strictPort &
+          pid=$!
+          trap 'kill $pid' EXIT
+          for attempt in {1..30}; do if curl -sf http://127.0.0.1:5173/check.html >/dev/null; then break; fi; sleep 1; done
+          node smoke.mjs
