@@ -145,8 +145,18 @@ function isEnabled(provider: VoiceConnectorCatalogItem, account?: VoiceConnector
   return Boolean(provider.runtime_activation_supported && account?.enabled && (account.runtime_active ?? true));
 }
 
-function AsteriskSetup({ baseUrl, accountId }: { baseUrl: string; accountId?: string }) {
+function isLivePhoneProvider(provider: string) {
+  return provider === "sip" || provider === "asterisk-live";
+}
+
+export function AsteriskSetup({ baseUrl, accountId, provider }: {
+  baseUrl: string;
+  accountId?: string;
+  provider: string;
+}) {
   const { t } = useI18n();
+  if (!isLivePhoneProvider(provider)) return null;
+  const connection = provider === "sip" ? "satisfai-sip" : "satisfai-pbx";
   let endpoint = "";
   try {
     const api = new URL(baseUrl, window.location.origin);
@@ -155,12 +165,12 @@ function AsteriskSetup({ baseUrl, accountId }: { baseUrl: string; accountId?: st
   return (
     <details className="connector-setup">
       <summary>{t("Connect Asterisk")}</summary>
-      <p>{t("Keep your SIP trunk in Asterisk. Use the published Agent Studio deployment ID and its key here.")}</p>
+      <p>{t("Route the inbound number or extension to this connection in your PBX. The connector ID determines the agent. The line label is for reference only.")}</p>
       {accountId && endpoint ? (
         <>
-          <p>{t("Use this connector ID for HTTP Basic authentication. Replace the password placeholder with the gateway token on your PBX.")}</p>
+          <p>{t("Use the connector ID as the HTTP Basic username. Replace the placeholder on the PBX with this connector’s unique media password.")}</p>
           <strong>websocket_client.conf</strong>
-          <pre><code>{`[satisfai]
+          <pre><code>{`[${connection}]
 type = websocket_client
 connection_type = per_call_config
 uri = ${endpoint}
@@ -171,7 +181,7 @@ tls_enabled = yes
 verify_server_cert = yes
 verify_server_hostname = yes`}</code></pre>
           <strong>extensions.conf</strong>
-          <pre><code>Dial(WebSocket/satisfai/c(ulaw)f(json))</code></pre>
+          <pre><code>{`Dial(WebSocket/${connection}/c(ulaw)f(json))`}</code></pre>
           <p>{t("Callers press 1 to consent before the agent session starts.")}</p>
         </>
       ) : <p>{t("Save this connector to see the PBX configuration.")}</p>}
@@ -194,7 +204,7 @@ function useRecentTest(result: VoiceConnectorTestResult | null) {
 }
 
 function ProviderMark({ provider, name }: { provider: string; name: string }) {
-  const initials = provider === "sip" ? "SIP" : name
+  const initials = provider === "sip" ? "SIP" : provider === "asterisk-live" ? "PBX" : provider === "asterisk" ? "REC" : name
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
@@ -275,6 +285,7 @@ function DynamicField({
           type={field.type === "number" ? "number" : field.type === "url" ? "url" : field.type === "password" ? "password" : "text"}
           value={String(value)}
           placeholder={field.placeholder ?? undefined}
+          maxLength={field.name === "line" ? 64 : undefined}
           onChange={(event) => onChange(event.target.value)}
           required={field.required}
           aria-describedby={describedBy}
@@ -442,13 +453,16 @@ function ConnectorWorkspace({ settings, onUnauthorized }: Props) {
         fetchVoiceConnectorAccounts(settings),
       ]);
       if (version !== selectionVersion.current) return;
-      const priority = ["asterisk", "sip", "whatsapp", "teams"];
+      const priority = ["asterisk", "asterisk-live", "sip", "whatsapp", "teams"];
       const rank = (item: VoiceConnectorCatalogItem) => {
         const index = priority.indexOf(item.provider);
         return index < 0 ? priority.length : index;
       };
       nextCatalog.sort((a, b) => rank(a) - rank(b));
-      setCatalog(nextCatalog);
+      // Agent Studio owns unpublished assignments. Keep that field out of the editable draft.
+      setCatalog(nextCatalog.map((item) => isLivePhoneProvider(item.provider)
+        ? { ...item, fields: item.fields.filter((field) => field.name !== "agent_id") }
+        : item));
       setAccounts(nextAccounts);
       setSelectedProvider((current) =>
         nextCatalog.some((item) => item.provider === current)
@@ -591,6 +605,14 @@ function ConnectorWorkspace({ settings, onUnauthorized }: Props) {
       expected_version: account?.configuration_version ?? 0,
     };
 
+    if (isLivePhoneProvider(provider.provider) && !input.enabled && !String(input.configuration.deployment_id ?? "").trim()) {
+      const assigned = account?.configuration.agent_id;
+      if ((typeof assigned === "string" || typeof assigned === "number") && String(assigned).trim()) {
+        delete input.configuration.deployment_id;
+        input.configuration.agent_id = assigned;
+      }
+    }
+
     try {
       const nextAccount = await updateVoiceConnector(settings, provider.provider, input);
       if (version !== selectionVersion.current) return;
@@ -710,6 +732,7 @@ function ConnectorWorkspace({ settings, onUnauthorized }: Props) {
                     <ProviderMark provider={item.provider} name={item.display_name} />
                     <span className="connector-provider-copy">
                       <strong>{item.display_name}</strong>
+                      {item.provider === "asterisk" && <span className="provider-card-status">{t("Recordings only")}</span>}
                       <span className="provider-card-status">
                         <span className={active ? "test-connected" : ""}>{active ? "Enabled" : "Disabled"}</span>
                         <span aria-hidden="true">·</span>
@@ -734,7 +757,16 @@ function ConnectorWorkspace({ settings, onUnauthorized }: Props) {
             ) : (
               <>
                 <header className="connector-detail-header">
-                  <div className="connector-title-row"><ProviderMark provider={provider.provider} name={provider.display_name} /><div><h2>{provider.display_name}</h2><p>{provider.description || "Configure this voice provider for your workspace."}</p></div></div>
+                  <div className="connector-title-row">
+                    <ProviderMark provider={provider.provider} name={provider.display_name} />
+                    <div>
+                      <h2>{provider.display_name}</h2>
+                      <p>{provider.description || "Configure this voice provider for your workspace."}</p>
+                      {isLivePhoneProvider(provider.provider) && (
+                        <p>{t("To assign this line, open Agent Studio, select an agent and choose Call sources.")}</p>
+                      )}
+                    </div>
+                  </div>
                   <span className={`readiness-badge ${readinessClass(provider.readiness)}`}>{enumLabel("status", provider.readiness)}</span>
                 </header>
 
@@ -764,8 +796,8 @@ function ConnectorWorkspace({ settings, onUnauthorized }: Props) {
                   </section>
                 )}
 
-                {provider.provider === "sip" && provider.fields.some((field) => field.name === "deployment_id") && (
-                  <AsteriskSetup baseUrl={settings.baseUrl} accountId={account?.id} />
+                {isLivePhoneProvider(provider.provider) && provider.fields.some((field) => field.name === "deployment_id") && (
+                  <AsteriskSetup key={provider.provider} provider={provider.provider} baseUrl={settings.baseUrl} accountId={account?.id} />
                 )}
                 {recordings && <>
                   {canImport && (

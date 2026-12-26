@@ -245,3 +245,79 @@ describe("Agent Studio deployment", () => {
     expect(await screen.findByRole("button",{name:title})).toBeTruthy();
   });
 });
+
+describe("Agent Studio incoming calls", () => {
+  const src = root + "/call-sources";
+  const blank = (provider: string) => ({
+    provider, state: "free", version: 0, enabled: false, line: "", language: "",
+    hasKey: false, hasPassword: false, published: false,
+  });
+  const route = { ...blank("sip"), state: "assigned", version: 2, published: true,
+    hasKey: true, hasPassword: true, language: "en", line: "+123", accountId: "trusted-account" };
+  const active = { ...saved, active: true, apiEnabled: true, hasKey: true };
+  const waitButton = (name: string) => screen.findByRole("button", {name}, {timeout: 15000});
+  const option = (name: RegExp) => screen.getByRole("button", {name});
+
+  it("selects the PBX on a saved agent and assigns a draft without enabling or uploading", async () => {
+    const writes: string[] = [];
+    stub((path, init) => {
+      if (path === "/api/companies/7/agent-studio/companies") return json([{id:7,name:"Home"}]);
+      if (path === base) return json([agent]);
+      if (path === root) return json(empty);
+      if (path === src) return json([blank("sip"), blank("asterisk-live")]);
+      if (init.method === "POST") {
+        writes.push(path);
+        expect(JSON.parse(String(init.body))).toEqual({action:"save",revision:0,version:0,line:"101",language:"en"});
+        return json({...blank("asterisk-live"), state:"assigned", version:1, line:"101", language:"en"});
+      }
+      return json({},404);
+    });
+    render(<I18nProvider><AgentStudioPage settings={settings} onUnauthorized={vi.fn()} /></I18nProvider>);
+    fireEvent.click(await waitButton("Call sources"));
+    await waitButton("Assign to agent");
+    fireEvent.click(option(/Asterisk \/ FreePBX/));
+    fireEvent.change(screen.getByLabelText("Extension or queue (optional)"), {target:{value:"101"}});
+    expect(writes).toEqual([]);
+    click("Assign to agent");
+    expect((await waitButton("Enable forwarding")).hasAttribute("disabled")).toBe(true);
+    expect(button("Check connection").hasAttribute("disabled")).toBe(true);
+    expect(writes).toEqual([src+"/asterisk-live"]);
+    expect(screen.queryByText("Upload recording")).toBeNull();
+  }, 45000);
+
+  it("requires a check then confirmation and sends the selected SIP version without passwords", async () => {
+    const writes: unknown[] = [];
+    stub((path, init) => {
+      if (path === root) return json(active);
+      if (path === src) return json([route, blank("asterisk-live")]);
+      if (path === src + "/sip") {
+        const body = JSON.parse(String(init.body));
+        writes.push(body);
+        return json({...route, status:"ready", testedAt:new Date().toISOString(),
+          enabled:body.action==="enable", version:body.action==="enable"?3:2});
+      }
+      return json({},404);
+    });
+    mount();
+    fireEvent.click(await waitButton("Call sources"));
+    expect((await waitButton("Enable forwarding")).hasAttribute("disabled")).toBe(true);
+    expect((screen.getByLabelText("This agent’s API key") as HTMLInputElement).value).toBe("");
+    click("Check connection");
+    await waitFor(() => expect(button("Enable forwarding").hasAttribute("disabled")).toBe(false), {timeout:10000});
+    click("Enable forwarding");
+    expect(writes).toEqual([{action:"test",version:2,revision:1}]);
+    confirm("Enable forwarding");
+    await waitButton("Disable forwarding");
+    expect(writes).toEqual([{action:"test",version:2,revision:1},{action:"enable",version:2,revision:1}]);
+  }, 45000);
+
+  it("does not redirect an active source assigned to another agent", async () => {
+    const mock = stub(path => path===root ? json(active) :
+      json([{...blank("sip"),state:"occupied",enabled:true},blank("asterisk-live")]));
+    mount();
+    fireEvent.click(await waitButton("Call sources"));
+    await screen.findByText(/already forwards calls/, {}, {timeout:15000});
+    expect(screen.queryByRole("button",{name:"Reassign source"})).toBeNull();
+    expect(mock.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
+  }, 45000);
+});

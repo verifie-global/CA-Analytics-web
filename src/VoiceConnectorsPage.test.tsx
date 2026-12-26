@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { VoiceConnectorsPage } from "./VoiceConnectorsPage";
+import { AsteriskSetup, VoiceConnectorsPage } from "./VoiceConnectorsPage";
 import type {
   AppSettings,
   VoiceConnectorAccount,
@@ -343,12 +343,15 @@ const sip: VoiceConnectorCatalogItem = {
   provider: "sip", display_name: "SIP / PSTN", readiness: "available",
   runtime_activation_supported: true, required_test_status: "ready", test_scope: "runtime",
   fields: [
+    { name: "line", label: "Phone number or extension", type: "text", required: false, secret: false },
+    { name: "agent_id", label: "Assigned agent ID", type: "text", required: false, secret: false },
     { name: "deployment_id", label: "Deployment ID", type: "text", required: true, secret: false },
     { name: "language", label: "Language", type: "select", required: true, secret: false, allowed_values: ["hy", "ru", "en"] },
     { name: "studio_key", label: "Studio key", type: "password", secret: true, required: true },
     { name: "gateway_token", label: "Gateway token", type: "password", secret: true, required: true },
   ],
 };
+const livePbx = { ...sip, provider: "asterisk-live", display_name: "Asterisk / FreePBX Live" };
 const savedSip: VoiceConnectorAccount = {
   id: "connector-123", provider: "sip", display_name: "Inbound", configuration_version: 1, enabled: false,
   configuration: { deployment_id: "published-id", language: "hy", bind_uri: "old" },
@@ -362,8 +365,12 @@ const recorded = (provider: string): VoiceConnectorCatalogItem => ({
 });
 
 describe("Voice connector readiness", () => {
-  it("requires a current saved test, ignores former trunk fields and shows a safe Asterisk recipe", async () => {
-    const { requests } = mockApi({ catalog: [sip], accounts: [savedSip], account: savedSip, testStatus: "ready" });
+  it.each([
+    { definition: sip, connection: "satisfai-sip" },
+    { definition: livePbx, connection: "satisfai-pbx" },
+  ])("uses an independent $connection connection and requires a current saved test", async ({ definition, connection }) => {
+    const current = { ...savedSip, provider: definition.provider, id: connection + "-account" };
+    const { requests } = mockApi({ catalog: [definition], accounts: [current], account: current, testStatus: "ready" });
     const user = userEvent.setup();
     const confirmation = vi.spyOn(window, "confirm").mockReturnValue(true);
     renderPage();
@@ -372,8 +379,14 @@ describe("Voice connector readiness", () => {
     expect(enable).toHaveProperty("disabled", true);
     await user.click(screen.getByText("Connect Asterisk"));
     expect(document.body.textContent).toContain("wss://api.example.test/api/voice/asterisk");
-    expect(document.body.textContent).toContain("username = connector-123");
-    expect(document.body.textContent).toContain("Dial(WebSocket/satisfai/c(ulaw)f(json))");
+    expect(document.body.textContent).toContain("username = " + current.id);
+    expect(document.body.textContent).toContain("[" + connection + "]");
+    expect(document.body.textContent).toContain("Dial(WebSocket/" + connection + "/c(ulaw)f(json))");
+    expect(screen.getByText(/open Agent Studio, select an agent and choose Call sources/)).toBeTruthy();
+    expect(screen.getByLabelText("Phone number or extension")).toHaveProperty("maxLength", 64);
+    expect(screen.queryByText("Assigned agent ID")).toBeNull();
+    expect(screen.queryByText("Import recordings")).toBeNull();
+    expect(screen.queryByText("Connect your PBX")).toBeNull();
     const test = screen.getByRole("button", { name: "Test connection" });
     await user.click(test);
     await screen.findByText("Safe ready message.");
@@ -389,8 +402,36 @@ describe("Voice connector readiness", () => {
     expect(confirmation).toHaveBeenCalledWith("Enable live calls for this connector?");
     const body = JSON.parse(String(requests.find(r => r.init?.method === "PUT")?.init?.body));
     expect(body.enabled).toBe(true);
-    expect(body.configuration).toEqual({ deployment_id: "published-id", language: "hy" });
+    expect(body.configuration).toEqual({ line: "", deployment_id: "published-id", language: "hy" });
     expect(body.secrets).toEqual({});
+  });
+  it.each([sip, livePbx])("preserves unpublished assignments only until a deployment is entered for $provider", async (definition) => {
+    const assigned = "9b45f034-371c-4a26-8864-a93447aa8257";
+    const deployment = "4a7feab3-ef28-454b-8181-b4010804025b";
+    const current = { ...savedSip, provider: definition.provider,
+      configuration: { language: "hy", line: "101", agent_id: assigned } };
+    const { requests } = mockApi({ catalog: [definition], accounts: [current], account: current });
+    const user = userEvent.setup();
+    renderPage();
+    await waitForPage();
+    expect(screen.queryByLabelText("Assigned agent ID")).toBeNull();
+    expect(document.body.textContent).not.toContain(assigned);
+    const save = screen.getByRole("button", { name: "Save connector" });
+    await user.type(screen.getByLabelText("Phone number or extension"), "2");
+    await user.click(save);
+    await screen.findByText("Connector configuration saved.");
+    await user.type(screen.getByLabelText("Deployment ID *"), deployment);
+    await user.click(save);
+    const writes = requests.filter(r => r.init?.method === "PUT").map(r => JSON.parse(String(r.init?.body)));
+    expect(writes).toHaveLength(2);
+    expect(writes[0].enabled).toBe(false);
+    expect(writes[0].configuration).toEqual({ language: "hy", line: "1012", agent_id: assigned });
+    expect(writes[1].configuration).toEqual({ language: "hy", line: "101", deployment_id: deployment });
+    expect(writes[1].secrets).toEqual({});
+  });
+  it("renders no live trunk instructions for a recording-only account", () => {
+    const { container } = render(<AsteriskSetup provider="asterisk" baseUrl={settings.baseUrl} accountId="pbx-files" />);
+    expect(container.textContent).toBe("");
   });
   it.each(["credentials_verified", "configuration_valid", "permission_denied", "organization_mismatch", "ready"])(
     "keeps activation locked with non-ready or expired results (%s)", async (status) => {
