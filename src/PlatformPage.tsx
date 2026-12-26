@@ -69,7 +69,7 @@ function CompanyActions({label,busy,children}:{label:string;busy:boolean;childre
   </div>;
 }
 
-type Access = { allowed: boolean; enrolled: boolean; role: string };
+type Access = { allowed: boolean; enrolled: boolean; canResume?: boolean; role: string };
 type Company = { id: number; name: string; isActive: boolean; createdAt: string; users: number; admins: number; invitation?: string };
 type Operator = { id: number; email: string; fullName?: string; role?: string; enrolled: boolean };
 type Directory = { subscriptions?: Summary[]; companies: Company[]; operators?: Operator[]; role: string; actorId: number };
@@ -85,12 +85,54 @@ class Failure extends Error { constructor(readonly status: number, code: string)
 async function call<T>(settings: AppSettings, path: string, proof?: string, data?: unknown, method = "POST", signal?:AbortSignal): Promise<T> {
   const res = await fetch(root(settings.baseUrl) + path, {
     signal, method: data === undefined ? "GET" : method, cache: "no-store", redirect: "error",
+    ...(path === "/session" ? { credentials: "include" as const, keepalive: method === "DELETE" } : {}),
     headers: { Authorization: "Bearer " + settings.accessToken, ...(proof ? { "X-Platform-Proof": proof } : {}),
       ...(data === undefined ? {} : { "Content-Type": "application/json" }) },
     body: data === undefined ? undefined : JSON.stringify(data)
   });
   if (!res.ok) throw new Failure(res.status, (await res.json().catch(() => null))?.code || "failed");
   return res.status === 204 ? undefined as T : res.json();
+}
+
+// Only a deadline is kept per tab. The API verifies the HTTP-only cookie against
+// the current login, role and original expiry before returning the proof.
+const deadlineKey = "ca-platform-until";
+function rememberDeadline(value?: string) {
+  try {
+    if (value) sessionStorage.setItem(deadlineKey, value);
+    else sessionStorage.removeItem(deadlineKey);
+  } catch { /* Unavailable storage leaves this unlock in memory only. */ }
+}
+function hasDeadline() {
+  try { return Date.parse(sessionStorage.getItem(deadlineKey) ?? "") > Date.now(); }
+  catch { return false; }
+}
+
+export function endPlatformSession(settings: AppSettings, proof?: string, browser = hasDeadline()) {
+  rememberDeadline();
+  if (browser && settings.accessToken) {
+    void call(settings, "/session", proof, {}, "DELETE").catch(() => {});
+  } else if (proof) {
+    void call(settings, "/lock", proof, {}).catch(() => {});
+  }
+}
+
+function TimeLeft({expiresAt,locale}:{expiresAt:string;locale:LocaleCode}) {
+  const remaining = () => Math.max(0, Math.ceil((Date.parse(expiresAt)-Date.now())/1000));
+  const [seconds,setSeconds] = useState(remaining);
+  useEffect(() => {
+    const tick = () => setSeconds(remaining());
+    const timer = window.setInterval(tick,1000);
+    document.addEventListener("visibilitychange",tick);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange",tick); };
+  },[expiresAt]);
+  const label = tr(locale)("Time left","Մնացած ժամանակը","Осталось");
+  return <span className={"aw-time"+(seconds<=120?" ending":"")} role="timer" aria-label={label}>
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+    </svg>
+    {label} <b>{String(Math.floor(seconds/60)).padStart(2,"0")}:{String(seconds%60).padStart(2,"0")}</b>
+  </span>;
 }
 
 export function usePlatformAccess(settings: AppSettings, enabled: boolean) {
@@ -150,6 +192,7 @@ type Action = { type: "create" } | { type: "rename" | "status" | "invite"; compa
 export function PlatformPage({ settings, locale, access, onUnauthorized }: Props) {
   const t = tr(locale);
   const [session, setSession] = useState<Session>();
+  const [restoring, setRestoring] = useState(() => !!access.canResume && hasDeadline());
   const [directory, setDirectory] = useState<Directory>();
   const [audit, setAudit] = useState<Audit>();
 
@@ -316,12 +359,52 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     unlocked: t("Console unlocked","Մուտք հարթակ","Вход в панель"), denied: t("Verification failed","Ստուգումը ձախողվել է","Ошибка проверки"),
     bootstrap: t("Initial setup","Նախնական կարգավորում","Инициализация")
   };
-  function clear() { setLedger(undefined);setMonitoring(undefined);setBudgetSaved(false);setFinance(undefined); setCatalog(undefined); setCatalogSaved(false); setPanel(undefined); setPriced(false); setContract(undefined); setSaved(false); setSession(undefined); setSetup(undefined); setDirectory(undefined); setAudit(undefined); setAction(undefined); setQuery(""); setStatus(""); setLoading(false); markLoaded(undefined); backTo(undefined); rememberPlan(undefined); filterSubscriptions({query:"",status:""}); setError(""); }
+  function clear() { rememberDeadline(); setLedger(undefined);setMonitoring(undefined);setBudgetSaved(false);setFinance(undefined); setCatalog(undefined); setCatalogSaved(false); setPanel(undefined); setPriced(false); setContract(undefined); setSaved(false); setSession(undefined); setSetup(undefined); setDirectory(undefined); setAudit(undefined); setAction(undefined); setQuery(""); setStatus(""); setLoading(false); markLoaded(undefined); backTo(undefined); rememberPlan(undefined); filterSubscriptions({query:"",status:""}); setError(""); }
+  useEffect(() => {
+    if (!restoring) return;
+    const controller = new AbortController();
+    const {signal} = controller;
+    async function resume() {
+      try {
+        const saved = await call<Session | undefined>(settings,"/session",undefined,undefined,"GET",signal);
+        if (signal.aborted) return;
+        if (!saved?.proof || !(Date.parse(saved.expiresAt)>Date.now()) || !hasDeadline()) {
+          rememberDeadline();
+          return;
+        }
+        const data = await call<Directory>(settings,"/directory",saved.proof,undefined,"GET",signal);
+        if (signal.aborted || !hasDeadline() || Date.parse(saved.expiresAt)<=Date.now()) return;
+        setDirectory(data);
+        setSession(saved);
+        setEnrolled(true);
+      } catch (e) {
+        if (signal.aborted) return;
+        if (e instanceof Failure && (e.status===401 || e.status===403)) {
+          rememberDeadline();
+          if (e.status===401) onUnauthorized();
+        } else {
+          setError(t("Could not restore access. Refresh to retry.","Չհաջողվեց վերականգնել մուտքը։ Թարմացրեք էջը։","Не удалось восстановить доступ. Обновите страницу."));
+        }
+      } finally {
+        if (!signal.aborted) setRestoring(false);
+      }
+    }
+    void resume();
+    return () => controller.abort();
+  },[restoring,settings.accessToken,settings.baseUrl,settings.userId]);
   useEffect(() => {
     if (!session) return;
-    const timer = setTimeout(clear, Math.max(0, Date.parse(session.expiresAt) - Date.now()));
-    return () => clearTimeout(timer);
-  }, [session]);
+    const deadline = Date.parse(session.expiresAt);
+    const check = () => { if (Date.now() >= deadline) clear(); };
+    const timer = setTimeout(clear, Math.max(0,deadline-Date.now()));
+    window.addEventListener("pageshow",check);
+    document.addEventListener("visibilitychange",check);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pageshow",check);
+      document.removeEventListener("visibilitychange",check);
+    };
+  },[session]);
   async function run(task: () => Promise<void>) {
     if (busy) return;
     setBusy(true); setError("");
@@ -374,15 +457,17 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     void run(async () => {
-      const result = await call<Session | { key: string; enrollment: string }>(settings, "/unlock", undefined,
+      const result = await call<Session | { key: string; enrollment: string }>(settings, access.canResume ? "/session" : "/unlock", undefined,
         { password: data.get("password"), enrollment: setup?.enrollment, code: data.get("code") });
       if ("key" in result) { setSetup(result); return; }
+      if (access.canResume) rememberDeadline(result.expiresAt);
       setSetup(undefined); setEnrolled(true); setSession(result); authForm.current?.reset();
       await refresh(result.proof);
     });
   }
   const alert = error && <p role="alert">{error}</p>;
   const reload = t("Refresh","Թարմացնել","Обновить");
+  if (restoring) return <section className="pa"><h1>{heading}</h1><p role="status">{t("Checking access…","Մուտքի ստուգում…","Проверка доступа…")}</p></section>;
   if (!session) return <section className="pa"><h1>{heading}</h1>
     <div className="pa-card pa-lock"><div className="pa-tag">SatisfAI · {labels[access.role]}</div>
       <h2>{enrolled ? t("Verify your identity","Հաստատեք ձեր ինքնությունը","Подтвердите личность") : t("Set up two-factor authentication","Կարգավորեք երկփուլ հաստատումը","Настройте двухфакторную аутентификацию")}</h2>
@@ -506,8 +591,9 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   return <section className="pa pa-workspace">
     <div className="pa-row aw-top"><div><h1>{platformTitle(locale)}</h1><small>{labels[access.role]} · SatisfAI</small></div>
       <div className="pa-actions">
+        <TimeLeft expiresAt={session.expiresAt} locale={locale}/>
         <button disabled={busy} onClick={refreshPage}><Icon name="refresh"/>{reload}</button>
-        <button disabled={saving} onClick={() => {if(!nav.allow())return; clear(); void call(settings,"/lock",proof,{}).catch(() => {}); }}><Icon name="lock"/>{t("Lock","Կողպել","Заблокировать")}</button>
+        <button disabled={saving} onClick={() => {if(!nav.allow())return; endPlatformSession(settings,proof,!!access.canResume); clear(); }}><Icon name="lock"/>{t("Lock","Կողպել","Заблокировать")}</button>
       </div>
     </div>
     {nav.warning&&<div className="aw-expiry" role="alert">{t("Administration locks in less than two minutes. Finish your edits before it locks.","Երկու րոպեից պակաս ժամանակում բաժինը կկողպվի։ Ավարտեք խմբագրումը։","Менее чем через две минуты раздел заблокируется. Завершите редактирование.")}</div>}

@@ -1,4 +1,4 @@
-import { PlatformPage, InvitationPage, usePlatformAccess, platformTitle } from "./PlatformPage";
+import { PlatformPage, InvitationPage, usePlatformAccess, endPlatformSession, platformTitle } from "./PlatformPage";
 import { CustomerBilling, billingTitle, billingHelp } from "./Billing";
 import { useProducts, ProductNotice, noAddOns } from "./Subscriptions";
 import { DashboardPage } from "./DashboardPage";
@@ -3261,6 +3261,7 @@ function App() {
   const handleLogout = () => leaveStudio(currentRoute === "agent-studio" && studioDirty.current, logOut);
 
   const logOut = () => {
+    endPlatformSession(settings);
     datasetAccess.revoke();
     if (audioUrl) {
       URL.revokeObjectURL(audioUrl);
@@ -3312,6 +3313,7 @@ function App() {
   };
 
   const handleUnauthorizedSession = () => {
+    endPlatformSession(settings);
     dismissStudioDialog();
     datasetAccess.revoke();
     if (audioUrl) {
