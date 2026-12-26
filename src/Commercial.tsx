@@ -3,7 +3,8 @@ import type { AppSettings } from "./types";
 import "./commercial.css";
 
 type T = (en:string, hy:string, ru:string)=>string;
-type Prices = {analyticsRate:number;analyticsIncluded:number;voiceUnit:"minute"|"session";voiceRate:number;
+export type Step = {after:number;rate:number};
+export type Prices = {analyticsTiers?:Step[]|null;voiceTiers?:Step[]|null;analyticsRate:number;analyticsIncluded:number;voiceUnit:"minute"|"session";voiceRate:number;
   voiceIncluded:number;discount:number;activeMonthFee:number};
 type Card = {version:number;contractVersion:number;startPeriod:number;currency:string;createdAt:string;prices:Prices};
 type Units = {audioMs:number;processingMs:number;sessions:number};
@@ -41,35 +42,88 @@ function words(t:T) {
   };
 }
 
-function RateSummary({p,t,currency}:{p:Prices;t:T;currency:string}) {
+export function RateSummary({p,t,currency}:{p:Prices;t:T;currency:string}) {
   const l=words(t);
   return <div className="cm-prices">
     <div><strong>Call Analytics</strong><span>{l.analyticsIncluded} · {num(p.analyticsIncluded)}</span>
-      <span>{l.analyticsRate} · {num(p.analyticsRate)} {currency}</span></div>
+      <span>{l.analyticsRate} · {num(p.analyticsRate)} {currency}</span><TierList steps={p.analyticsTiers} t={t} currency={currency}/></div>
     <div><strong>Voice Agents · {l[p.voiceUnit]}</strong><span>{l.voiceIncluded} · {num(p.voiceIncluded)}</span>
-      <span>{l.voiceRate} · {num(p.voiceRate)} {currency}</span></div>
+      <span>{l.voiceRate} · {num(p.voiceRate)} {currency}</span><TierList steps={p.voiceTiers} t={t} currency={currency}/></div>
     <div><strong>{l.activeMonthFee} · {num(p.activeMonthFee)} {currency}</strong>
       <span>{l.discount} · {num(p.discount)}</span></div>
   </div>;
+}
+
+export function readPrices(data:FormData,prefix=""):Prices {
+  const n=(k:string)=>Number(data.get(prefix+k));
+  function tiers(key:string){
+    const rates=data.getAll(prefix+key+"Rate");
+    const steps=data.getAll(prefix+key+"After").map((v,i)=>({after:Number(v),rate:Number(rates[i])}));
+    return steps.length?steps:undefined;
+  }
+  return {analyticsRate:n("analyticsRate"),analyticsIncluded:n("analyticsIncluded"),voiceUnit:data.get(prefix+"voiceUnit")==="minute"?"minute":"session",
+    voiceRate:n("voiceRate"),voiceIncluded:n("voiceIncluded"),discount:n("discount"),activeMonthFee:n("activeMonthFee"),
+    analyticsTiers:tiers("analyticsTiers"),voiceTiers:tiers("voiceTiers")};
+}
+
+function Tiers({list,t,name,unit}:{list?:Step[]|null;t:T;name:string;unit:string}){
+  const [rows,update]=useState(()=> (list||[]).map((s,i)=>({...s,id:i})));
+  const [next,advance]=useState(rows.length);
+  return <div className="tc-tiers">
+    {rows.length>0 && <small>{t("After the included allowance, each new rate applies only to units above its threshold.",
+      "Ներառված քանակից հետո նոր գինը կիրառվում է միայն շեմը գերազանցող միավորների համար։",
+      "После включённого объёма каждая ставка применяется только к единицам сверх порога.")}</small>}
+    {rows.map((r,i)=><div className="tc-step" key={r.id}>
+      <label>{t("After","Շեմ","Сверх")} · {unit}<input required type="number" name={name+"After"} min={i?rows[i-1].after+1:1}
+        step={1} max={1000000000} defaultValue={r.after||""} onChange={e=>update(rows.map(a=>a===r?{...a,after:Number(e.target.value)}:a))}/></label>
+      <label>{t("New unit rate","Նոր միավորի գին","Новая ставка")}<input required type="number" name={name+"Rate"} min={0}
+        max={1000000000} step={0.000001} defaultValue={r.rate<0?"":r.rate}/></label>
+      <button type="button" onClick={()=>update(rows.filter(a=>a!==r))}>{t("Remove","Հեռացնել","Убрать")}</button>
+    </div>)}
+    {rows.length<5 && <button type="button" onClick={()=>{update([...rows,{after:0,rate:-1,id:next}]);advance(next+1);}}>
+      + {t("Add volume tier","Ավելացնել ծավալային շեմ","Добавить ступень")} · {unit}</button>}
+  </div>;
+}
+
+export function TierList({steps,t,currency}:{steps?:Step[]|null;t:T;currency:string}){
+  if(!steps?.length)return null;
+  return <div className="tc-rates">{t("After allowance","Ներառված քանակից հետո","Сверх включённого объёма")}
+    {steps.map(s=><span key={s.after}>&gt; {num(s.after)} · {num(s.rate)} {currency}</span>)}</div>;
+}
+
+export function PriceFields({last,t,prefix=""}:{last?:Prices;t:T;prefix?:string}) {
+  const l=words(t);
+  const [unit,setUnit]=useState(last?.voiceUnit || "session");
+  function input(k:Exclude<keyof Prices,"voiceUnit"|"analyticsTiers"|"voiceTiers">) {
+    const integer=k.endsWith("Included");
+    return <label>{l[k]}<input required name={prefix+k} type="number" min={0}
+      max={k==="discount"?100:1000000000} step={integer?1:k==="discount"?0.01:0.000001}
+      defaultValue={last?.[k] ?? (k.endsWith("Rate")?"":0)}/></label>;
+  }
+  return <>
+      <fieldset><legend>Call Analytics</legend><div className="sub-grid two">{input("analyticsIncluded")}{input("analyticsRate")}</div>
+        <Tiers list={last?.analyticsTiers} t={t} unit={l.audio} name={prefix+"analyticsTiers"}/></fieldset>
+      <fieldset><legend>Voice Agents</legend><div className="sub-grid">
+        <label>{l.unit}<select name={prefix+"voiceUnit"} value={unit} onChange={e=>setUnit(e.target.value as Prices["voiceUnit"])}>
+        <option value="session">{l.session}</option><option value="minute">{l.minute}</option></select></label>
+        {input("voiceIncluded")}{input("voiceRate")}</div>
+        <small>{t("API and widget only. Count the first successful user turn once per session, or the measured server processing time for successful turns. Excludes idle time and phone simulations.",
+          "Միայն API և վիջեթ։ Հաշվվում է առաջին հաջող պատասխանը մեկ անգամ կամ հաջող պատասխանների մշակման ժամանակը։ Սպասումն ու թեստային զանգերը բացառվում են։",
+          "Только API и виджет. Учитывается первая успешная реплика за сессию или время обработки успешных реплик на сервере. Простой и имитации звонков исключены.")}</small>
+        <Tiers list={last?.voiceTiers} t={t} unit={l[unit]} name={prefix+"voiceTiers"}/></fieldset>
+      <div className="sub-grid two">{input("activeMonthFee")}{input("discount")}
+      </div>
+  </>;
 }
 
 export function TariffForm({s,busy,t,save,close}:Shared & {s:Statement;save:(v:unknown)=>void;close:()=>void}) {
   const last=s.history?.[0]?.prices;
   const l=words(t);
   const [draft,setDraft]=useState<{prices:Prices;startPeriod:number}>();
-  const [unit,setUnit]=useState(last?.voiceUnit || "session");
-  function input(k:Exclude<keyof Prices,"voiceUnit">) {
-    const integer=k.endsWith("Included");
-    return <label>{l[k]}<input required name={k} type="number" min={0}
-      max={k==="discount"?100:1000000000} step={integer?1:k==="discount"?0.01:0.000001}
-      defaultValue={last?.[k] ?? (k.endsWith("Rate")?"":0)}/></label>;
-  }
   function review(e:FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data=new FormData(e.currentTarget);
-    const n=(k:string)=>Number(data.get(k));
-    setDraft({startPeriod:n("startPeriod"),prices:{analyticsRate:n("analyticsRate"),analyticsIncluded:n("analyticsIncluded"),
-      voiceUnit:unit,voiceRate:n("voiceRate"),voiceIncluded:n("voiceIncluded"),discount:n("discount"),activeMonthFee:n("activeMonthFee")}});
+    setDraft({startPeriod:Number(data.get("startPeriod")),prices:readPrices(data)});
   }
   return <div className="sub-editor cm-form">
     <h3>{l.tariff} · v{s.version+1} · {s.currency}</h3>
@@ -77,15 +131,8 @@ export function TariffForm({s,busy,t,save,close}:Shared & {s:Statement;save:(v:u
       "Սկզբում օգտագործվում են ամսական ներառված միավորները։ Վճարը գործում է միայն սակագնով հաշվարկված օգտագործման ամիսներին։ Զեղչը կիրառվում է ընդհանուր գումարին։ Հաշիվ կամ վճարում չի ստեղծվում։",
       "Сначала расходуются включённые единицы. Абонентская плата действует только в месяцах с тарифицируемой активностью. Скидка применяется ко всей сумме. Счета и платежи не создаются.")}</p>
     <div hidden={!!draft}><form onSubmit={review}>
-      <fieldset><legend>Call Analytics</legend><div className="sub-grid two">{input("analyticsIncluded")}{input("analyticsRate")}</div></fieldset>
-      <fieldset><legend>Voice Agents</legend><div className="sub-grid">
-        <label>{l.unit}<select value={unit} onChange={e=>setUnit(e.target.value as Prices["voiceUnit"])}>
-        <option value="session">{l.session}</option><option value="minute">{l.minute}</option></select></label>
-        {input("voiceIncluded")}{input("voiceRate")}</div>
-        <small>{t("API and widget only. Count the first successful user turn once per session, or the measured server processing time for successful turns. Excludes idle time and phone simulations.",
-          "Միայն API և վիջեթ։ Հաշվվում է առաջին հաջող պատասխանը մեկ անգամ կամ հաջող պատասխանների մշակման ժամանակը։ Սպասումն ու թեստային զանգերը բացառվում են։",
-          "Только API и виджет. Учитывается первая успешная реплика за сессию или время обработки успешных реплик на сервере. Простой и имитации звонков исключены.")}</small></fieldset>
-      <div className="sub-grid">{input("activeMonthFee")}{input("discount")}
+      <PriceFields last={last} t={t}/>
+      <div>
         <label>{l.effective}<select name="startPeriod" defaultValue={s.next}>
           <option value={s.next}>{month(s.next)}</option>
           {s.version===0 && <option value={s.current}>{t("Now · future usage only","Հիմա · միայն հետագա օգտագործումը","Сейчас · только будущие операции")}</option>}

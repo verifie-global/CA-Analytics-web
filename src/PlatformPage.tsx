@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, type FormEvent, type ReactNode } from "react";
 import type { AppSettings, LocaleCode } from "./types";
 import "./platform.css";
+import { TariffManagement, type Catalog } from "./TariffManagement";
 import { Invoices, type BillingView } from "./Billing";
 import { MemberPanel, Usage, type Members, type Statement } from "./Commercial";
 import { AuthenticatorSetup } from "./AuthenticatorSetup";
@@ -100,6 +101,8 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const authForm = useRef<HTMLFormElement>(null);
   const [contract,setContract] = useState<Contract>();
   const [panel,setPanel] = useState<{id:number;usage?:Statement;members?:Members;billing?:BillingView}>();
+  const [catalog,setCatalog]=useState<Catalog>();
+  const [catalogSaved,setCatalogSaved]=useState(false);
   const [billingSaved,setBillingSaved]=useState(false);
   const [priced,setPriced] = useState(false);
   const [saved,setSaved] = useState(false);
@@ -115,6 +118,10 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const heading = platformTitle(locale);
   const labels: Record<string, string> = {
     subscriptions: t("Subscriptions","Բաժանորդագրություններ","Подписки"), subscription: t("Subscription","Բաժանորդագրություն","Подписка"),
+    catalog:t("Tariff Management","Սակագների կառավարում","Управление тарифами"),
+    plan_save:t("Tariff saved","Սակագինը պահպանված է","Тариф сохранён"),
+    plan_archive:t("Tariff archived","Սակագինն արխիվացված է","Тариф в архиве"),
+    plan_assign:t("Tariff assigned","Սակագինը նշանակված է","Тариф назначен"),
     usage:t("Tariffs & usage","Սակագներ և օգտագործում","Тарифы и расходы"),
     billing:t("Billing & invoices","Վճարումներ և հաշիվներ","Расчёты и счета"),
     billing_config:t("Billing settings","Վճարման տվյալներ","Настройки счетов"),
@@ -143,7 +150,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     unlocked: t("Console unlocked","Մուտք հարթակ","Вход в панель"), denied: t("Verification failed","Ստուգումը ձախողվել է","Ошибка проверки"),
     bootstrap: t("Initial setup","Նախնական կարգավորում","Инициализация")
   };
-  function clear() { setPanel(undefined); setPriced(false); setContract(undefined); setSaved(false); setSession(undefined); setSetup(undefined); setDirectory(undefined); setAudit(undefined); setAction(undefined); setTab("companies"); setError(""); }
+  function clear() { setCatalog(undefined); setCatalogSaved(false); setPanel(undefined); setPriced(false); setContract(undefined); setSaved(false); setSession(undefined); setSetup(undefined); setDirectory(undefined); setAudit(undefined); setAction(undefined); setTab("companies"); setError(""); }
   useEffect(() => {
     if (!session) return;
     const timer = setTimeout(clear, Math.max(0, Date.parse(session.expiresAt) - Date.now()));
@@ -168,6 +175,9 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
         recipient_changed:t("The company or billing contact has changed. Verify the recipient.","Ստուգեք ընկերության և ստացողի տվյալները։","Данные компании изменились. Проверьте получателя."),
         mail_config:t("Configure Company 1 SMTP before sending invoices.","Կարգավորեք 1-ին ընկերության SMTP-ն։","Настройте SMTP компании 1."),
         member_exists:t("A user or pending invitation already exists for this email.","Այս հասցեով օգտատեր կամ հրավեր արդեն կա։","Пользователь или приглашение с этой почтой уже существует."),
+        plan_name:t("Choose a different tariff name.","Ընտրեք մեկ այլ անուն։","Выберите другое имя тарифа."),
+        targets:t("Check company eligibility and select up to 100 different companies.","Ընտրեք մինչև 100 հասանելի ընկերություն։","Выберите до 100 подходящих компаний."),
+        currency_mismatch:t("The tariff and contract currencies must match.","Սակագնի և պայմանագրի արժույթները պետք է համընկնեն։","Валюты тарифа и договора должны совпадать."),
         prices:t("Check prices, units and discount.","Ստուգեք գները և զեղչը։","Проверьте цены, единицы и скидку."),
         currency_locked:t("Currency is fixed once a tariff exists.","Սակագինը սահմանելուց հետո արժույթը չի փոխվում։","Валюту нельзя менять после назначения тарифа."),
         contract_required:t("Assign a subscription first.","Նախ նշանակեք բաժանորդագրություն։","Сначала назначьте подписку."),
@@ -241,7 +251,12 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   function openPanel(next:string,id:number,period?:number) {
     void run(()=>loadPanel(next,id,period));
   }
+  async function loadCatalog(saved=false) {
+    setCatalog(await call<Catalog>(settings,"/tariffs",proof));
+    setCatalogSaved(saved);
+  }
   async function reloadAll() {
+    if(tab==="catalog") return loadCatalog();
     if(tab==="audit") return historyPage();
     await refresh();
     if(panel && (tab==="members" || tab==="usage" || tab==="billing")) await loadPanel(tab,panel.id,panel.usage?.period);
@@ -253,6 +268,8 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   }
   function switchTab(next: string) {
     setPanel(undefined); setPriced(false); setTab(next); setSaved(false); setError("");
+    setCatalog(undefined); setCatalogSaved(false);
+    if(next==="catalog") void run(()=>loadCatalog());
     if (next === "audit") void run(() => historyPage());
   }
   function save(e: FormEvent<HTMLFormElement>) {
@@ -299,11 +316,21 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
        key==="pending" ? <path d="M3 5h18v14H3z M3 6l9 7 9-7"/> : <><circle cx="12" cy="12" r="9"/><path d={key==="active"?"M8 12l3 3 5-6":"M10 9v6m4-6v6"}/></>}</svg></span>
       <span><small>{labels[key]}</small><strong>{value}</strong></span></button>)}</div>}
     <div className="pa-card">
-      <div className="pa-row"><div className="pa-tabs">{["companies", ...(directory?.role==="Owner" ? ["subscriptions","usage","billing","members"] : []), ...(directory?.operators ? ["operators"] : []), "audit"].map(k =>
+      <div className="pa-row"><div className="pa-tabs">{["companies", ...(directory?.role==="Owner" ? ["subscriptions","catalog","usage","billing","members"] : []), ...(directory?.operators ? ["operators"] : []), "audit"].map(k =>
         <button type="button" key={k} disabled={busy} onClick={() => switchTab(k)} aria-pressed={tab===k}>{labels[k]}</button>)}</div>
         {tab === "companies" && <input type="search" value={query} onChange={e => setQuery(e.target.value)}
           aria-label={name} placeholder={t("Search by name or ID","Որոնել անունով կամ ID-ով","Поиск по названию или ID")}/>}</div>
       {!action && alert}
+      {tab==="catalog" && directory?.role==="Owner" && <>
+        {catalogSaved && <p className="pa-hint" role="status">{t("Tariff changes saved.","Փոփոխությունները պահպանված են։","Изменения тарифов сохранены.")}</p>}
+        {catalog && <TariffManagement key={JSON.stringify([catalog.plans.map(p=>[p.planId,p.revision]),catalog.companies.map(c=>[c.id,c.version,c.contractVersion,c.current,c.isActive])])}
+          data={catalog} busy={busy} t={t} usage={id=>openPanel("usage",id)} subscribe={openContract}
+          save={(path,body)=>void run(async()=>{
+            setCatalogSaved(false);
+            await call(settings,"/tariffs"+path,proof,body);
+            await loadCatalog(true);
+          })}/>}
+      </>}
       {(tab==="usage" || tab==="members" || tab==="billing") && directory?.role==="Owner" && <>
         <div className="pa-row cm-toolbar"><select aria-label={name} value={panel?.id || ""} disabled={busy} onChange={e=>openPanel(tab,Number(e.target.value))}>
           <option disabled value="">{t("Choose company","Ընտրեք ընկերություն","Выберите компанию")}</option>

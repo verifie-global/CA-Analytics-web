@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { AppSettings } from "./types";
-import { month } from "./Commercial";
+import { month, TierList, type Step } from "./Commercial";
 import "./billing.css";
 
 type T = (en:string,hy:string,ru:string)=>string;
@@ -8,7 +8,7 @@ type Profile = {seller:string;address:string;sellerTaxId:string;customerTaxId:st
 type Entry = {sequence:number;kind:string;amount:number;tax:number;posted:string;reference?:string};
 type Bill = {period:number;version:number;number?:string;issued?:string;due?:string;status:string;balance:number;
   data:{seller:Profile;customer:string;email:string;contract:string;days:number;zone:string;currency:string;tariffVersion:number;
-    audioMs:number;processingMs:number;sessions:number;prices:{voiceUnit:string;analyticsIncluded:number;voiceIncluded:number;
+    audioMs:number;processingMs:number;sessions:number;prices:{analyticsTiers?:Step[];voiceTiers?:Step[];voiceUnit:string;analyticsIncluded:number;voiceIncluded:number;
       voiceRate:number;analyticsRate:number;discount:number};
     amounts:{audio:number;voice:number;fee:number;discount:number;total:number};tax:number;total:number};
   payments:Entry[];deliveries:{kind:string;status:string;updatedAt:string}[]};
@@ -162,6 +162,8 @@ function DocumentView({bill:b,...props}:Props & {bill:Bill}) {
       <span>{t("Used","Օգտագործված","Объём")}</span><span>{t("Included","Ներառված","Включено")}</span>
       <span>{t("Rate","Գին","Цена")}</span><span>{l.amount}</span></div>
     {lines.map(row=><div className="bi-grid" key={row[0]}>{row.map((v,i)=><span key={i}>{v}</span>)}</div>)}
+    {!!d.prices.analyticsTiers?.length && <div><b>Call Analytics</b><TierList t={t} currency={d.currency} steps={d.prices.analyticsTiers}/></div>}
+    {!!d.prices.voiceTiers?.length && <div><b>Voice Agents</b><TierList t={t} currency={d.currency} steps={d.prices.voiceTiers}/></div>}
     <div className="bi-summary"><div>{d.seller.paymentInstructions && <><b>{l.paymentInstructions}</b><p>{d.seller.paymentInstructions}</p></>}</div>
       <div>{[[l.fee,value(d.amounts.fee)],[l.discount+" ("+d.prices.discount+"%)","−"+value(d.amounts.discount)],
         [l.subtotal,value(d.amounts.total)],[l.tax+" ("+d.seller.taxPercent+"%)",value(d.tax)],[l.total,value(d.total)]].map(([key,v])=>

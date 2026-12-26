@@ -1,0 +1,83 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { PlatformPage } from "./PlatformPage";
+import { TariffManagement, type Catalog } from "./TariffManagement";
+
+const settings={companyId:"1",baseUrl:"https://example.test",accessToken:"test",apiToken:"",userId:10,userRole:"Admin"};
+const prices={analyticsRate:3,analyticsIncluded:10,voiceRate:2,voiceIncluded:4,voiceUnit:"session" as const,discount:0,activeMonthFee:10};
+const plan={planId:"p",name:"Demo plan",category:"Business",currency:"AMD",prices,revision:2,archived:false,createdAt:"2026-12-01"};
+const company={id:2,name:"A",currency:"AMD",current:202612,next:202701,version:0,contractVersion:3,isActive:true,eligible:true,history:[]};
+const data:Catalog={plans:[plan],companies:[company,{...company,id:3,name:"B",version:1},{...company,id:4,name:"C",currency:"USD"}]};
+const change=(name:string,value:string)=>fireEvent.change(screen.getByLabelText(name),{target:{value}});
+const click=(s:string)=>fireEvent.click(screen.getByText(s));
+const renderPage=(save=vi.fn(),value=data)=>render(<TariffManagement data={value} busy={false} t={s=>s} save={save} usage={vi.fn()} subscribe={vi.fn()}/>);
+afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+
+it("creates a tiered tariff from the owner tab before any companies have been assigned",async()=>{
+  const writes:RequestInit[]=[];
+  vi.stubGlobal("fetch",vi.fn(async(url:string,init:RequestInit)=>{
+    if(url.endsWith("/unlock"))return Response.json({proof:"owner",expiresAt:new Date(Date.now()+900000).toISOString()});
+    if(url.endsWith("/directory"))return Response.json({role:"Owner",companies:[]});
+    if(url.endsWith("/tariffs")){
+      if(init.method==="POST"){writes.push(init);return Response.json({planId:"p",revision:1});}
+      return Response.json(writes.length?data:{plans:[],companies:[]});
+    }
+    throw Error("Unexpected request");
+  }));
+  render(<PlatformPage settings={settings} locale="en" access={{allowed:true,role:"Owner",enrolled:true}} onUnauthorized={vi.fn()}/>);
+  change("6-digit code","123456");
+  click("Unlock");
+  fireEvent.click(await screen.findByText("Tariff Management"));
+  fireEvent.click(await screen.findByText("Create tariff"));
+  change("Tariff name","Demo plan");
+  change("Plan type","Business");
+  change("Rate per audio minute","3");
+  change("Rate per voice unit","2");
+  click("+ Add volume tier · Audio minutes");
+  change("After · Audio minutes","100");
+  change("New unit rate","1.5");
+  click("Review changes");
+  expect(writes.length).toBe(0);
+  click("Save tariff");
+  await screen.findByText("Tariff changes saved.");
+  expect(writes[0].headers).toHaveProperty("X-Platform-Proof","owner");
+  expect(JSON.parse(String(writes[0].body))).toMatchObject({revision:0,planId:null,name:"Demo plan",category:"Business",
+    prices:{analyticsRate:3,voiceRate:2,analyticsTiers:[{after:100,rate:1.5}]}});
+});
+
+it("reviews multiple assignments and limits overrides to the selected company",()=>{
+  const save=vi.fn(); renderPage(save);
+  click("Assign to companies");
+  expect((screen.getByLabelText("C · #4") as HTMLInputElement).disabled).toBe(true);
+  click("A · #2");click("B · #3");
+  fireEvent.click(screen.getAllByLabelText("Custom pricing")[0]);
+  change("Discount (%)","7.5");
+  click("Review changes · 2");
+  expect(save).not.toHaveBeenCalled();
+  click("Confirm assignment · 2");
+  const [path,body]=save.mock.calls[0];
+  expect(path).toBe("/p/assign");
+  expect(body.targets[0]).toMatchObject({companyId:2,contractVersion:3,version:0,startPeriod:202701,overrides:{discount:7.5}});
+  expect(body.targets[1].overrides).toBeUndefined();
+  expect(body.targets[1].version).toBe(1);
+});
+
+it("duplicates independently and confirms archive",()=>{
+  const save=vi.fn();renderPage(save);
+  click("Duplicate");change("Tariff name","Copy 2");
+  click("Review changes");click("Save tariff");
+  expect(save).toHaveBeenCalledWith("",expect.objectContaining({name:"Copy 2",planId:null,revision:0}));
+  click("Cancel");click("Archive");expect(save).toHaveBeenCalledTimes(1);
+  click("Confirm archive");
+  expect(save).toHaveBeenLastCalledWith("",{action:"archive",planId:"p",revision:2});
+});
+
+it("retains archived plans for history and duplication only",()=>{
+  renderPage(vi.fn(),{...data,plans:[{...plan,archived:true}]});
+  click("Archived · 1");
+  expect(screen.queryByText("Assign to companies")).toBeNull();
+  expect(screen.getByText("Duplicate")).toBeTruthy();
+  click("Version history · 1");
+  expect(screen.getByText(/v2 · Demo plan/)).toBeTruthy();
+});
