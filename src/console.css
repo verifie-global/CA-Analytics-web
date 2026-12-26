@@ -1,0 +1,239 @@
+/* Shared console presentation. Load after the base theme. Keep geometry,
+   charts, editors, and domain-specific status colours in their modules. */
+.app-shell {
+  --console-title: clamp(1.4rem, 2.4vw, 1.9rem);
+  --console-section: 1.15rem;
+  --console-copy: .875rem;
+  --console-caption: .8125rem;
+  --console-muted: #536075;
+  --console-control: 2.625rem;
+  --console-inset: clamp(.875rem, 1.5vw, 1.25rem);
+}
+
+.app-shell .app-main > .layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Both legacy h2 and current h1 route headings share the dashboard scale.
+   Nested dialogs, card titles and customer-supplied names stay separate. */
+.app-shell .app-main :is(
+  .dashboard-head h1, .section-heading h1, .text-connector-heading h1,
+  .agent-studio .as-top h1, section.pa h1, .permission-denied > h1,
+  .layout > .panel > .section-heading > h2,
+  .report-heading .section-heading h2, .workflow-page-head .section-heading h2,
+  .qa-wizard-heading .section-heading h2
+) {
+  margin: 0;
+  color: var(--ink);
+  font: 500 var(--console-title)/1.25 var(--font-mono);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.app-shell .app-main :is(
+  .section-heading p:not(.eyebrow), .text-connector-heading p,
+  .dashboard-head .hero-copy, .pa > .pa-row p
+) {
+  margin: .4rem 0 0;
+  font: 400 var(--console-copy)/1.5 var(--font-sans);
+  color: var(--console-muted);
+}
+
+.app-shell .app-main :is(.section-heading .eyebrow, .text-connector-heading .text-kicker) {
+  display: block;
+  color: var(--blue-ink);
+  font: 600 .72rem/1.45 var(--font-sans);
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  margin: 0 0 .4rem;
+}
+
+/* A tab can be a link-like button, a pressed toggle, or a tablist item.
+   Keep the existing ARIA and keyboard behaviour for each implementation. */
+.app-shell .app-main :is(
+  .ac-tabs, .as-tabs, .management-tabs, .smtp-settings-nav, .qa-knowledge-tabs, .pa-tabs
+) {
+  gap: .25rem;
+  padding-block: 0;
+  align-items: stretch;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line-strong);
+  background: transparent;
+  border-radius: 0;
+}
+.app-shell .app-main :is(
+  .ac-tabs, .as-tabs, .management-tabs, .smtp-settings-nav, .qa-knowledge-tabs, .pa-tabs
+) > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .375rem;
+  min-height: var(--console-control);
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: .65rem clamp(.45rem, 1vw, .9rem);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font: 600 var(--console-copy)/1.4 var(--font-sans);
+  letter-spacing: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: none;
+  transform: none;
+}
+.app-shell .app-main :is(.ac-tabs, .as-tabs, .management-tabs, .smtp-settings-nav, .qa-knowledge-tabs, .pa-tabs)
+  > button:hover:enabled {
+  background: var(--blue-row);
+  color: var(--blue-ink);
+  transform: none;
+}
+.app-shell .app-main :is(
+  .ac-tabs, .as-tabs, .management-tabs, .smtp-settings-nav, .qa-knowledge-tabs, .pa-tabs
+) > button:is([aria-selected=true], [aria-pressed=true], [aria-current]:not([aria-current=false])) {
+  color: var(--blue-ink);
+  border-bottom-color: var(--blue);
+  background: var(--blue-row);
+}
+.app-shell .app-main :is(.ac-tabs, .as-tabs, .management-tabs, .smtp-settings-nav, .qa-knowledge-tabs, .pa-tabs)
+  > button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -3px;
+}
+.app-shell section.pa .pa-tabs {
+  width: 100%;
+  padding-inline: 0;
+}
+.app-shell .qa-knowledge-tabs { margin-block: .75rem 1rem; }
+
+/* Reuse the same surfaces for ordinary forms, cards and reports. */
+.app-shell .app-main :is(
+  .report-card, .report-range, .dataset-card, .processing-stage, .account-card,
+  .pa .tc-card, .pa .fn section, .pa .bi-settings,
+  .pa .sub-editor fieldset, .pa .bi-item
+) {
+  background-color: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+.app-shell .app-main :is(
+  .processing-stage, .account-card, .report-card, .dataset-card, .pa .tc-card, .pa .fn section
+) {
+  padding: var(--console-inset);
+}
+.app-shell .app-main :is(.processing-stage-help, .processing-stage-provider, .account-card > p,
+  .report-card-heading p, .pa small, .pa p:not([role],.pa-hint)) {
+  color: var(--console-muted);
+  font-family: var(--font-sans);
+  line-height: 1.5;
+}
+.app-shell .app-main :is(.processing-stage-help, .processing-stage-provider, .account-card > p, .pa small) {
+  font-size: var(--console-caption);
+}
+
+/* Keep titles and figures in Input Mono, descriptions and controls in Input Sans. */
+.app-shell .app-main :is(
+  section.pa h2, .processing-stage-heading h2, .modal-heading h2,
+  .modal-card > .section-heading h2, .connector-section-heading h2,
+  .text-section-heading h2, .account-card > h3, .report-card-heading h3
+) {
+  font: 500 var(--console-section)/1.4 var(--font-mono);
+  color: var(--ink);
+  text-transform: none;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+.app-shell section.pa .pa-card,
+.app-shell section.pa dialog {
+  font: 400 var(--console-copy)/1.5 var(--font-sans);
+}
+.app-shell section.pa .pa-card h3 {
+  font: 600 1rem/1.4 var(--font-sans);
+}
+.app-shell section.pa :is(.fn-tile strong, .fn-trend b, .cm-prices b) {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.app-shell .app-main :is(
+  .workflow-page-head, .user-management-heading, .group-page > .section-heading,
+  .qa-wizard-heading, .as-page-heading .as-actions, .text-connector-heading,
+  .voice-connectors-heading, .dataset-page-heading, .pa .pa-actions,
+  .pa .fn-sim, .processing-stage-actions, .password-form-actions
+) > button {
+  min-height: var(--console-control);
+  max-width: 100%;
+  padding: .625rem 1rem;
+  font: 600 var(--console-copy)/1.35 var(--font-sans);
+  letter-spacing: 0;
+  border-radius: var(--radius-sm);
+  white-space: normal;
+}
+.app-shell section.pa .pa-card td .pa-actions button {
+  min-height: 2.125rem;
+  padding: .4rem .55rem;
+  font-size: var(--console-caption);
+}
+.app-shell section.pa button.pa-primary {
+  background: var(--ink);
+  color: var(--panel);
+  border-color: var(--ink);
+}
+.app-shell section.pa button.pa-primary:hover:enabled { background: var(--ink-soft); border-color: var(--ink-soft); color: var(--panel); }
+.app-shell .app-main :is(.pa, .processing-stage, .smtp-settings, .account-card, .report-range, .group-editor)
+  :is(input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color]), select, textarea) {
+  font: 400 var(--console-copy)/1.45 var(--font-sans);
+  border-radius: var(--radius-sm);
+  min-height: var(--console-control);
+  max-width: 100%;
+}
+.app-shell .app-main :is(.pa, .processing-stage, .smtp-settings, .account-card, .report-range, .group-editor)
+  :is(input,select,textarea):focus-visible {
+  border-color: var(--blue);
+  outline: 2px solid var(--blue-soft);
+  outline-offset: 1px;
+}
+.app-shell .app-main :is(.pa-scroll table, .user-directory, .user-table, .report-table) {
+  font: 400 var(--console-caption)/1.5 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.app-shell .app-main :is(.pa-scroll, .user-directory, .user-table, .report-table) th,
+.app-shell .app-main .pa .fn-row.fn-head {
+  font: 600 .75rem/1.45 var(--font-sans);
+  color: var(--console-muted);
+  letter-spacing: .035em;
+  background-color: var(--surface-alt);
+  text-transform: uppercase;
+}
+
+@media (max-width: 720px) {
+  .app-shell .app-main :is(.ac-tabs, .as-tabs, .management-tabs, .qa-knowledge-tabs, .smtp-settings-nav) > button {
+    flex: 1 1 auto;
+    padding-inline: .4rem;
+  }
+  .app-shell .app-main :is(.text-connector-heading, .voice-connectors-heading, .user-management-heading) {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+}
+@container (max-width: 38rem) {
+  section.pa .fn-filters, section.pa .fn form.fn-sim { display: grid; grid-template-columns: minmax(0, 1fr); }
+  section.pa .fn-filters input[type=month] { min-width: 0; }
+  section.pa .fn .fn-lines > div { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
+  section.pa .fn .fn-lines input { padding-inline: .2rem; font-size: .8125rem; appearance: textfield; }
+  section.pa .fn .fn-lines input::-webkit-inner-spin-button { appearance: none; }
+  section.pa .fn .fn-lines > div:first-child { padding-inline: 0; }
+  section.pa .fn-lines > div > :first-child { grid-column: 1/-1; }
+}
+@container (max-width: 25rem) {
+  .app-shell section.pa .pa-card { padding: .75rem; }
+  .app-shell section.pa .fn section { padding: .625rem; }
+  .app-shell section.pa .fn .fn-lines { margin-inline: -.35rem; }
+  .app-shell section.pa .fn .fn-lines > div { gap: .25rem; }
+  .app-shell section.pa .fn .fn-lines input { font-size: .78rem; padding-inline: .125rem; }
+}
