@@ -1,4 +1,5 @@
 import { permits } from "./permissions";
+import { RecordingSetup, VoiceRecordingImport } from "./VoiceRecordingImport";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchVoiceConnectorAccount,
@@ -112,7 +113,7 @@ const getLastTest = (account?: VoiceConnectorAccount | null): VoiceConnectorTest
     typeof legacy.last_test_result === "string"
       ? legacy.last_test_result
       : legacy.last_test_status;
-  return status ? { status } : null;
+  return status ? { status, tested_at: account.last_tested_at, message: account.last_test_message } : null;
 };
 
 const readinessClass = (readiness: string) => {
@@ -121,17 +122,79 @@ const readinessClass = (readiness: string) => {
   return "readiness-adapter";
 };
 
-const testStatusClass = (status: string) =>
-  status === "connected"
-    ? "test-connected"
-    : status === "testing"
-      ? "test-testing"
-      : status === "adapter_required"
-        ? "test-adapter"
-        : "test-failed";
+const testStatusClass = (status: string) => {
+  if (status === "ready" || status === "connected") return "test-connected";
+  if (["credentials_verified", "configuration_valid", "testing"].includes(status)) return "test-testing";
+  return status === "adapter_required" ? "test-adapter" : "test-failed";
+};
+
+const savedState = (provider: VoiceConnectorCatalogItem, account?: VoiceConnectorAccount) => {
+  if (!account) return "Not configured";
+  const complete = provider.fields.every((field) => !field.required || (field.secret
+    ? account.secret_fields?.[field.name]
+    : String(account.configuration?.[field.name] ?? "").trim()));
+  return complete ? "Configured" : "Draft";
+};
+
+function recordingOnly(provider: VoiceConnectorCatalogItem | null) {
+  return provider?.provider === "asterisk" ||
+    (provider?.test_scope === "runtime" && ["whatsapp", "teams"].includes(provider.provider));
+}
+
+function isEnabled(provider: VoiceConnectorCatalogItem, account?: VoiceConnectorAccount | null) {
+  return Boolean(provider.runtime_activation_supported && account?.enabled && (account.runtime_active ?? true));
+}
+
+function AsteriskSetup({ baseUrl, accountId }: { baseUrl: string; accountId?: string }) {
+  const { t } = useI18n();
+  let endpoint = "";
+  try {
+    const api = new URL(baseUrl, window.location.origin);
+    if (api.protocol === "https:" || api.protocol === "http:") endpoint = `wss://${api.host}/api/voice/asterisk`;
+  } catch { /* A missing API host cannot be used to configure the PBX. */ }
+  return (
+    <details className="connector-setup">
+      <summary>{t("Connect Asterisk")}</summary>
+      <p>{t("Keep your SIP trunk in Asterisk. Use the published Agent Studio deployment ID and its key here.")}</p>
+      {accountId && endpoint ? (
+        <>
+          <p>{t("Use this connector ID for HTTP Basic authentication. Replace the password placeholder with the gateway token on your PBX.")}</p>
+          <strong>websocket_client.conf</strong>
+          <pre><code>{`[satisfai]
+type = websocket_client
+connection_type = per_call_config
+uri = ${endpoint}
+protocols = media
+username = ${accountId}
+password = <gateway_token>
+tls_enabled = yes
+verify_server_cert = yes
+verify_server_hostname = yes`}</code></pre>
+          <strong>extensions.conf</strong>
+          <pre><code>Dial(WebSocket/satisfai/c(ulaw)f(json))</code></pre>
+          <p>{t("Callers press 1 to consent before the agent session starts.")}</p>
+        </>
+      ) : <p>{t("Save this connector to see the PBX configuration.")}</p>}
+    </details>
+  );
+}
+
+const readinessWindow = 15 * 60 * 1000;
+
+function useRecentTest(result: VoiceConnectorTestResult | null) {
+  const [expired, setExpired] = useState(false);
+  const expiresAt = Date.parse(result?.tested_at ?? "") + readinessWindow;
+  useEffect(() => {
+    setExpired(false);
+    if (!Number.isFinite(expiresAt)) return;
+    const timer = window.setTimeout(() => setExpired(true), Math.max(0, expiresAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [expiresAt]);
+  return !expired && expiresAt > Date.now();
+}
 
 function ProviderMark({ provider, name }: { provider: string; name: string }) {
-  const initials = name
+  const initials = provider === "sip" ? "SIP" : name
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
@@ -151,6 +214,7 @@ function DynamicField({
   error?: string;
   onChange: (value: FieldValue) => void;
 }) {
+  const { t } = useI18n();
   const id = `voice-field-${field.name}`;
   const descriptionId = field.description ? `${id}-description` : undefined;
   const errorId = error ? `${id}-error` : undefined;
@@ -164,7 +228,7 @@ function DynamicField({
           {field.description ? <small id={descriptionId}>{field.description}</small> : null}
           {error ? <small id={errorId} className="field-error" role="alert">{error}</small> : null}
         </div>
-        <span className="switch-control">
+        <label className="switch-control">
           <input
             id={id}
             type="checkbox"
@@ -175,8 +239,7 @@ function DynamicField({
             aria-invalid={Boolean(error)}
           />
           <span aria-hidden="true" />
-          <span className="sr-only">{Boolean(value) ? "Enabled" : "Disabled"}</span>
-        </span>
+        </label>
       </div>
     );
   }
@@ -197,7 +260,13 @@ function DynamicField({
         >
           <option value="">Select an option</option>
           {(field.allowed_values ?? []).map((option) => (
-            <option key={String(option)} value={String(option)}>{String(option)}</option>
+            <option key={String(option)} value={String(option)}>
+              {field.name === "recording_type" && option === "calls" ? t("Calls")
+                : field.name === "recording_type" && option === "meetings" ? t("Meetings")
+                : field.name === "language" && option === "hy" ? "Հայերեն"
+                : field.name === "language" && option === "ru" ? "Русский"
+                : field.name === "language" && option === "en" ? "English" : String(option)}
+            </option>
           ))}
         </select>
       ) : (
@@ -257,7 +326,7 @@ function AuditHistory({
               return (
                 <tr key={String(event.id ?? `${event.occurred_at}-${index}`)}>
                   <td data-label="Action">{formatLabel(event.action)}</td>
-                  <td data-label="Actor">{event.actor || raw.actor_name || "System"}</td>
+                  <td data-label="Actor">{event.actor || event.actor_id || raw.actor_name || "System"}</td>
                   <td data-label="Date / time">{formatDateTime(event.occurred_at || raw.created_at || raw.timestamp)}</td>
                   <td data-label="Changed fields">{changedFields.length ? changedFields.map(formatLabel).join(", ") : "—"}</td>
                   <td data-label="Trace ID">{traceId ? <div className="trace-id"><code>{traceId}</code><button type="button" className="secondary-button small-button" onClick={() => void copyTrace(traceId)} aria-label={`Copy trace ID ${traceId}`}>{copiedTrace === traceId ? "Copied" : "Copy"}</button></div> : "—"}</td>
@@ -271,14 +340,23 @@ function AuditHistory({
   );
 }
 
-export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
-  const { enumLabel } = useI18n();
+export function VoiceConnectorsPage(props: Props) {
+  // A tenant change discards drafts and pending results, including write-only credentials.
+  return <ConnectorWorkspace key={props.settings.companyId} {...props} />;
+}
+
+function ConnectorWorkspace({ settings, onUnauthorized }: Props) {
+  const { enumLabel, t } = useI18n();
   const canEdit = permits(settings, "voiceConnectors", "write");
   const canTest = permits(settings, "voiceConnectors.test", "write");
+  const canImport = canEdit && permits(settings, "calls.upload", "write");
+  const [importing, setImporting] = useState(false);
   const canSeeTests = permits(settings, "voiceConnectors.test");
   const canSeeAudit = permits(settings, "voiceConnectors.audit");
   const onUnauthorizedRef = useRef(onUnauthorized);
   const accountsRef = useRef<VoiceConnectorAccount[]>([]);
+  const selectionVersion = useRef(0);
+  const auditVersion = useRef(0);
   const [catalog, setCatalog] = useState<VoiceConnectorCatalogItem[]>([]);
   const [accounts, setAccounts] = useState<VoiceConnectorAccount[]>([]);
   const [selectedProvider, setSelectedProvider] = useState("");
@@ -308,6 +386,28 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
     [catalog, selectedProvider],
   );
 
+  const recordings = recordingOnly(provider);
+  const pbx = provider?.provider === "asterisk";
+  const saved = provider ? createDraft(provider, account) : null;
+  const edited = Boolean(draft && saved && (
+    draft.displayName !== saved.displayName ||
+    Object.values(draft.secrets).some(Boolean) || draft.clearSecrets.length ||
+    Object.entries(draft.configuration).some(([key, value]) => saved.configuration[key] !== value)
+  ));
+  const dirty = edited || Boolean(draft && saved && draft.enabled !== saved.enabled);
+  const recent = useRecentTest(testResult);
+  const needsTest = Boolean(provider?.required_test_status && (edited ||
+    (!account?.enabled && (testResult?.status !== provider.required_test_status || !recent))));
+  const mustDisable = needsTest && Boolean(draft?.enabled);
+  const canRunTest = Boolean(account && !dirty && !conflict && !saving && !testing && !importing);
+
+  const scopeHint = {
+    credentials: t("Checks the provider credentials. Audio and call routing are untested."),
+    configuration: pbx ? t("Checks the saved token only. Verify delivery from your PBX separately.") : t("Checks the saved settings locally without contacting the provider."),
+    runtime: provider?.provider === "whatsapp" ? t("Checks the phone number and access token. Verify the webhook separately.")
+      : recordings ? t("Checks access to recordings without importing a call.") : t("Checks the voice gateway without placing a call."),
+  };
+
   const accountByProvider = useMemo(
     () => new Map(accounts.map((item) => [item.provider, item])),
     [accounts],
@@ -332,6 +432,7 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
   }, []);
 
   const loadPage = useCallback(async () => {
+    const version = ++selectionVersion.current;
     setLoading(true);
     setPageError("");
     setAccessDenied(false);
@@ -340,6 +441,13 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
         fetchVoiceConnectorCatalog(settings),
         fetchVoiceConnectorAccounts(settings),
       ]);
+      if (version !== selectionVersion.current) return;
+      const priority = ["asterisk", "sip", "whatsapp", "teams"];
+      const rank = (item: VoiceConnectorCatalogItem) => {
+        const index = priority.indexOf(item.provider);
+        return index < 0 ? priority.length : index;
+      };
+      nextCatalog.sort((a, b) => rank(a) - rank(b));
       setCatalog(nextCatalog);
       setAccounts(nextAccounts);
       setSelectedProvider((current) =>
@@ -348,11 +456,11 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
           : nextCatalog[0]?.provider ?? "",
       );
     } catch (error) {
-      if (!handleAuthorizationError(error)) {
+      if (version === selectionVersion.current && !handleAuthorizationError(error)) {
         setPageError(safeErrorMessage(error, "Unable to load voice connectors."));
       }
     } finally {
-      setLoading(false);
+      if (version === selectionVersion.current) setLoading(false);
     }
   }, [handleAuthorizationError, settings]);
 
@@ -360,23 +468,30 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
 
   const loadAudit = useCallback(async (providerName: string) => {
     if (!canSeeAudit) return;
+    const version = ++auditVersion.current;
     setAuditLoading(true);
     setAuditError("");
     try {
-      setAuditEvents(await fetchVoiceConnectorAudit(settings, providerName, 25));
+      const events = await fetchVoiceConnectorAudit(settings, providerName, 25);
+      if (version === auditVersion.current) setAuditEvents(events);
     } catch (error) {
-      if (!handleAuthorizationError(error)) {
+      if (version === auditVersion.current && !handleAuthorizationError(error)) {
         setAuditError(safeErrorMessage(error, "Unable to load audit history."));
       }
     } finally {
-      setAuditLoading(false);
+      if (version === auditVersion.current) setAuditLoading(false);
     }
   }, [canSeeAudit, handleAuthorizationError, settings]);
 
-  const loadLatestConfiguration = useCallback(async (providerName: string) => {
+  const loadLatestConfiguration = useCallback(async (providerName: string, force = false) => {
     const definition = catalog.find((item) => item.provider === providerName);
     if (!definition) return;
+    const version = ++selectionVersion.current;
+    ++auditVersion.current;
     setDetailLoading(true);
+    setAccount(null);
+    setDraft(null);
+    setAuditEvents([]);
     setSaveError("");
     setConflict(false);
     setFieldErrors({});
@@ -384,20 +499,21 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
     setTestResult(null);
     try {
       const listedAccount = accountsRef.current.find((item) => item.provider === providerName) ?? null;
-      const nextAccount = listedAccount
+      const nextAccount = listedAccount || force
         ? await fetchVoiceConnectorAccount(settings, providerName)
         : null;
+      if (version !== selectionVersion.current) return;
       setAccount(nextAccount);
       setDraft(createDraft(definition, nextAccount));
       setTestResult(getLastTest(nextAccount));
     } catch (error) {
-      if (!handleAuthorizationError(error)) {
+      if (version === selectionVersion.current && !handleAuthorizationError(error)) {
         setSaveError(safeErrorMessage(error, "Unable to load the connector configuration."));
       }
     } finally {
-      setDetailLoading(false);
+      if (version === selectionVersion.current) setDetailLoading(false);
     }
-    void loadAudit(providerName);
+    if (version === selectionVersion.current) void loadAudit(providerName);
   }, [catalog, handleAuthorizationError, loadAudit, settings]);
 
   useEffect(() => {
@@ -405,7 +521,11 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
   }, [loading, loadLatestConfiguration, selectedProvider]);
 
   const changeProvider = (providerName: string) => {
-    setDraft((current) => current ? { ...current, secrets: {} } : current);
+    if (providerName === selectedProvider || saving || testing || importing) return;
+    if (dirty && !window.confirm(t("Discard unsaved connector changes?"))) return;
+    ++selectionVersion.current;
+    setDetailLoading(true);
+    setDraft(null);
     setSelectedProvider(providerName);
   };
 
@@ -436,7 +556,13 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!canEdit || !provider || !draft || saving || !validateDraft()) return;
+    if (!canEdit || !provider || !draft || saving || testing || importing || conflict || mustDisable || !validateDraft()) return;
+    if (provider.required_test_status && draft.enabled && !account?.enabled) {
+      if (!window.confirm(pbx ? t("Allow your PBX to send recordings for analysis?")
+        : recordings ? t("Enable recording retrieval for this connector?") : t("Enable live calls for this connector?"))) return;
+      if (!(Date.parse(testResult?.tested_at ?? "") + readinessWindow > Date.now())) return;
+    }
+    const version = selectionVersion.current;
     setSaving(true);
     setSaveError("");
     setSuccess("");
@@ -466,19 +592,16 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
     };
 
     try {
-      await updateVoiceConnector(settings, provider.provider, input);
-      const [nextAccount, nextAccounts] = await Promise.all([
-        fetchVoiceConnectorAccount(settings, provider.provider),
-        fetchVoiceConnectorAccounts(settings),
-      ]);
+      const nextAccount = await updateVoiceConnector(settings, provider.provider, input);
+      if (version !== selectionVersion.current) return;
       setAccount(nextAccount);
-      setAccounts(nextAccounts);
+      setAccounts((current) => [...current.filter((item) => item.provider !== provider.provider), nextAccount]);
       setDraft(createDraft(provider, nextAccount));
       setTestResult(getLastTest(nextAccount));
       setSuccess("Connector configuration saved.");
       void loadAudit(provider.provider);
     } catch (error) {
-      if (handleAuthorizationError(error)) return;
+      if (version !== selectionVersion.current || handleAuthorizationError(error)) return;
       if (errorStatus(error) === 409) {
         setConflict(true);
         setSaveError("Another administrator changed this connector. Reload the latest configuration before saving again.");
@@ -505,21 +628,30 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
   };
 
   const runConnectionTest = async () => {
-    if (!canTest || !provider || !account || testing) return;
+    if (!canTest || !provider || !canRunTest) return;
+    const version = selectionVersion.current;
     setTesting(true);
     setSaveError("");
     setTestResult({ status: "testing", message: "Testing the saved connector…" });
     try {
       const result = await testVoiceConnector(settings, provider.provider);
-      setTestResult(result.status === "adapter_required"
-        ? { ...result, message: provider.limitation || "The production adapter must be installed before this connector can be tested." }
-        : result);
-      setAccounts((current) => current.map((item) =>
-        item.provider === provider.provider ? { ...item, last_test: result } : item));
+      if (version !== selectionVersion.current) return;
+      setTestResult(result);
+      void loadAudit(provider.provider);
+      const tested = (item: VoiceConnectorAccount) => ({
+        ...item, last_test: result,
+        runtime_active: provider.required_test_status
+          ? item.enabled && result.status === provider.required_test_status
+          : item.runtime_active,
+      });
+      setAccount((current) => current && tested(current));
+      setAccounts((current) => current.map((item) => item.provider === provider.provider ? tested(item) : item));
     } catch (error) {
-      if (!handleAuthorizationError(error)) {
+      if (version === selectionVersion.current && !handleAuthorizationError(error)) {
+        const timeout = errorStatus(error) === 408 || errorStatus(error) === 504 ||
+          (error instanceof DOMException && error.name === "AbortError");
         setTestResult({
-          status: errorStatus(error) === 503 ? "unavailable" : "timeout",
+          status: timeout ? "timeout" : "unavailable",
           message: safeErrorMessage(error, "The connection test could not be completed. Try again."),
         });
       }
@@ -560,32 +692,28 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
               <span className="connector-search-icon" aria-hidden="true">⌕</span>
               <input type="search" placeholder="Search providers" value={search} onChange={(event) => setSearch(event.target.value)} />
             </label>
-            <div className="connector-provider-count">{visibleProviders.length} {visibleProviders.length === 1 ? "provider" : "providers"}</div>
+            <div className="connector-provider-count">{t("Providers")} ({visibleProviders.length})</div>
             <div className="connector-provider-list">
               {visibleProviders.length ? visibleProviders.map((item) => {
                 const listedAccount = accountByProvider.get(item.provider);
-                const lastTest = getLastTest(listedAccount);
+                const setup = savedState(item, listedAccount);
+                const active = isEnabled(item, listedAccount);
                 return (
                   <button
                     key={item.provider}
                     type="button"
                     className={`connector-provider-card ${selectedProvider === item.provider ? "is-selected" : ""}`}
+                    disabled={saving || testing || importing}
                     onClick={() => changeProvider(item.provider)}
                     aria-current={selectedProvider === item.provider ? "page" : undefined}
                   >
                     <ProviderMark provider={item.provider} name={item.display_name} />
                     <span className="connector-provider-copy">
                       <strong>{item.display_name}</strong>
-                      <span className="provider-card-badges">
-                        <span className={`readiness-badge ${readinessClass(item.readiness)}`}>{enumLabel("status", item.readiness)}</span>
-                        <span className={`configuration-badge ${listedAccount ? "is-configured" : ""}`}>{listedAccount ? "Configured" : "Not configured"}</span>
-                      </span>
                       <span className="provider-card-status">
-                        <span>{listedAccount?.enabled ? "Enabled" : "Disabled"}</span>
-                        {canSeeTests && <>
-                          <span aria-hidden="true">·</span>
-                          <span className={lastTest ? testStatusClass(lastTest.status) : ""}>{lastTest ? enumLabel("status", lastTest.status) : "Not tested"}</span>
-                        </>}
+                        <span className={active ? "test-connected" : ""}>{active ? "Enabled" : "Disabled"}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{t(setup)}</span>
                       </span>
                     </span>
                     <span className="provider-card-arrow" aria-hidden="true">›</span>
@@ -596,7 +724,12 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
           </aside>
 
           <div className="connector-detail-panel">
-            {detailLoading || !provider || !draft ? (
+            {!detailLoading && !draft && provider && saveError ? (
+              <div className="connector-page-error" role="alert">
+                <p>{saveError}</p>
+                <button type="button" className="secondary-button" onClick={() => void loadLatestConfiguration(provider.provider, true)}>Retry</button>
+              </div>
+            ) : detailLoading || !provider || !draft ? (
               <div className="connector-detail-skeleton" aria-label="Loading provider configuration"><span /><span /><span /><span /><span /></div>
             ) : (
               <>
@@ -605,20 +738,50 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
                   <span className={`readiness-badge ${readinessClass(provider.readiness)}`}>{enumLabel("status", provider.readiness)}</span>
                 </header>
 
-                {!provider.runtime_activation_supported ? (
-                  <div className="connector-limitation" role="note">
-                    <strong>Production adapter required</strong>
-                    <p>{provider.limitation || "This provider cannot be activated in this environment."}</p>
-                    <p>Save the configuration as disabled. The production adapter must be installed before activation.</p>
-                  </div>
-                ) : provider.limitation ? (
-                  <div className="connector-limitation connector-limitation-warning" role="note"><strong>Provider limitation</strong><p>{provider.limitation}</p></div>
-                ) : null}
+                {(!provider.runtime_activation_supported || provider.limitation || canSeeTests) && (
+                  <section className="connector-readiness" aria-label={t("Connector readiness")}>
+                    <div>
+                      <span>{pbx ? t("PBX uploads") : recordings ? t("Recording retrieval") : t("Live calls")}</span>
+                      <strong className={isEnabled(provider, account) ? "test-connected" : ""}>
+                        {isEnabled(provider, account) ? "Enabled" : "Disabled"}
+                      </strong>
+                      {account?.enabled && !provider.runtime_activation_supported && (
+                        <p>{t("Saving will disable this connector because the adapter is unavailable.")}</p>
+                      )}
+                      {(provider.limitation || !provider.runtime_activation_supported) && (
+                        <p>{provider.limitation || t("This provider cannot be activated in this environment.")}</p>
+                      )}
+                    </div>
+                    {canSeeTests && (
+                      <div>
+                        <span>{t("Last test")}</span>
+                        <strong className={testResult ? testStatusClass(testResult.status) : ""}>
+                          {testResult ? enumLabel("status", testResult.status) : t("Not tested")}
+                        </strong>
+                        {provider.test_scope && <p>{scopeHint[provider.test_scope]}</p>}
+                      </div>
+                    )}
+                  </section>
+                )}
 
-                {saveError ? <div className="form-message error-message connector-save-error" role="alert"><span>{saveError}</span>{conflict ? <button type="button" className="secondary-button small-button" onClick={() => void loadLatestConfiguration(provider.provider)}>Reload latest configuration</button> : null}</div> : null}
-                {success ? <div className="connector-toast" role="status">{success}</div> : null}
+                {provider.provider === "sip" && provider.fields.some((field) => field.name === "deployment_id") && (
+                  <AsteriskSetup baseUrl={settings.baseUrl} accountId={account?.id} />
+                )}
+                {recordings && <>
+                  {canImport && (
+                    <VoiceRecordingImport key={provider.provider + ":" + account?.configuration_version}
+                      settings={settings} provider={provider.provider} account={account}
+                      disabled={dirty || saving || testing || conflict} onBusy={setImporting}
+                      retrievalEnabled={isEnabled(provider, account)}
+                      onImported={() => void loadAudit(provider.provider)} onUnauthorized={onUnauthorized} />
+                  )}
+                  <RecordingSetup baseUrl={settings.baseUrl} provider={provider.provider} id={account?.id}
+                    enabled={isEnabled(provider, account)} />
+                </>}
+                {saveError ? <div className="form-message error-message connector-save-error" role="alert"><span>{saveError}</span>{conflict ? <button type="button" className="secondary-button small-button" onClick={() => void loadLatestConfiguration(provider.provider, true)}>Reload latest configuration</button> : null}</div> : null}
+                {success && !dirty ? <div className="connector-toast" role="status">{success}</div> : null}
 
-                <form onSubmit={submit} noValidate><fieldset className="connector-form" disabled={!canEdit} style={{minWidth:0, margin:0, border:0, padding:0}}>
+                <form onSubmit={submit} noValidate><fieldset className="connector-form" disabled={!canEdit || saving || testing || importing} style={{minWidth:0, margin:0, border:0, padding:0}}>
                   <section className="connector-section" aria-labelledby="connector-settings-title">
                     <div className="connector-section-heading"><div><h2 id="connector-settings-title">Connector settings</h2><p>Name and activation state for this account.</p></div></div>
                     <div className="connector-settings-grid">
@@ -629,14 +792,24 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
                         {fieldErrors.display_name ? <small id="connector-display-name-error" className="field-error" role="alert">{fieldErrors.display_name}</small> : null}
                       </div>
                       <div className="voice-field voice-boolean-field enabled-field">
-                        <div><label htmlFor="connector-enabled">Enabled</label><small>{provider.runtime_activation_supported ? "Allow this connector to handle new calls." : "Activation is locked until the adapter is installed."}</small></div>
-                        <span className="switch-control">
-                          <input id="connector-enabled" type="checkbox" role="switch" checked={draft.enabled} disabled={!provider.runtime_activation_supported} onChange={(event) => {
-                            if (!event.target.checked && draft.enabled && account?.enabled && !window.confirm("Disable this active connector? New calls will no longer be routed through it.")) return;
+                        <div>
+                          <label htmlFor="connector-enabled">Enabled</label>
+                          <small id="connector-activation-hint">
+                            {!provider.runtime_activation_supported ? t("Activation is locked until the adapter is installed.")
+                              : mustDisable ? t("Disable before saving. Test the saved settings before enabling again.")
+                              : provider.required_test_status && !account?.enabled ? t("Save as disabled, test, then enable and save unchanged within 15 minutes.")
+                              : pbx ? t("Accept completed recordings from your PBX.")
+                              : recordings ? t("Retrieve existing recordings only. This does not start recording or route live calls.")
+                              : t("Allow this connector to handle new calls.")}
+                          </small>
+                        </div>
+                        <label className="switch-control">
+                          <input id="connector-enabled" type="checkbox" role="switch" checked={draft.enabled} aria-describedby="connector-activation-hint" disabled={!provider.runtime_activation_supported || (!draft.enabled && needsTest)} onChange={(event) => {
+                            if (!event.target.checked && draft.enabled && account?.enabled && !window.confirm(pbx ? t("Stop accepting PBX uploads?") : recordings ? t("Disable recording retrieval?") : t("Disable this active connector? New calls will no longer be routed through it."))) return;
                             setDraft({ ...draft, enabled: event.target.checked });
                           }} />
-                          <span aria-hidden="true" /><span className="sr-only">{draft.enabled ? "Enabled" : "Disabled"}</span>
-                        </span>
+                          <span aria-hidden="true" />
+                        </label>
                       </div>
                     </div>
                   </section>
@@ -653,7 +826,7 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
                   {provider.fields.some((field) => field.secret) ? (
                     <section className="connector-section credentials-section" aria-labelledby="credentials-title">
                       <div className="connector-section-heading"><div><h2 id="credentials-title">Credentials</h2><p>Credentials are encrypted and write-only. Stored values are never displayed.</p></div><span className="secure-label">Write-only</span></div>
-                      <div className="credential-warning" role="note">Do not rotate credentials while calls are active. Existing calls may be interrupted.</div>
+                      {!recordings && <div className="credential-warning" role="note">Do not rotate credentials while calls are active. Existing calls may be interrupted.</div>}
                       <div className="connector-fields-grid">
                         {provider.fields.filter((field) => field.secret).map((field) => {
                           const configured = Boolean(account?.secret_fields?.[field.name]);
@@ -665,6 +838,7 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
                               <div className="credential-label-row"><label htmlFor={id}>{field.label}{field.required ? <span className="required-mark" aria-hidden="true"> *</span> : null}</label>{configured && !willClear ? <span className="configured-secret">Configured</span> : null}</div>
                               <input id={id} type="password" autoComplete="new-password" aria-required={field.required} value={draft.secrets[field.name] ?? ""} disabled={willClear} placeholder={configured ? "Configured — leave blank to keep" : field.placeholder ?? "Enter credential"} onChange={(event) => setDraft({ ...draft, secrets: { ...draft.secrets, [field.name]: event.target.value } })} aria-invalid={Boolean(error)} aria-describedby={[field.description ? `${id}-description` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ") || undefined} />
                               {field.description ? <small id={`${id}-description`}>{field.description}</small> : null}
+                              {["recording_token", "gateway_token"].includes(field.name) && <small>{t("Use 32–96 random letters, digits, hyphens or underscores.")}</small>}
                               {configured ? <label className="clear-secret"><input type="checkbox" checked={willClear} onChange={(event) => setDraft({ ...draft, secrets: { ...draft.secrets, [field.name]: "" }, clearSecrets: event.target.checked ? [...draft.clearSecrets, field.name] : draft.clearSecrets.filter((name) => name !== field.name) })} /><span>Clear stored credential</span></label> : null}
                               {error ? <small id={`${id}-error`} className="field-error" role="alert">{error}</small> : null}
                             </div>
@@ -676,18 +850,21 @@ export function VoiceConnectorsPage({ settings, onUnauthorized }: Props) {
 
                   </fieldset>
                   <div className="connector-actions">
-                    <span className="configuration-version">{account ? `Configuration version ${account.configuration_version}` : "Not saved yet"}</span>
+                    <span className="configuration-version" role="status">
+                      {dirty ? t("Unsaved changes") : account ? t("Configuration version {{version}}", { version: account.configuration_version }) : t("Not saved yet")}
+                      {canTest && (dirty || !account) && <small>{t("Save before testing.")}</small>}
+                    </span>
                     <div>
-                      {canTest && <button type="button" className="secondary-button" disabled={!account || saving || testing} onClick={() => void runConnectionTest()}>{testing ? "Testing…" : "Test connection"}</button>}
-                      {canEdit && <button type="submit" disabled={saving || testing}>{saving ? "Saving…" : "Save connector"}</button>}
+                      {canTest && <button type="button" className="secondary-button" disabled={!canRunTest} onClick={() => void runConnectionTest()}>{testing ? "Testing…" : pbx ? t("Check setup") : "Test connection"}</button>}
+                      {canEdit && <button type="submit" disabled={saving || testing || importing || mustDisable || conflict}>{saving ? "Saving…" : "Save connector"}</button>}
                     </div>
                   </div>
                 </form>
 
-                {canSeeTests && testResult ? (
+                {canSeeTests && testResult && !dirty ? (
                   <section className={`connection-test-result ${testStatusClass(testResult.status)}`} aria-live="polite">
                     <div><span className="test-status-dot" aria-hidden="true" /><strong>{enumLabel("status", testResult.status)}</strong>{testResult.tested_at ? <span>{formatDateTime(testResult.tested_at)}</span> : null}</div>
-                    <p>{testResult.status === "adapter_required" ? provider.limitation || testResult.message : testResult.message || "The test completed."}</p>
+                    {testResult.message && <p>{testResult.message}</p>}
                   </section>
                 ) : null}
 

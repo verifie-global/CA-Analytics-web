@@ -300,6 +300,8 @@ export type VoiceConnectorCatalogItem = {
   display_name: string;
   readiness: VoiceConnectorReadiness;
   runtime_activation_supported: boolean;
+  test_scope?: "credentials" | "configuration" | "runtime" | null;
+  required_test_status?: VoiceConnectorTestStatus | null;
   description?: string | null;
   limitation?: string | null;
   fields: VoiceConnectorFieldDefinition[];
@@ -308,6 +310,11 @@ export type VoiceConnectorCatalogItem = {
 export type VoiceConnectorTestStatus =
   | "testing"
   | "connected"
+  | "credentials_verified"
+  | "configuration_valid"
+  | "ready"
+  | "permission_denied"
+  | "organization_mismatch"
   | "credentials_rejected"
   | "unavailable"
   | "timeout"
@@ -321,6 +328,11 @@ export type VoiceConnectorTestResult = {
 };
 
 export type VoiceConnectorAccount = {
+  id?: string;
+  runtime_active?: boolean;
+  last_tested_at?: string | null;
+  last_test_message?: string | null;
+  last_test_status?: VoiceConnectorTestStatus | null;
   provider: string;
   display_name: string;
   enabled: boolean;
@@ -341,6 +353,7 @@ export type VoiceConnectorUpdate = {
 };
 
 export type VoiceConnectorAuditEvent = {
+  actor_id?: string | null;
   id?: string | number | null;
   action: string;
   actor: string;

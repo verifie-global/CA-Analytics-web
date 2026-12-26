@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { VoiceConnectorsPage } from "./VoiceConnectorsPage";
@@ -80,6 +80,7 @@ type ApiOptions = {
   account?: VoiceConnectorAccount;
   putResponse?: Response | VoiceConnectorAccount;
   testStatus?: VoiceConnectorTestStatus;
+  remote?: (url:string, init?:RequestInit) => Response | Promise<Response>;
 };
 
 const mockApi = (options: ApiOptions = {}) => {
@@ -96,16 +97,17 @@ const mockApi = (options: ApiOptions = {}) => {
       id: 1, action: "configuration_updated", actor: "admin@example.test",
       occurred_at: "2026-08-18T09:00:00Z", changed_fields: ["api_version"], trace_id: "trace-123",
     }] });
+    if (url.includes("/recordings") && options.remote) return options.remote(url, init);
     if (url.endsWith("/test") && init?.method === "POST") {
       const status = options.testStatus ?? "connected";
-      return json({ status, message: `Safe ${status} message.`, tested_at: "2026-08-18T10:00:00Z" });
+      return json({ status, message: `Safe ${status} message.`, tested_at: new Date().toISOString() });
     }
-    if (url.endsWith("/api/v1/admin/connectors/whatsapp") && init?.method === "PUT") {
+    if (url.endsWith(`/api/v1/admin/connectors/${selectedAccount.provider}`) && init?.method === "PUT") {
       return options.putResponse instanceof Response
         ? options.putResponse
         : json(options.putResponse ?? { ...selectedAccount, configuration_version: 3 });
     }
-    if (url.endsWith("/api/v1/admin/connectors/whatsapp")) return json(selectedAccount);
+    if (url.endsWith(`/api/v1/admin/connectors/${selectedAccount.provider}`)) return json(selectedAccount);
     return json({ message: "Not found" }, 404);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -268,7 +270,7 @@ describe("VoiceConnectorsPage validation and activation", () => {
     await waitForPage();
 
     expect(screen.getByRole("switch", { name: "Enabled" })).toHaveProperty("disabled", true);
-    expect(screen.getByText("Production adapter required")).toBeTruthy();
+    expect(screen.getByText("Saving will disable this connector because the adapter is unavailable.")).toBeTruthy();
     expect(screen.getByText("Install the SIP adapter.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Save connector" }));
     await screen.findByText("Connector configuration saved.");
@@ -325,7 +327,7 @@ describe("VoiceConnectorsPage connection testing", () => {
     const button = screen.getByRole("button", { name: "Test connection" });
     expect(button).toHaveProperty("disabled", false);
     await user.click(button);
-    expect(await screen.findByText(status === "adapter_required" ? "The production adapter must be installed before this connector can be tested." : `Safe ${status} message.`)).toBeTruthy();
+    expect(await screen.findByText(`Safe ${status} message.`)).toBeTruthy();
     expect(screen.getAllByText(status.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase())).length).toBeGreaterThan(0);
   });
 
@@ -334,6 +336,180 @@ describe("VoiceConnectorsPage connection testing", () => {
     renderPage();
     await waitForPage();
     expect(screen.getByRole("button", { name: "Test connection" })).toHaveProperty("disabled", true);
+  });
+});
+
+const sip: VoiceConnectorCatalogItem = {
+  provider: "sip", display_name: "SIP / PSTN", readiness: "available",
+  runtime_activation_supported: true, required_test_status: "ready", test_scope: "runtime",
+  fields: [
+    { name: "deployment_id", label: "Deployment ID", type: "text", required: true, secret: false },
+    { name: "language", label: "Language", type: "select", required: true, secret: false, allowed_values: ["hy", "ru", "en"] },
+    { name: "studio_key", label: "Studio key", type: "password", secret: true, required: true },
+    { name: "gateway_token", label: "Gateway token", type: "password", secret: true, required: true },
+  ],
+};
+const savedSip: VoiceConnectorAccount = {
+  id: "connector-123", provider: "sip", display_name: "Inbound", configuration_version: 1, enabled: false,
+  configuration: { deployment_id: "published-id", language: "hy", bind_uri: "old" },
+  secret_fields: { studio_key: true, gateway_token: true },
+};
+const importSettings: AppSettings = { ...settings, permissions: { ...settings.permissions, "calls.upload": "write" } };
+const recorded = (provider: string): VoiceConnectorCatalogItem => ({
+  ...sip, provider, display_name: provider === "teams" ? "Microsoft Teams" : provider === "asterisk" ? "Asterisk / FreePBX" : "WhatsApp Business",
+  test_scope: provider === "asterisk" ? "configuration" : "runtime",
+  fields: provider === "asterisk" ? [{ name: "recording_token", label: "Recording token", type: "password", required: true, secret: true }] : [],
+});
+
+describe("Voice connector readiness", () => {
+  it("requires a current saved test, ignores former trunk fields and shows a safe Asterisk recipe", async () => {
+    const { requests } = mockApi({ catalog: [sip], accounts: [savedSip], account: savedSip, testStatus: "ready" });
+    const user = userEvent.setup();
+    const confirmation = vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderPage();
+    await waitForPage();
+    const enable = screen.getByRole("switch", { name: "Enabled" });
+    expect(enable).toHaveProperty("disabled", true);
+    await user.click(screen.getByText("Connect Asterisk"));
+    expect(document.body.textContent).toContain("wss://api.example.test/api/voice/asterisk");
+    expect(document.body.textContent).toContain("username = connector-123");
+    expect(document.body.textContent).toContain("Dial(WebSocket/satisfai/c(ulaw)f(json))");
+    const test = screen.getByRole("button", { name: "Test connection" });
+    await user.click(test);
+    await screen.findByText("Safe ready message.");
+    expect(enable).toHaveProperty("disabled", false);
+    expect(enable).toHaveProperty("checked", false);
+    await user.type(screen.getByLabelText("Gateway token *"), "draft-secret");
+    expect(enable).toHaveProperty("disabled", true);
+    expect(test).toHaveProperty("disabled", true);
+    expect(document.body.textContent).not.toContain("draft-secret");
+    await user.clear(screen.getByLabelText("Gateway token *"));
+    await user.click(enable);
+    await user.click(screen.getByRole("button", { name: "Save connector" }));
+    expect(confirmation).toHaveBeenCalledWith("Enable live calls for this connector?");
+    const body = JSON.parse(String(requests.find(r => r.init?.method === "PUT")?.init?.body));
+    expect(body.enabled).toBe(true);
+    expect(body.configuration).toEqual({ deployment_id: "published-id", language: "hy" });
+    expect(body.secrets).toEqual({});
+  });
+  it.each(["credentials_verified", "configuration_valid", "permission_denied", "organization_mismatch", "ready"])(
+    "keeps activation locked with non-ready or expired results (%s)", async (status) => {
+      const current = { ...savedSip, last_test_status: status, last_test_message: "Previous check",
+        last_tested_at: new Date(Date.now() - (status === "ready" ? 901000 : 100)).toISOString() };
+      mockApi({ catalog: [sip], accounts: [current], account: current });
+      renderPage();
+      await waitForPage();
+      expect(screen.getByText("Previous check")).toBeTruthy();
+      expect(screen.getByRole("switch", { name: "Enabled" })).toHaveProperty("disabled", true);
+    });
+  it("does not mix late configuration responses or discard a draft without confirmation", async () => {
+    let resolve!: (value: Response) => void;
+    const delayed = new Promise<Response>((done) => { resolve = done; });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/catalog")) return json([whatsapp, sip]);
+      if (url.endsWith("/sip")) return delayed;
+      if (url.includes("/audit?")) return json([]);
+      return json([savedSip]);
+    }));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /WhatsApp Business Calling/ }));
+    await waitForPage();
+    await act(async () => { resolve(json(savedSip)); await delayed; });
+    expect(screen.getByLabelText("Display name *")).toHaveProperty("value", whatsapp.display_name);
+    await user.type(screen.getByLabelText("Access token *"), "keep");
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    await user.click(screen.getByRole("button", { name: /SIP \/ PSTN/ }));
+    expect(screen.getByLabelText("Access token *")).toHaveProperty("value", "keep");
+  });
+});
+
+describe("Recorded calls", () => {
+  it.each(["whatsapp", "teams", "asterisk"])("allows an explicit %s file upload before account setup", async (provider) => {
+    const { requests } = mockApi({ catalog: [recorded(provider)], accounts: [], remote: () => json({ conversationId: "call-41" }, 202) });
+    const user = userEvent.setup();
+    render(<VoiceConnectorsPage settings={importSettings} onUnauthorized={vi.fn()} />);
+    await waitForPage();
+    expect(screen.queryByText("Live calls")).toBeNull();
+    const file = new File(["sample"], "recording.mp3", { type: "audio/mpeg" });
+    await user.upload(screen.getByLabelText("Recording file"), file);
+    expect(requests.some(r => r.url.includes("/recordings"))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Upload recording" }));
+    await screen.findByText(/call-41/);
+    const post = requests.find(r => r.url.endsWith("/" + provider + "/recordings/upload"));
+    expect(post?.init?.method).toBe("POST");
+    expect((post?.init?.body as FormData).get("audio")).toHaveProperty("name", "recording.mp3");
+  });
+  it("keeps PBX recording push separate from the live agent and never displays the actual token", async () => {
+    const current: VoiceConnectorAccount = { ...savedSip, id: "pbx-1", provider: "asterisk", enabled: true, runtime_active: true,
+      display_name: "Asterisk / FreePBX", configuration: {}, secret_fields: { recording_token: true } };
+    const { requests } = mockApi({ catalog: [sip, recorded("asterisk")], accounts: [current], account: current });
+    const user = userEvent.setup();
+    render(<VoiceConnectorsPage settings={importSettings} onUnauthorized={vi.fn()} />);
+    await waitForPage();
+    await user.click(screen.getByText("Connect your PBX"));
+    expect(document.body.textContent).toContain("https://api.example.test/api/voice/asterisk/pbx-1/recordings");
+    expect(document.body.textContent).toContain("Authorization: Bearer <recording_token>");
+    expect(document.body.textContent).toContain("audio, recording_id");
+    expect(document.body.textContent).toContain("Checks the saved token only.");
+    expect(screen.queryByText("Find recordings")).toBeNull();
+    expect(screen.queryByText("Live calls")).toBeNull();
+    await user.type(screen.getByLabelText("Recording token *"), "synthetic-secret");
+    expect(document.body.textContent).not.toContain("synthetic-secret");
+    expect(requests.some(r => r.url.includes("/recordings"))).toBe(false);
+  });
+  it("rejects oversized files locally and reports duplicate uploads without queueing twice", async () => {
+    const { requests } = mockApi({ catalog: [recorded("teams")], accounts: [], remote: () => json({}, 409) });
+    const user = userEvent.setup();
+    render(<VoiceConnectorsPage settings={importSettings} onUnauthorized={vi.fn()} />);
+    await waitForPage();
+    const picker = screen.getByLabelText("Recording file");
+    const large = new File(["test"], "long.wav", { type: "audio/wav" });
+    Object.defineProperty(large, "size", { value: 60 * 1024 * 1024 + 1 });
+    await user.upload(picker, large);
+    expect(screen.getByRole("alert").textContent).toContain("60 MB");
+    expect(requests.some(r => r.url.includes("/recordings"))).toBe(false);
+    const file = new File(["test"], "recording.wav", { type: "audio/wav" });
+    await user.upload(picker, file);
+    await user.click(screen.getByRole("button", { name: "Upload recording" }));
+    expect(await screen.findByText("This recording has already been imported.")).toBeTruthy();
+    expect(requests.filter(r => r.url.includes("/recordings"))).toHaveLength(1);
+  });
+  it("hides recording imports without calls.upload write access", async () => {
+    mockApi({ catalog: [recorded("teams")], accounts: [] });
+    renderPage();
+    await waitForPage();
+    expect(screen.queryByText("Import recordings")).toBeNull();
+  });
+  it.each(["teams", "whatsapp"])("queries and imports a selected %s recording using the exact listed range", async (provider) => {
+    const current = { ...account, provider, id: "account-123" };
+    const { requests } = mockApi({ catalog: [recorded(provider)], accounts: [current], account: current,
+      remote: (url) => url.endsWith("/import") ? json({ conversationId: "conv-19" }, 202) : json([
+        { id: "new", created_at: "2026-12-23T11:00:00Z", imported: false },
+        { id: "old", created_at: "2026-12-23T10:00:00Z", imported: true },
+      ]) });
+    const user = userEvent.setup();
+    render(<VoiceConnectorsPage settings={importSettings} onUnauthorized={vi.fn()} />);
+    await waitForPage();
+    if (provider === "whatsapp") expect(document.body.textContent).toContain("https://api.example.test/api/voice/whatsapp/account-123");
+    if (provider === "teams") {
+      expect(document.body.textContent).toContain("Only calls where this user started the recording");
+      expect(document.body.textContent).toContain("For meetings, assign an application access policy to the organizer.");
+    }
+    expect(requests.some(r => r.url.includes("/recordings"))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Find recordings" }));
+    const radios = await screen.findAllByRole("radio");
+    expect(radios[1]).toHaveProperty("disabled", true);
+    const button = screen.getByRole("button", { name: "Import selected recording" });
+    expect(button).toHaveProperty("disabled", true);
+    await user.click(radios[0]);
+    await user.click(button);
+    await screen.findByText(/conv-19/);
+    const range = new URL(requests.find(r => r.url.includes("/recordings?"))!.url).searchParams;
+    const post = requests.find(r => r.url.endsWith("/recordings/import"));
+    expect(JSON.parse(String(post?.init?.body))).toEqual({ id: "new", from: range.get("from"), to: range.get("to"), expected_version: 2 });
+    expect(radios[0]).toHaveProperty("disabled", true);
   });
 });
 
