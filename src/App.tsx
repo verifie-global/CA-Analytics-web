@@ -3359,6 +3359,7 @@ function App() {
   const datasetAccess = useDatasetStudioAccess(settings, isAuthorized);
   datasetWorkspaceRef.current = datasetAccess.workspace;
   const hasDatasetStudioAccess = datasetAccess.status === "allowed" && !datasetAccess.workspace?.revoked;
+  const showDatasetStudioMenu = String(settings.companyId) === "1" && hasDatasetStudioAccess;
   useEffect(() => {
     if (isAuthorized && currentRoute === "dataset-studio" && datasetAccess.status === "denied") {
       window.history.replaceState({}, "", "/");
@@ -3769,7 +3770,7 @@ function App() {
       active: currentRoute === "agent-studio",
       onClick: () => navigateTo("agent-studio"),
     }] : []),
-    ...(hasDatasetStudioAccess ? [{
+    ...(showDatasetStudioMenu ? [{
       key: "dataset" as const,
       label: "Dataset Studio",
       active: currentRoute === "dataset-studio",
@@ -3835,7 +3836,7 @@ function App() {
   const visible: Record<AppNavKey, boolean> = {
     platform: !!platformAccess,
     dashboard: canSeeCalls, grid: canSeeCalls, alerts: canSeeAlerts, record: canUpload,
-    reports: routeAllowed.reports, "agent-studio": canManageStudio, dataset: hasDatasetStudioAccess,
+    reports: routeAllowed.reports, "agent-studio": canManageStudio, dataset: showDatasetStudioMenu,
     demo: routeAllowed["demo-call"], qa: routeAllowed["qa-profile"], workflow: routeAllowed["workflow-automations"],
     processing: canManageProcessing, users: routeAllowed["user-management"] || routeAllowed["access-groups"],
     voice: routeAllowed["voice-connectors"], text: routeAllowed["text-connector-poc"], logout: true,

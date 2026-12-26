@@ -45,16 +45,24 @@ afterEach(() => {
 });
 
 describe("Dataset Studio tenant permissions", () => {
-  it.each(["Admin", "User"] as const)("allows a server-validated %s in any company without agent assignments", async (role) => {
-    const api = setup({ role, companyId: 73, selectedCompany: "42" });
+  it.each(["Admin", "User"] as const)("shows the menu for a permitted %s in company 1", async (role) => {
+    const api = setup({ role, companyId: 1, selectedCompany: "42" });
     const user = userEvent.setup();
     render(<I18nProvider><App /></I18nProvider>);
     await user.click(await screen.findByRole("button", { name: "Dataset Studio" }, { timeout: 6000 }));
     expect(window.location.pathname).toBe("/dataset-studio");
     await user.click(await screen.findByRole("button", { name: "Open session" }));
     expect(await screen.findByLabelText("Corrected transcript")).toBeTruthy();
-    expect(api.annotationCalls().every(([url]) => String(url).includes("/api/companies/73/annotation-sessions"))).toBe(true);
+    expect(api.annotationCalls().every(([url]) => String(url).includes("/api/companies/1/annotation-sessions"))).toBe(true);
     if (role === "User") expect(screen.queryByRole("button", { name: "TEXT CONNECTORS" })).toBeNull();
+  });
+
+  it.each(["Admin", "User"] as const)("hides the menu for a permitted %s outside company 1, even with a cached company 1 session", async role => {
+    setup({ role, companyId: 5, selectedCompany: "1" });
+    window.history.replaceState({}, "", "/dataset-studio");
+    render(<I18nProvider><App /></I18nProvider>);
+    await screen.findByRole("button", { name: "Open session" }, { timeout: 6000 });
+    expect(screen.queryByRole("button", { name: "Dataset Studio" })).toBeNull();
   });
 
   it("does not render annotation links, controls, or requests while server authentication is loading", async () => {
