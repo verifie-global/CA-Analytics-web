@@ -1,0 +1,137 @@
+/* Account security */
+.account-page .password-form-actions {
+  gap: .75rem;
+  flex-wrap: wrap;
+}
+
+.account-page .password-form-actions button.secondary {
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-soft);
+}
+
+.account-page .password-form-actions button.secondary:hover:not(:disabled) {
+  background: var(--blue-row);
+  color: var(--blue-ink);
+}
+
+.account-page .password-form small {
+  color: var(--ink-soft);
+  line-height: 1.55;
+}
+
+/* Platform administration */
+section.pa {
+  container-type: inline-size;
+  font-family: var(--font-mono);
+}
+
+section.pa h1 {
+  font-size: clamp(1.6rem, 3vw, 2.3rem);
+  font-weight: 500;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+section.pa > .pa-row p {
+  margin-top: .45rem;
+  font: .84rem/1.5 var(--font-sans);
+}
+
+section.pa .pa-actions button,
+section.pa .pa-tabs button,
+section.pa input[type=search] {
+  font-family: var(--font-sans);
+  border-radius: var(--radius-sm);
+}
+
+section.pa > .pa-row .pa-primary,
+section.pa .pa-tabs button[aria-pressed=true] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--panel);
+}
+
+section.pa .pa-stats {
+  margin-top: 1rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+section.pa .pa-stats button {
+  padding: .85rem;
+  font-family: var(--font-sans);
+  color: var(--ink-soft);
+}
+
+section.pa .pa-stats strong {
+  display: block;
+  font-family: var(--font-mono);
+}
+
+section.pa .pa-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  gap: .35rem;
+  padding: .35rem;
+  border-radius: var(--radius-lg);
+  background: var(--panel-soft);
+}
+
+section.pa .pa-tabs button {
+  padding: .55rem .4rem;
+  background: transparent;
+  min-width: 0;
+}
+
+section.pa .pa-tabs button:focus-visible {
+  outline-offset: 0;
+}
+
+section.pa .pa-card input[type=search] {
+  width: min(100%, 24rem);
+  background: var(--surface-alt);
+}
+
+section.pa .pa-scroll tbody tr:hover {
+  background: var(--panel-soft);
+}
+
+section.pa td .pa-actions button {
+  background: var(--blue-row);
+  color: var(--blue-ink);
+}
+
+section.pa td .pa-actions button.pa-danger {
+  background: var(--pink-row);
+  color: var(--danger);
+}
+
+section.pa .pa-tabs:not(:has(> :nth-child(5))) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+
+@container (min-width: 55rem) {
+  section.pa .pa-tabs:has(> :nth-child(10)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+
+@container (min-width: 46.01rem) {
+  section.pa .pa-tabs:has(> :nth-child(9)):not(:has(> :nth-child(10))) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 46rem) {
+  section.pa .pa-stats,
+  section.pa .pa-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  section.pa > .pa-row .pa-actions { width: 100%; }
+  section.pa > .pa-row .pa-actions button { flex: 1 1 auto; }
+}
+
+@container (max-width: 24rem) {
+  section.pa .pa-stats button { flex-direction: column; gap: .35rem; text-align: center; }
+}
+
+@media (max-width: 36rem) {
+  .account-page .password-form-actions button { width: 100%; }
+}

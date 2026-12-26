@@ -17,7 +17,8 @@ type Issue = { token: string; companyId: number };
 type Session = { proof: string; expiresAt: string };
 type Props = { settings: AppSettings; locale: LocaleCode; access: Access; onUnauthorized: () => void };
 const tr = (locale: string) => (en: string, hy: string, ru: string) => locale === "hy" ? hy : locale === "ru" ? ru : en;
-export const platformTitle = (locale: string) => tr(locale)("Platform Administration", "Հարթակի կառավարում", "Управление платформой");
+export const platformHeading = (locale: string) => tr(locale)("Platform Administration", "Հարթակի կառավարում", "Управление платформой");
+export const platformTitle = (locale: string) => tr(locale)("Administration", "Կառավարում", "Администрирование");
 const root = (base: string) => base.replace(/\/+$/, "") + "/api/platform";
 class Failure extends Error { constructor(readonly status: number, code: string) { super(code); } }
 async function call<T>(settings: AppSettings, path: string, proof?: string, data?: unknown, method = "POST"): Promise<T> {
@@ -117,7 +118,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     }, 300000);
     return () => clearTimeout(timeout);
   }, [setup]);
-  const heading = platformTitle(locale);
+  const heading = platformHeading(locale);
   const labels: Record<string, string> = {
     subscriptions: t("Subscriptions","Բաժանորդագրություններ","Подписки"), subscription: t("Subscription","Բաժանորդագրություն","Подписка"),
     finance:t("Financial Overview","Ֆինանսական ակնարկ","Финансовый обзор"),
