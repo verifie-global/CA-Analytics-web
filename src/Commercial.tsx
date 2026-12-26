@@ -5,11 +5,13 @@ import {BudgetPanel, type Monitor} from "./UsageMonitor";
 
 type T = (en:string, hy:string, ru:string)=>string;
 export type Step = {after:number;rate:number};
-export type Prices = {analyticsTiers?:Step[]|null;voiceTiers?:Step[]|null;analyticsRate:number;analyticsIncluded:number;voiceUnit:"minute"|"session";voiceRate:number;
+export type Prices = {analyticsTiers?:Step[]|null;voiceTiers?:Step[]|null;analyticsRate:number;analyticsIncluded:number;voiceUnit:"minute"|"session"|"outcome";
+  audioStep?:number;voiceStep?:number;audioMinimum?:number;voiceMinimum?:number;
+  linkedAnalytics?:"separate"|"included"|"discount";linkedDiscount?:number;voiceRate:number;
   voiceIncluded:number;discount:number;activeMonthFee:number};
 type Card = {version:number;contractVersion:number;startPeriod:number;currency:string;createdAt:string;prices:Prices};
 type Units = {audioMs:number;processingMs:number;sessions:number};
-type Row = Units & {day:string;status:string;channel:string;events:number;tariffVersion:number;contractVersion:number};
+type Row = Units & {rawAudio?:number;rawVoice?:number;rawSessions?:number;day:string;status:string;channel:string;events:number;tariffVersion:number;contractVersion:number};
 export type Statement = {monitor?:Monitor|null;companyId:number;period:number;current:number;next:number;timeZone:string;currency?:string;
   contractVersion:number;plan:string;canPrice:boolean;version:number;tariff?:Card;history?:Card[];rated:Units;
   amounts?:{audio:number;voice:number;fee:number;discount:number;total:number};rows:Row[]};
@@ -24,6 +26,13 @@ function words(t:T) {
   return {
     unit:t("Voice unit","Ձայնային միավոր","Единица тарификации"),
     minute:t("AI processing minute","AI մշակման րոպե","Минута обработки ИИ"),
+    outcome:t("Successful action","Հաջող գործողություն","Успешное действие"),
+    separate:t("Separate billing","Առանձին վճարում","Отдельная оплата"),
+    included:t("Included","Ներառված է","Включено"),
+    linked:t("Analytics on Voice Agent calls","Ձայնային գործակալի զանգերի վերլուծություն","Аналитика звонков голосового агента"),
+    step:t("Billing increment (s)","Հաշվարկի քայլ (վրկ)","Шаг тарификации (с)"),
+    exact:t("Exact time","Ճշգրիտ ժամանակ","Точное время"),
+    minimum:t("Minimum (s)","Նվազագույն (վրկ)","Минимум (с)"),
     session:t("Engaged session","Ակտիվ սեսիա","Сессия с ответом"),
     analyticsRate:t("Rate per audio minute","Մեկ աուդիո րոպեի գին","Цена минуты аудио"),
     analyticsIncluded:t("Included audio minutes","Ներառված աուդիո րոպեներ","Включённые минуты аудио"),
@@ -45,11 +54,14 @@ function words(t:T) {
 
 export function RateSummary({p,t,currency}:{p:Prices;t:T;currency:string}) {
   const l=words(t);
+  const timing=(step=0,min=0)=>(step||min)?<span>{l.step} · {step||l.exact} · {l.minimum} · {min}</span>:null;
   return <div className="cm-prices">
     <div><strong>Call Analytics</strong><span>{l.analyticsIncluded} · {num(p.analyticsIncluded)}</span>
-      <span>{l.analyticsRate} · {num(p.analyticsRate)} {currency}</span><TierList steps={p.analyticsTiers} t={t} currency={currency}/></div>
+      <span>{l.analyticsRate} · {num(p.analyticsRate)} {currency}</span>{timing(p.audioStep,p.audioMinimum)}
+      <span>{l.linked} · {p.linkedAnalytics==="discount"?"−"+p.linkedDiscount+"%":l[p.linkedAnalytics??"separate"]}</span>
+      <TierList steps={p.analyticsTiers} t={t} currency={currency}/></div>
     <div><strong>Voice Agents · {l[p.voiceUnit]}</strong><span>{l.voiceIncluded} · {num(p.voiceIncluded)}</span>
-      <span>{l.voiceRate} · {num(p.voiceRate)} {currency}</span><TierList steps={p.voiceTiers} t={t} currency={currency}/></div>
+      <span>{l.voiceRate} · {num(p.voiceRate)} {currency}</span>{timing(p.voiceStep,p.voiceMinimum)}<TierList steps={p.voiceTiers} t={t} currency={currency}/></div>
     <div><strong>{l.activeMonthFee} · {num(p.activeMonthFee)} {currency}</strong>
       <span>{l.discount} · {num(p.discount)}</span></div>
   </div>;
@@ -62,7 +74,9 @@ export function readPrices(data:FormData,prefix=""):Prices {
     const steps=data.getAll(prefix+key+"After").map((v,i)=>({after:Number(v),rate:Number(rates[i])}));
     return steps.length?steps:undefined;
   }
-  return {analyticsRate:n("analyticsRate"),analyticsIncluded:n("analyticsIncluded"),voiceUnit:data.get(prefix+"voiceUnit")==="minute"?"minute":"session",
+  return {analyticsRate:n("analyticsRate"),analyticsIncluded:n("analyticsIncluded"),voiceUnit:data.get(prefix+"voiceUnit") as Prices["voiceUnit"],
+    audioStep:n("audioStep"),voiceStep:n("voiceStep"),audioMinimum:n("audioMinimum"),voiceMinimum:n("voiceMinimum"),
+    linkedAnalytics:data.get(prefix+"linkedAnalytics") as Prices["linkedAnalytics"],linkedDiscount:n("linkedDiscount"),
     voiceRate:n("voiceRate"),voiceIncluded:n("voiceIncluded"),discount:n("discount"),activeMonthFee:n("activeMonthFee"),
     analyticsTiers:tiers("analyticsTiers"),voiceTiers:tiers("voiceTiers")};
 }
@@ -95,7 +109,16 @@ export function TierList({steps,t,currency}:{steps?:Step[]|null;t:T;currency:str
 export function PriceFields({last,t,prefix=""}:{last?:Prices;t:T;prefix?:string}) {
   const l=words(t);
   const [unit,setUnit]=useState(last?.voiceUnit || "session");
-  function input(k:Exclude<keyof Prices,"voiceUnit"|"analyticsTiers"|"voiceTiers">) {
+  const [link,setLink]=useState(last?.linkedAnalytics??"separate");
+  function timing(kind:"audio"|"voice"){
+    return <div className="sub-grid two">
+      <label>{l.step}<select name={prefix+kind+"Step"} defaultValue={last?.[kind==="audio"?"audioStep":"voiceStep"]??0}>
+        <option value="0">{l.exact}</option>{[1,6,15,30,60].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
+      <label>{l.minimum}<input required name={prefix+kind+"Minimum"} type="number" min="0" max="3600" step="1"
+        defaultValue={last?.[kind==="audio"?"audioMinimum":"voiceMinimum"]??0}/></label>
+    </div>
+  }
+  function input(k:"analyticsRate"|"analyticsIncluded"|"voiceRate"|"voiceIncluded"|"discount"|"activeMonthFee") {
     const integer=k.endsWith("Included");
     return <label>{l[k]}<input required name={prefix+k} type="number" min={0}
       max={k==="discount"?100:1000000000} step={integer?1:k==="discount"?0.01:0.000001}
@@ -103,14 +126,30 @@ export function PriceFields({last,t,prefix=""}:{last?:Prices;t:T;prefix?:string}
   }
   return <>
       <fieldset><legend>Call Analytics</legend><div className="sub-grid two">{input("analyticsIncluded")}{input("analyticsRate")}</div>
+        {timing("audio")}
+        <div className="sub-grid two"><label>{l.linked}<select name={prefix+"linkedAnalytics"} value={link}
+          onChange={e=>setLink(e.target.value as typeof link)}>
+          <option value="separate">{l.separate}</option><option value="included">{l.included}</option>
+          <option value="discount">{t("Discounted units","Զեղչված միավորներ","Скидка на объём")}</option>
+        </select></label>
+        {link==="discount"&&<label>{t("Linked discount (%)","Կապված զանգի զեղչ (%)","Скидка за связь (%)")}
+          <input name={prefix+"linkedDiscount"} required type="number" min="0.01" step="0.01" max="99.99" defaultValue={last?.linkedDiscount||50}/></label>}</div>
+        {link!=="separate"&&<small>{t("Recordings wait for owner review in Usage Ledger. Link a session or confirm standalone audio. Discounts reduce rounded minutes before allowances.",
+          "Ձայնագրությունները սպասում են հաստատման օգտագործման մատյանում։ Կապեք սեսիան կամ հաստատեք առանձին ձայնագրությունը։ Զեղչը նվազեցնում է կլորացված րոպեները մինչև ներառված ծավալի կիրառումը։",
+          "Записи ждут проверки владельцем в журнале. Свяжите с сессией или подтвердите отдельную запись. Скидка уменьшает округлённые минуты до учёта пакета.")}</small>}
         <Tiers list={last?.analyticsTiers} t={t} unit={l.audio} name={prefix+"analyticsTiers"}/></fieldset>
       <fieldset><legend>Voice Agents</legend><div className="sub-grid">
         <label>{l.unit}<select name={prefix+"voiceUnit"} value={unit} onChange={e=>setUnit(e.target.value as Prices["voiceUnit"])}>
-        <option value="session">{l.session}</option><option value="minute">{l.minute}</option></select></label>
+        <option value="session">{l.session}</option><option value="minute">{l.minute}</option><option value="outcome">{l.outcome}</option></select></label>
         {input("voiceIncluded")}{input("voiceRate")}</div>
-        <small>{t("API and widget only. Count the first successful user turn once per session, or the measured server processing time for successful turns. Excludes idle time and phone simulations.",
+        {unit==="minute"&&<>{timing("voice")}<small>{t("Round up once per session per month, after applying the minimum. Audio rounds per recording.",
+          "Կլորացումը կատարվում է դեպի վեր՝ մեկ անգամ յուրաքանչյուր սեսիայի համար ամսական, նվազագույնը կիրառելուց հետո։ Աուդիոն հաշվվում է ըստ ձայնագրության։",
+          "Округление вверх после минимума один раз за сессию в месяц. Аудио округляется по записи.")}</small></>}
+        {unit==="outcome"?<small>{t("One unit per confirmed successful workflow write. Read-only lookups, failed actions and simulations do not count.",
+          "Մեկ միավոր՝ յուրաքանչյուր հաստատված հաջող գրանցման համար։ Հարցումները, սխալներն ու փորձարկումները չեն հաշվվում։",
+          "Одна единица за успешную запись в процессе. Запросы на чтение, ошибки и симуляции не учитываются.")}</small>:<small>{t("API and widget only. Count the first successful user turn once per session, or the measured server processing time for successful turns. Excludes idle time and phone simulations.",
           "Միայն API և վիջեթ։ Հաշվվում է առաջին հաջող պատասխանը մեկ անգամ կամ հաջող պատասխանների մշակման ժամանակը։ Սպասումն ու թեստային զանգերը բացառվում են։",
-          "Только API и виджет. Учитывается первая успешная реплика за сессию или время обработки успешных реплик на сервере. Простой и имитации звонков исключены.")}</small>
+          "Только API и виджет. Учитывается первая успешная реплика за сессию или время обработки успешных реплик на сервере. Простой и имитации звонков исключены.")}</small>}
         <Tiers list={last?.voiceTiers} t={t} unit={l[unit]} name={prefix+"voiceTiers"}/></fieldset>
       <div className="sub-grid two">{input("activeMonthFee")}{input("discount")}
       </div>
@@ -151,8 +190,8 @@ export function TariffForm({s,busy,t,save,close}:Shared & {s:Statement;save:(v:u
 
 function exportUsage(s:Statement) {
   // Only numeric values, dates and server-defined enums. Never export customer content.
-  const rows=["day,channel,status,contract_version,tariff_version,events,audio_ms,engaged_sessions,processing_ms",
-    ...s.rows.map(r=>[r.day,r.channel,r.status,r.contractVersion,r.tariffVersion,r.events,r.audioMs,r.sessions,r.processingMs].join(","))];
+  const rows=["day,channel,status,contract_version,tariff_version,events,audio_ms,"+(s.tariff?.prices.voiceUnit==="outcome"?"outcomes":"engaged_sessions")+",processing_ms,raw_audio_ms,raw_sessions,raw_processing_ms",
+    ...s.rows.map(r=>[r.day,r.channel,r.status,r.contractVersion,r.tariffVersion,r.events,r.audioMs,r.sessions,r.processingMs,r.rawAudio??r.audioMs,r.rawSessions??r.sessions,r.rawVoice??r.processingMs].join(","))];
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([rows.join("\r\n")],{type:"text/csv;charset=utf-8"}));
   a.download="usage-"+s.companyId+"-"+s.period+".csv";
@@ -163,12 +202,12 @@ function exportUsage(s:Statement) {
 export function Usage({s,t,busy,load,save,budget}:Shared & {s:Statement;budget?:(data:unknown)=>void;load:(n:number)=>void;save?:(v:unknown)=>void}) {
   const [editing,setEditing]=useState(false);
   const l=words(t);
-  const status:Record<string,string>={review:t("Missing duration","Տևողությունը բացակայում է","Нет длительности"),
+  const status:Record<string,string>={review:t("Needs review","Ստուգման կարիք ունի","Требует проверки"),
     unpriced:t("No tariff","Առանց սակագնի","Без тарифа"),trial:t("Trial","Փորձնական","Пробный период"),
     excluded:t("Excluded","Բացառված","Исключено"),rated:t("Rated","Հաշվարկված","Тарифицировано")};
   const a=s.amounts;
   const cost=(v?:number)=>v==null?"—":money(v)+" "+s.currency;
-  const sum=(key:keyof Units)=>s.rows.reduce((v,row)=>v+row[key],0);
+  const sum=(key:keyof Units)=>s.rows.reduce((v,row)=>v+(row[key==="audioMs"?"rawAudio":key==="processingMs"?"rawVoice":"rawSessions"]??row[key]),0);
   const pending=s.rows.reduce((n,row)=>n+(row.status==="review"?row.events:0),0);
   const p=s.tariff?.prices;
   const allowance=(n:number,max:number)=><><small>{num(n)} / {num(max)} {t("included","ներառված","включено")}</small>
@@ -191,7 +230,8 @@ export function Usage({s,t,busy,load,save,budget}:Shared & {s:Statement;budget?:
       <div><span>Call Analytics</span><strong>{minutes(sum("audioMs"))}</strong><small>{l.audio}</small>
         {p && allowance(s.rated.audioMs/60000,p.analyticsIncluded)}</div>
       <div><span>Voice Agents</span><strong>{num(sum("sessions"))}</strong><small>{l.sessions}</small>
-        {p?.voiceUnit==="session" && allowance(s.rated.sessions,p.voiceIncluded)}</div>
+        {p?.voiceUnit==="outcome" && <small>{l.outcome} · {s.rated.sessions}</small>}
+        {p && p.voiceUnit!=="minute" && allowance(s.rated.sessions,p.voiceIncluded)}</div>
       <div><span>Voice Agents</span><strong>{minutes(sum("processingMs"))}</strong><small>{l.processing}</small>
         {p?.voiceUnit==="minute" && allowance(s.rated.processingMs/60000,p.voiceIncluded)}</div>
       <div><span>{l.total}</span><strong>{cost(a?.total)}</strong><small>{t("Estimate before tax","Առանց հարկի","Оценка до налога")}</small></div>
@@ -208,7 +248,7 @@ export function Usage({s,t,busy,load,save,budget}:Shared & {s:Statement;budget?:
       {s.history.map(c=><div key={c.version}><b>v{c.version} · {l.effective} {month(c.startPeriod)}</b> · {new Date(c.createdAt).toLocaleString()}
         <RateSummary p={c.prices} t={t} currency={c.currency}/></div>)}</details>}
     {s.rows.length===0?<p className="pa-hint">{t("No usage recorded for this month.","Այս ամսվա օգտագործում չկա։","За этот месяц нет данных.")}</p>:
-      <div className="pa-scroll"><table><thead><tr>{[l.day,l.channel,l.status,l.tariff,l.audio,l.sessions,l.processing].map(k=><th key={k}>{k}</th>)}</tr></thead>
+      <div className="pa-scroll"><table><thead><tr>{[l.day,l.channel,l.status,l.tariff,l.audio,p?.voiceUnit==="outcome"?l.outcome:l.sessions,l.processing].map(k=><th key={k}>{k}</th>)}</tr></thead>
         <tbody>{s.rows.map((r,i)=><tr key={i}><td>{r.day}</td><td>{r.channel==="analytics"?"Call Analytics":r.channel==="api"?"API":"Widget"}</td>
           <td>{status[r.status]}</td><td>{r.tariffVersion?"v"+r.tariffVersion:"—"}</td><td>{minutes(r.audioMs)}</td><td>{r.sessions}</td><td>{minutes(r.processingMs)}</td></tr>)}</tbody>
       </table></div>}

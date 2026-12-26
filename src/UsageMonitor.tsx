@@ -17,6 +17,7 @@ function words(t:Translate):Record<string,string>{
   return {
     analytics:t("Included audio minutes","Ներառված աուդիո րոպեներ","Включённые аудиоминуты"),
     voice:t("Included AI minutes","Ներառված AI րոպեներ","Включённые минуты ИИ"),
+    outcomes:t("Included actions","Ներառված գործողություններ","Включённые действия"),
     engaged:t("Included engaged sessions","Ներառված ներգրավված սեսիաներ","Включённые сессии с диалогом"),
     uploads:t("Submitted calls","Ներկայացված զանգեր","Отправленные звонки"),
     audio:t("Submitted audio minutes","Ներկայացված աուդիո րոպեներ","Загруженные аудиоминуты"),

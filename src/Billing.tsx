@@ -112,7 +112,7 @@ function DocumentView({bill:b,...props}:Props & {bill:Bill}) {
   const email=action==="invoice" || action==="reminder";
   const value=(n:number)=>amount(n)+" "+d.currency;
   const stamp=b.number || l.draft+" "+month(b.period);
-  const voice=d.prices.voiceUnit==="session";
+  const voice=d.prices.voiceUnit!=="minute";
   async function download(file:string) {
     setDownloadError(false);wait(true);
     const path=(proof?"/api/platform/companies/":"/api/companies/")+view.companyId+"/billing/"+b.period+"/"+file;
@@ -142,7 +142,7 @@ function DocumentView({bill:b,...props}:Props & {bill:Bill}) {
     onClick={()=>choose(k)}>{k==="draft"?l.refresh:l[k]}</button>;
   const lines=[
     ["Call Analytics",units(d.audioMs/60000)+" min",units(d.prices.analyticsIncluded),units(d.prices.analyticsRate),amount(d.amounts.audio)],
-    ["Voice Agents",units(voice?d.sessions:d.processingMs/60000)+(voice?" "+t("sessions","սեսիա","сессий"):" AI min"),
+    ["Voice Agents",units(voice?d.sessions:d.processingMs/60000)+(d.prices.voiceUnit==="outcome"?" "+t("actions","գործողություն","действий"):voice?" "+t("sessions","սեսիա","сессий"):" AI min"),
       units(d.prices.voiceIncluded),units(d.prices.voiceRate),amount(d.amounts.voice)]
   ];
   return <section className="bi-document">

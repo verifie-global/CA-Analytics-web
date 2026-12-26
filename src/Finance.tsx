@@ -194,22 +194,25 @@ function Comparison({t,busy,compare}:{t:T;busy:boolean;compare:(v:object,done:(r
   function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
     const data=new FormData(e.currentTarget);
-    compare({audioMinutes:Number(data.get("audio")),voiceMinutes:Number(data.get("voice")),sessions:Number(data.get("sessions"))},set);
+    compare({audioMinutes:Number(data.get("audio")),voiceMinutes:Number(data.get("voice")),sessions:Number(data.get("sessions")),outcomes:Number(data.get("outcomes"))},set);
   }
   return <section>
     <h3>{l.compare}</h3>
     <p>{t("Use saved rates to test the latest catalog plans. No assignments or invoices are created.",
       "Համեմատեք սակագները պահպանված ծախսերով։ Նշանակումներ կամ հաշիվներ չեն ստեղծվում։",
       "Сравните последние тарифы по сохранённым ставкам. Без назначений и выставления счетов.")}</p>
+    <small>{t("Use billable minutes after rounding and linked discounts. Estimates use the entered minutes for costs.",
+      "Մուտքագրեք վճարվող րոպեները կլորացումից և զեղչից հետո։ Ծախսերը հաշվվում են մուտքագրված րոպեներով։",
+      "Укажите минуты после округления и скидок. Затраты оцениваются по введённым минутам.")}</small>
     <form onSubmit={submit} onChange={()=>set(undefined)} className="fn-sim">
-      {([["audio",t("Audio minutes","Աուդիո րոպեներ","Минуты аудио")],["voice",t("AI processing minutes","AI մշակման րոպեներ","Минуты обработки ИИ")],["sessions",t("Engaged sessions","Ակտիվ սեսիաներ","Сессии с ответом")]]).map(([k,v])=>
+      {([["audio",t("Audio minutes","Աուդիո րոպեներ","Минуты аудио")],["voice",t("AI processing minutes","AI մշակման րոպեներ","Минуты обработки ИИ")],["sessions",t("Engaged sessions","Ակտիվ սեսիաներ","Сессии с ответом")],["outcomes",t("Successful actions","Հաջող գործողություններ","Успешные действия")]]).map(([k,v])=>
         <label key={k}>{v}<input type="number" name={k} min={0} max={1000000000} step={1} defaultValue={0} required disabled={busy}/></label>)}
       <button disabled={busy} className="pa-primary">{t("Calculate","Հաշվել","Рассчитать")}</button>
     </form>
     {sim&&<>{!sim.cost&&<p className="pa-hint">{l.missing}</p>}
       {!sim.plans.length&&<p>{l.empty}</p>}
       {sim.plans.map(p=><div className="fn-item fn-inline" key={p.name}>
-        <b>{p.name} · v{p.revision} · {p.voiceUnit==="session"?t("Session","Սեսիա","Сессия"):"AI min"}</b>
+        <b>{p.name} · v{p.revision} · {p.voiceUnit==="outcome"?t("Action","Գործողություն","Действие"):p.voiceUnit==="session"?t("Session","Սեսիա","Сессия"):"AI min"}</b>
         <span>{l.revenue} <b>{display(p.revenue)}</b></span><span>{l.cost} <b>{display(sim.cost?.total)}</b></span>
         <span>{l.profit} <b className={tone(p.profit)}>{display(p.profit)}</b></span><span>{l.margin} <b>{pct(p.margin)}</b></span></div>)}</>}
   </section>;

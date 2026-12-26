@@ -4,6 +4,7 @@ import "./platform.css";
 import { FinancialOverview, CostManagement, defaultFinance, type FinanceReport, type FinanceQuery, type CostView } from "./Finance";
 import { TariffManagement, type Catalog } from "./TariffManagement";
 import { Invoices, type BillingView } from "./Billing";
+import { UsageLedger, type Ledger, type LedgerQuery, type LedgerDetail } from "./UsageLedger";
 import { Monitoring, type MonitoredCompany } from "./UsageMonitor";
 import { MemberPanel, Usage, type Members, type Statement } from "./Commercial";
 import { AuthenticatorSetup } from "./AuthenticatorSetup";
@@ -108,6 +109,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const [catalog,setCatalog]=useState<Catalog>();
   const [catalogSaved,setCatalogSaved]=useState(false);
   const [billingSaved,setBillingSaved]=useState(false);
+  const [ledger,setLedger]=useState<{query:LedgerQuery;data:Ledger;saved:boolean}>();
   const [monitoring,setMonitoring]=useState<MonitoredCompany[]>();
   const [budgetSaved,setBudgetSaved]=useState(false);
   const [priced,setPriced] = useState(false);
@@ -125,6 +127,8 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const labels: Record<string, string> = {
     subscriptions: t("Subscriptions","Բաժանորդագրություններ","Подписки"), subscription: t("Subscription","Բաժանորդագրություն","Подписка"),
     budget:t("Budget updated","Բյուջեն թարմացվել է","Бюджет изменён"),
+    ledger:t("Usage Ledger","Օգտագործման մատյան","Журнал использования"),
+    ledger_edit:t("Billing correction","Հաշվարկի ուղղում","Корректировка начисления"),
     monitoring:t("Usage Monitoring","Օգտագործման մշտադիտարկում","Мониторинг использования"),
     finance:t("Financial Overview","Ֆինանսական ակնարկ","Финансовый обзор"),
     costs:t("Cost Management","Ծախսերի կառավարում","Управление затратами"),
@@ -162,7 +166,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     unlocked: t("Console unlocked","Մուտք հարթակ","Вход в панель"), denied: t("Verification failed","Ստուգումը ձախողվել է","Ошибка проверки"),
     bootstrap: t("Initial setup","Նախնական կարգավորում","Инициализация")
   };
-  function clear() { setMonitoring(undefined);setBudgetSaved(false);setFinance(undefined); setCatalog(undefined); setCatalogSaved(false); setPanel(undefined); setPriced(false); setContract(undefined); setSaved(false); setSession(undefined); setSetup(undefined); setDirectory(undefined); setAudit(undefined); setAction(undefined); setTab("companies"); setError(""); }
+  function clear() { setLedger(undefined);setMonitoring(undefined);setBudgetSaved(false);setFinance(undefined); setCatalog(undefined); setCatalogSaved(false); setPanel(undefined); setPriced(false); setContract(undefined); setSaved(false); setSession(undefined); setSetup(undefined); setDirectory(undefined); setAudit(undefined); setAction(undefined); setTab("companies"); setError(""); }
   useEffect(() => {
     if (!session) return;
     const timer = setTimeout(clear, Math.max(0, Date.parse(session.expiresAt) - Date.now()));
@@ -176,6 +180,10 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
       if (e instanceof Failure && e.status === 401) { clear(); onUnauthorized(); return; }
       if (e instanceof Failure && e.status === 403 && e.message !== "invalid") clear();
       const messages: Record<string, string> = {
+        ledger_input:t("Check the correction and reason.","Ստուգեք ուղղումը և պատճառը։","Проверьте исправление и причину."),
+        ledger_locked:t("Invoice issued. Use a credit note.","Հաշիվը թողարկված է։ Կիրառեք վարկային փաստաթուղթ։","Счёт выставлен. Используйте кредит-ноту."),
+        ledger_link:t("Check the session, tariff and month. Remove any previous link first.","Ստուգեք սեսիան, սակագինը և ամիսը։ Նախ հեռացրեք նախորդ կապը։","Проверьте сессию, тариф и месяц. Сначала удалите прежнюю связь."),
+        ledger_size:t("More than 10,000 rows. Narrow the filters to export.","Ավելի քան 10 000 տող։ Սահմանափակեք զտիչները։","Более 10 000 строк. Уточните фильтры для выгрузки."),
         cost_input:t("Check the cost values, source and month. Actual costs need a company contract.","Ստուգեք ծախսերը, աղբյուրը և ամիսը։ Փաստացի ծախսերի համար հարկավոր է պայմանագիր։","Проверьте значения, источник и месяц. Для фактических затрат нужен договор."),
         billing_details:t("Check the seller details and tax rate.","Ստուգեք վաճառողի տվյալներն ու հարկի դրույքաչափը։","Проверьте данные продавца и налог."),
         no_usage:t("No positive amount is due for this month. Check the tariff and rated usage.","Այս ամսվա վճարման ենթակա գումար չկա։ Ստուգեք սակագինը։","Нет суммы к оплате. Проверьте тариф и использование."),
@@ -287,10 +295,29 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     a.download="SatisfAI-finance-"+q.period+"-"+q.currency+".xlsx";
     a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
   }
+  function ledgerPath(q:LedgerQuery) {
+    const params=new URLSearchParams();
+    for(const [k,v] of Object.entries(q))if(k!=="id"&&v)params.set(k,String(v));
+    return "/companies/"+q.id+"/ledger?"+params;
+  }
+  async function loadLedger(q:LedgerQuery,updated=false){
+    const data=await call<Ledger>(settings,ledgerPath(q),proof);
+    setLedger({query:{...q,period:data.period},data,saved:updated});
+  }
+  async function downloadLedger(q:LedgerQuery){
+    const response=await fetch(root(settings.baseUrl)+ledgerPath(q)+"&export=true",{
+      cache:"no-store",redirect:"error",headers:{Authorization:"Bearer "+settings.accessToken,"X-Platform-Proof":proof}});
+    if(!response.ok)throw new Failure(response.status,response.status===400?"ledger_size":"failed");
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(await response.blob());
+    a.download="SatisfAI-ledger-"+q.id+"-"+q.period+".xlsx";
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+  }
   async function loadMonitoring(){
     setMonitoring(await call<MonitoredCompany[]>(settings,"/monitoring",proof));
   }
   async function reloadAll() {
+    if(tab==="ledger"&&ledger)return loadLedger(ledger.query);
     if(tab==="monitoring")return loadMonitoring();
     if(tab==="finance"||tab==="costs")return loadFinance(tab,finance?.query??defaultFinance());
     if(tab==="catalog") return loadCatalog();
@@ -304,6 +331,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     setAudit(before && audit ? { items: [...audit.items, ...page.items], more: page.more } : page);
   }
   function switchTab(next: string) {
+    setLedger(undefined);
     setMonitoring(undefined);setBudgetSaved(false);
     if(next==="monitoring") void run(loadMonitoring);
     setPanel(undefined); setPriced(false); setTab(next); setSaved(false); setError("");
@@ -358,11 +386,21 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
        key==="pending" ? <path d="M3 5h18v14H3z M3 6l9 7 9-7"/> : <><circle cx="12" cy="12" r="9"/><path d={key==="active"?"M8 12l3 3 5-6":"M10 9v6m4-6v6"}/></>}</svg></span>
       <span><small>{labels[key]}</small><strong>{value}</strong></span></button>)}</div>}
     <div className="pa-card">
-      <div className="pa-row"><div className="pa-tabs">{["companies", ...(directory?.role==="Owner" ? ["subscriptions","catalog","usage","monitoring","billing","finance","costs","members"] : []), ...(directory?.operators ? ["operators"] : []), "audit"].map(k =>
+      <div className="pa-row"><div className="pa-tabs">{["companies", ...(directory?.role==="Owner" ? ["subscriptions","catalog","usage","monitoring","ledger","billing","finance","costs","members"] : []), ...(directory?.operators ? ["operators"] : []), "audit"].map(k =>
         <button type="button" key={k} disabled={busy} onClick={() => switchTab(k)} aria-pressed={tab===k}>{labels[k]}</button>)}</div>
         {tab === "companies" && <input type="search" value={query} onChange={e => setQuery(e.target.value)}
           aria-label={name} placeholder={t("Search by name or ID","Որոնել անունով կամ ID-ով","Поиск по названию или ID")}/>}</div>
       {!action && alert}
+      {tab==="ledger" && directory?.role==="Owner" &&
+        <UsageLedger key={JSON.stringify(ledger?.query)} t={t} companies={list} busy={busy} query={ledger?.query} data={ledger?.data}
+          saved={ledger?.saved} load={q=>void run(()=>loadLedger(q))}
+          inspect={(source,done)=>ledger&&void run(async()=>done(await call<LedgerDetail>(settings,
+            ledgerPath(ledger.query)+"&source="+encodeURIComponent(source),proof)))}
+          amend={input=>ledger&&void run(async()=>{
+            await call(settings,"/companies/"+ledger.query.id+"/ledger",proof,{...input,period:ledger.query.period},"PUT");
+            await loadLedger({...ledger.query,page:0},true);
+          })}
+          download={()=>ledger&&void run(()=>downloadLedger(ledger.query))}/>}
       {tab==="monitoring" && directory?.role==="Owner" && monitoring &&
         <Monitoring rows={monitoring} t={t} busy={busy} open={id=>openPanel("usage",id)}/>}
       {tab==="finance" && directory?.role==="Owner" && finance?.report &&
