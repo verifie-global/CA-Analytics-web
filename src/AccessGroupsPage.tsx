@@ -48,6 +48,8 @@ export function AccessGroupsPage(props: Props) {
 // These relationships affect layout only. Inheritance comes from the API catalog.
 const sections: Record<string, string> = {
   audio: "calls", exports: "calls", ask: "calls", "users.groups": "users",
+  surveyResponses: "surveys",
+  surveyCampaigns: "surveys",
   studioChat: "agentStudio", studioTools: "agentStudio", studioWorkflows: "agentStudio",
   studioKnowledge: "agentStudio", studioVoice: "agentStudio", studioPhone: "agentStudio",
   studioGenerator: "agentStudio",

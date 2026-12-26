@@ -1,0 +1,144 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import ReactDOM from "react-dom/client";
+import PublicSurvey from "./PublicSurvey";
+import { publicSurveyApiOrigin } from "./publicSurveyApi";
+import type { Question } from "./surveyDesign";
+
+const token = "a".repeat(43);
+const question = (id: string, type: Question["type"], extra: Partial<Question> = {}): Question => ({
+  id, prompt: id, type, required: true, rules: [], next: "next", options: [], ...extra,
+});
+const opened = (...questions: Question[]) => Response.json({
+  defaultLanguage: "en", versions: { en: { name: "Service survey", questions } },
+});
+const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const choose = (name: string) => fireEvent.click(screen.getByRole("radio", { name }));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+it("uses anonymous POSTs, submits the reviewed path only, and clears the answers after success", async () => {
+  const request = vi.fn().mockResolvedValueOnce(opened(
+    question("Recommend?", "nps", { rules: [{ op: "gte", value: "9", target: "Comment" }] }),
+    question("Resolved?", "yesNo"), question("Comment", "text"),
+  )).mockResolvedValueOnce(new Response(null, { status: 200 }));
+  localStorage.setItem("staff", JSON.stringify({ baseUrl: "https://example.invalid", apiToken: "unused" }));
+  vi.stubGlobal("fetch", request);
+  render(<PublicSurvey token={token} />);
+  await screen.findByText("Recommend?");
+  const options = { credentials: "omit", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer",
+    method: "POST", headers: { "Content-Type": "application/json" } };
+  expect(request).toHaveBeenCalledWith(publicSurveyApiOrigin + "/api/public/surveys/open",
+    expect.objectContaining({ ...options, body: JSON.stringify({ token }) }));
+  click("Next");
+  expect(screen.getByRole("alert")).toBeTruthy();
+  choose("0");
+  click("Next");
+  choose("Yes");
+  click("Next");
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Old answer" } });
+  click("Review answers");
+  expect(screen.getByText("Old answer")).toBeTruthy();
+  click("Edit 1");
+  choose("10");
+  click("Next");
+  expect(screen.queryByText("Resolved?")).toBeNull();
+  expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
+  click("Back");
+  expect(screen.getByText("Recommend?")).toBeTruthy();
+  click("Next");
+  expect((screen.getByRole("textbox") as HTMLTextAreaElement).maxLength).toBe(2000);
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: " Great " } });
+  click("Review answers");
+  expect(request).toHaveBeenCalledTimes(1);
+  click("Submit answers");
+  await screen.findByText("Thank you for your feedback!");
+  expect(request).toHaveBeenLastCalledWith(publicSurveyApiOrigin + "/api/public/surveys/submit",
+    expect.objectContaining({ ...options, body: JSON.stringify({ token, language: "en",
+      answers: [{ questionId: "Recommend?", value: "10" }, { questionId: "Comment", value: "Great" }] }) }));
+  expect(screen.queryByText("Great")).toBeNull();
+  expect(localStorage.length).toBe(1);
+  expect(sessionStorage.length).toBe(0);
+});
+
+it("preserves selection IDs when switching languages and omits skipped answers", async () => {
+  const form = (label: string) => ({ name: "Service", questions: [
+    question("choices", "multiple", { options: [{ id: "a", label }, { id: "b", label: "B" }] }),
+    question("comment", "text", { required: false }),
+  ] });
+  const request = vi.fn().mockResolvedValueOnce(Response.json({ defaultLanguage: "hy",
+    versions: { hy: form("Մասնաճյուղ"), ru: form("Отделение") } })).mockResolvedValueOnce(new Response());
+  vi.stubGlobal("fetch", request);
+  render(<PublicSurvey token={token} />);
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Մասնաճյուղ" }));
+  expect(screen.getAllByRole("option")).toHaveLength(2);
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "ru" } });
+  expect(screen.getByRole("checkbox", { name: "Отделение", checked: true })).toBeTruthy();
+  click("Далее");
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Discard" } });
+  click("Пропустить");
+  expect(screen.getByText("Пропущено")).toBeTruthy();
+  expect(screen.getByText("Отделение")).toBeTruthy();
+  click("Отправить ответы");
+  await screen.findByText("Спасибо за ваш отзыв!");
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({
+    token, language: "ru", answers: [{ questionId: "choices", value: ["a"] }],
+  });
+});
+
+it("supports retry after temporary failures and discards the form if the link is no longer usable", async () => {
+  const request = vi.fn().mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce(opened(question("Solved?", "yesNo")))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 410 }));
+  vi.stubGlobal("fetch", request);
+  render(<PublicSurvey token={token} />);
+  fireEvent.click(await screen.findByText("Try again"));
+  await screen.findByText("Solved?");
+  choose("No");
+  click("Review answers");
+  click("Submit answers");
+  expect((screen.getByRole("button", { name: "Submitting…" }) as HTMLButtonElement).disabled).toBe(true);
+  await screen.findByRole("alert");
+  expect(screen.getByText("No")).toBeTruthy();
+  click("Submit answers");
+  await screen.findByText("This link is unavailable.");
+  expect(screen.queryByText("No")).toBeNull();
+  expect(request).toHaveBeenCalledTimes(4);
+});
+
+it("rejects a malformed link without sending it or opening a login page", async () => {
+  const request = vi.fn();
+  vi.stubGlobal("fetch", request);
+  render(<PublicSurvey token="broken" />);
+  await screen.findByText("This link is unavailable.");
+  expect(request).not.toHaveBeenCalled();
+  expect(screen.queryByText("Sign in")).toBeNull();
+});
+
+it("consumes a fragment without mounting the staff console or leaving the token in the address bar", async () => {
+  history.replaceState(null, "", "/#survey=" + token);
+  const container = document.createElement("div");
+  container.id = "root";
+  document.body.appendChild(container);
+  const create = vi.spyOn(ReactDOM, "createRoot");
+  const request = vi.fn(() => Promise.resolve(opened(question("Resolved?", "yesNo"))));
+  vi.stubGlobal("fetch", request);
+  try {
+    await act(async () => { await import("./main"); });
+    await screen.findByText("Resolved?", undefined, { timeout: 5000 });
+    expect(location.hash).toBe("");
+    expect(request.mock.calls.length).toBeGreaterThan(0);
+    expect(localStorage.length).toBe(0);
+    expect(screen.queryByText("Sign in")).toBeNull();
+  } finally {
+    const root = create.mock.results[0]?.value;
+    act(() => root?.unmount());
+    create.mockRestore();
+    container.remove();
+  }
+});
