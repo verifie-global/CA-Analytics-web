@@ -11,15 +11,17 @@ import {
   pageSize, studioDeploymentApi, type Activity, type Candidate, type Conversation, type Deployment,
   type Release, type Transcript, type Validation,
 } from "./studioDeploymentApi";
+import { StudioCallSources } from "./StudioCallSources";
 import "./studioDeployment.css";
 
 type Props = {
+  initialTab?: "releases" | "sources";
   settings: AppSettings; agent: StudioAgent; onUnauthorized: () => void;
   onExit: () => void; onDirtyChange: (dirty: boolean) => void;
 };
 type Action<T> = (signal: AbortSignal) => Promise<T>;
-type Tab = "releases" | "channels" | "conversations";
-type Panel = {
+type Tab = "releases" | "channels" | "sources" | "conversations";
+export type Panel = {
   api: ReturnType<typeof studioDeploymentApi>;
   data: Deployment;
   ask: ReturnType<typeof useStudioConfirm>["ask"];
@@ -43,12 +45,12 @@ export default function StudioDeployment(props: Props) {
   return <Workspace key={JSON.stringify([settings.baseUrl, settings.userId, agent.companyId, agent.id])} {...props} />;
 }
 
-function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: Props) {
+function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange, initialTab }: Props) {
   const { s, t, flow } = useLabels();
   const { ask, discard, dialog } = useStudioConfirm();
   const api = studioDeploymentApi(settings, agent);
   const [data, setData] = useState<Deployment>();
-  const [tab, setTab] = useState<Tab>("releases");
+  const [tab, setTab] = useState<Tab>(initialTab ?? "releases");
   const [busy, setBusy] = useState(true);
   const [dirty, setDirty] = useState(false);
   const [secret, setSecret] = useState("");
@@ -83,7 +85,8 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
           setError(t("changed"));
         } else {
           setError(reason instanceof StudioError && reason.status >= 400 && reason.status < 500
-            ? t(issueLabel(reason.code)) : data ? s("saveError") : s("loadError"));
+            ? t(issueLabel(reason.code)) : reason instanceof StudioError && reason.code === "source_unavailable"
+            ? t("source_unavailable") : data ? s("saveError") : s("loadError"));
         }
       } finally {
         if (!signal.aborted) { pending.current = null; setBusy(false); }
@@ -153,7 +156,7 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
     {saved && !secret && <p role="status" className="as-hint">{t("applied")}</p>}
     {panel && <section className="as-editor">
       <div className="as-tabs" role="group" aria-label={s("deployment")}>
-        {(["releases", "channels", "conversations"] as const).map(name =>
+        {(["releases", "channels", "sources", "conversations"] as const).map(name =>
           <button key={name} aria-pressed={name === tab} disabled={busy}
             onClick={() => { if (name !== tab) leave(() => setTab(name)); }}>{t(name)}</button>)}
       </div>
@@ -166,6 +169,8 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
       {tab === "channels" && (panel.data.version == null ? <div className="as-body"><p className="as-hint">{t("empty")}</p></div> :
         <ChannelPanel {...panel} key={panel.data.revision} base={settings.baseUrl}
           secret={secret} setSecret={setSecret} setDirty={setDirty} />)}
+      {tab === "sources" && <StudioCallSources {...panel} key={panel.data.revision} agent={agent}
+        settings={settings} setDirty={setDirty} leave={leave} />}
       {tab === "conversations" && <Conversations api={api} onUnauthorized={onUnauthorized} />}
     </section>}
   </div>;

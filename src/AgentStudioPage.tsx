@@ -14,6 +14,7 @@ import { PhraseStatus, StudioPhrases, validPhrases } from "./StudioPhrases";
 import { flowText } from "./studioFlowMessages";
 import { chatText } from "./studioChatMessages";
 import { generatorText } from "./studioGeneratorMessages";
+import { deploymentText } from "./studioDeploymentMessages";
 import { phoneText } from "./studioPhoneMessages";
 
 const StudioFlowBuilder = lazy(() => import("./StudioFlowBuilder").then(module => ({default: module.StudioFlowBuilder})));
@@ -287,7 +288,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   const [workflow, setWorkflow] = useState(false);
   const [chat, setChat] = useState(false);
   const [phone, setPhone] = useState(false);
-  const [deployment, setDeployment] = useState(false);
+  const [deployment, setDeployment] = useState<"sources" | "releases" | null>(null);
   const [generator, setGenerator] = useState<"create" | "edit" | null>(null);
   const [knowledge, setKnowledge] = useState(false);
   const [apiBuilder, setApiBuilder] = useState(false);
@@ -476,8 +477,8 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   if (deployment && isCompanyAdmin(settings) && agent && !agent.archived)
     return <section className="agent-studio" data-i18n-skip="true">
       <Suspense fallback={<p role="status">{t("loading")}</p>}>
-        <StudioDeployment key={agent.id} settings={settings} agent={agent} onDirtyChange={setApiDirty}
-          onExit={() => { setApiDirty(false); setDeployment(false); }} onUnauthorized={onUnauthorized} />
+        <StudioDeployment initialTab={deployment} key={agent.id} settings={settings} agent={agent} onDirtyChange={setApiDirty}
+          onExit={() => { setApiDirty(false); setDeployment(null); }} onUnauthorized={onUnauthorized} />
       </Suspense>
     </section>;
   if (generator && canGenerate && companyId) return <section className="agent-studio" data-i18n-skip="true">
@@ -598,11 +599,16 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
               <span className="as-badge" data-archived={archived}>{t(archived ? "archivedBadge" : "draft")}</span>
               {isCompanyAdmin(settings) && agent && !archived &&
                 <button className="as-primary small-button" type="button" disabled={busy || dirty || error === "stale"}
-                  title={dirty ? t("save") : undefined} onClick={() => setDeployment(true)}>{t("deployment")}</button>}
+                  title={dirty ? t("save") : undefined} onClick={() => setDeployment("releases")}>{t("deployment")}</button>}
             </div>
           </header>
 
           <div className="as-tools">
+            {isCompanyAdmin(settings) && agent && !archived &&
+              <button className="secondary-button small-button" type="button" disabled={busy || dirty || error === "stale"}
+                title={dirty ? t("save") : undefined} onClick={() => setDeployment("sources")}>
+                {deploymentText(locale)("sources")}
+              </button>}
             {permits(settings, "studioWorkflows") && agent && <button className="secondary-button small-button" type="button" disabled={busy || dirty} title={dirty ? wf("saveAgent") : undefined}
               onClick={() => setWorkflow(true)}>{wf("workflow")}</button>}
             {canGenerate && agent && !archived && <button className="secondary-button small-button" type="button" disabled={busy || dirty} title={dirty ? wf("saveAgent") : undefined}

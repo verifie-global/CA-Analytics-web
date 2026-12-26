@@ -13,6 +13,17 @@ export type Deployment = Channels & {
   publicId: string | null; active: boolean; version: number | null;
   hasKey: boolean; versions: Release[];
 };
+export type CallSourceKind = "sip" | "asterisk-live";
+export type CallSource = {
+  provider: CallSourceKind; state: "free" | "assigned" | "occupied"; version: number;
+  enabled: boolean; line: string; language: string; hasKey: boolean; hasPassword: boolean;
+  published: boolean; accountId?: string | null; testedAt?: string | null; status?: string | null;
+};
+export type SourceAction = "save" | "replace" | "test" | "enable" | "disable" | "remove";
+export type SourceChange = {
+  action: SourceAction; revision: number; version: number;
+  line?: string; language?: string; studioKey?: string; password?: string;
+};
 export type Candidate = Pick<Deployment, "revision" | "agentRevision" | "workflowRevision">
   & Pick<Release, "mode" | "useLlm"> & { allowTools: boolean };
 export type Validation = {
@@ -43,6 +54,9 @@ export function studioDeploymentApi(settings: AppSettings, agent: StudioAgent) {
   }
   return {
     get: (signal: AbortSignal) => call<Deployment>("", signal),
+    sources: (signal: AbortSignal) => call<CallSource[]>("/call-sources", signal),
+    source: (signal: AbortSignal, provider: CallSourceKind, change: SourceChange) =>
+      call<CallSource>("/call-sources/" + provider, signal, change),
     validate: (signal: AbortSignal, draft: Candidate) => call<Validation>("/validate", signal, draft),
     publish: (signal: AbortSignal, draft: Candidate, validationId: string) =>
       call<Deployment>("/publish", signal, {...draft, validationId}),

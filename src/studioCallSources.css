@@ -1,0 +1,24 @@
+.agent-studio .scs-layout { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+.agent-studio .scs-layout :is(h3, p) { margin: 0; }
+.agent-studio .scs-layout h3 { margin-bottom: .35rem; font-size: 1.12rem; }
+.agent-studio .scs-options, .agent-studio .scs-fields {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem;
+}
+.agent-studio .scs-options button {
+  display: grid; gap: .5rem; text-align: start; white-space: normal;
+  height: auto; padding: 1rem; min-width: 0; overflow-wrap: anywhere;
+  border: 1px solid var(--line); border-radius: var(--radius-md); color: inherit;
+  background: var(--surface);
+}
+.agent-studio .scs-options button[aria-pressed="true"] { border-color: #195fc9; box-shadow: inset 0 0 0 1px #195fc9; background: #f2f7ff; }
+.agent-studio .scs-options small { color: var(--as-muted); font-weight: 400; }
+.agent-studio .scs-title, .agent-studio .scs-route { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.agent-studio .scs-title { justify-content: space-between; }
+.agent-studio .scs-route { overflow-wrap: anywhere; color: #124788; padding-top: .25rem; }
+.agent-studio .scs-route span { font-size: 1.4rem; line-height: 1; }
+.agent-studio .scs-actions { flex-wrap: wrap; }
+.agent-studio .scs-layout .connector-setup pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media(max-width: 760px) {
+  .agent-studio .scs-options, .agent-studio .scs-fields { grid-template-columns: minmax(0,1fr); }
+  .agent-studio .scs-actions button { flex: 1 1 11rem; }
+}
