@@ -1,14 +1,15 @@
+import {BundleFields,Comparison,Decisions,Features,Projection,readBundle,ServiceLibrary,type Definition,type Model,type Option} from "./ServiceProducts";
 import {useState, type FormEvent} from "react";
 import {month,PriceFields,RateSummary,readPrices,type Prices} from "./Commercial";
 import "./tariffs.css";
 
 type T=(en:string,hy:string,ru:string)=>string;
-type Plan={planId:string;revision:number;name:string;category:string;currency:string;prices:Prices;archived:boolean;createdAt:string};
+export type Plan={planId:string;revision:number;name:string;category:string;currency:string;prices:Prices;archived:boolean;createdAt:string};
 type Assignment={version:number;startPeriod:number;createdAt:string;prices:Prices;currency:string;planId?:string;revision?:number;customized?:boolean};
-type Company={analyticsOnly?:boolean;id:number;name:string;currency?:string;isActive:boolean;eligible:boolean;current:number;next:number;
+type Company={analytics?:boolean;voice?:boolean;options?:Option[]|null;analyticsOnly?:boolean;id:number;name:string;currency?:string;isActive:boolean;eligible:boolean;current:number;next:number;
   version:number;contractVersion:number;history:Assignment[]};
-export type Catalog={plans:Plan[];companies:Company[]};
-type Props={data:Catalog;t:T;busy:boolean;save:(path:string,body:unknown)=>void;usage:(id:number)=>void;subscribe:(id:number)=>void};
+export type Catalog={services?:Definition[];models?:Model[];plans:Plan[];companies:Company[]};
+export type Props={data:Catalog;t:T;busy:boolean;save:(path:string,body:unknown)=>void;usage:(id:number)=>void;subscribe:(id:number)=>void};
 type Editor={mode:"new"|"edit"|"copy"|"archive"|"assign";plan?:Plan};
 type Draft={name:string;category:string;currency:string;prices:Prices};
 type Target={companyId:number;version:number;contractVersion:number;startPeriod:number;overrides?:Prices};
@@ -38,16 +39,17 @@ function labels(t:T){
   };
 }
 
-function PlanForm({t,busy,save,close,editor}:{editor:Editor;close:()=>void}&Pick<Props,"t"|"busy"|"save">){
+function PlanForm({t,busy,save,close,editor,catalog}:{catalog:Catalog;editor:Editor;close:()=>void}&Pick<Props,"t"|"busy"|"save">){
   const {mode,plan}=editor;
   const l=labels(t);
   const [draft,review]=useState<Draft>();
   const edit=mode==="edit";
+  const [currency,setCurrency]=useState(plan?.currency||"AMD");
   function prepare(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
     const data=new FormData(e.currentTarget);
     const get=(key:string)=>String(data.get(key)).trim();
-    review({name:get("name"),category:get("category"),currency:get("currency"),prices:readPrices(data)});
+    review({name:get("name"),category:get("category"),currency:get("currency"),prices:{...readPrices(data),bundle:readBundle(data,catalog,currency,plan?.currency===currency?plan.prices.bundle:undefined)}});
   }
   return <section className="sub-editor cm-form">
     <div className="pa-row"><h2>{edit?l.edit+" · v"+(plan!.revision+1):mode==="copy"?l.copy:l.create}</h2>
@@ -62,15 +64,18 @@ function PlanForm({t,busy,save,close,editor}:{editor:Editor;close:()=>void}&Pick
             defaultValue={mode==="copy"?(plan!.name.slice(0,65)+" "+t("copy","պատճեն","копия")):plan?.name}/></label>
           <label>{t("Plan type","Տեսակ","Тип плана")}<select name="category" defaultValue={plan?.category||"Standard"}>
             {categories.map(c=><option key={c}>{c}</option>)}</select></label>
-          <label>{t("Currency","Արժույթ","Валюта")}<select name="currency" defaultValue={plan?.currency||"AMD"}>
+          <label>{t("Currency","Արժույթ","Валюта")}<select name="currency" value={currency} onChange={e=>setCurrency(e.target.value)}>
             {["AMD","USD","EUR","RUB","GBP","GEL"].map(c=><option key={c}>{c}</option>)}</select></label>
         </div>
         <PriceFields last={plan?.prices} t={t} catalog/>
+        <BundleFields key={currency} data={catalog} currency={currency} t={t} old={plan?.currency===currency?plan?.prices.bundle:undefined}/>
         <div className="pa-actions"><button className="pa-primary">{l.review}</button></div>
       </form>
     </div>
     {draft && <><h3>{draft.name} · {draft.category} · {draft.currency}</h3>
       <RateSummary p={draft.prices} currency={draft.currency} t={t}/>
+      <Features offers={draft.prices.bundle} t={t} currency={currency}/>
+      <Projection p={draft.prices} currency={currency} t={t} data={catalog}/>
       <div className="pa-actions"><button disabled={busy} onClick={()=>review(undefined)}>{l.back}</button>
         <button disabled={busy} className="pa-primary" onClick={()=>save("",{action:"save",planId:edit?plan!.planId:null,
           revision:edit?plan!.revision:0,...draft})}>{l.save}</button></div></>}
@@ -96,7 +101,8 @@ function Assign({plan,close,data,busy,t,save}:Props&{plan:Plan;close:()=>void}){
     const form=new FormData(e.currentTarget);
     review(data.companies.filter(c=>selected.includes(c.id)).map(c=>({companyId:c.id,version:c.version,
       contractVersion:c.contractVersion,startPeriod:Number(form.get("start"+c.id)),
-      overrides:custom.includes(c.id)?readPrices(form,c.id+"-"):undefined})));
+      overrides:custom.includes(c.id)||plan.prices.bundle?{...(custom.includes(c.id)?readPrices(form,c.id+"-"):plan.prices),
+        bundle:readBundle(form,data,plan.currency,plan.prices.bundle,c.id+"-")}:undefined})));
   }
   return <section className="sub-editor cm-form">
     <div className="pa-row"><h2>{l.assign}</h2><button disabled={busy} onClick={close}>{l.cancel}</button></div>
@@ -113,7 +119,9 @@ function Assign({plan,close,data,busy,t,save}:Props&{plan:Plan;close:()=>void}){
           const reason=!c.isActive?t("Suspended","Կասեցված","Приостановлена"):!c.eligible?
             t("Subscription required","Պահանջվում է բաժանորդագրություն","Нужна подписка"):c.currency!==plan.currency?
             t("Currency mismatch","Արժույթը չի համընկնում","Другая валюта")+" · "+c.currency:plan.prices.analyticsOnly&&!c.analyticsOnly?
-            t("Requires a Call Analytics only subscription","Պահանջվում է միայն Call Analytics բաժանորդագրություն","Требуется подписка только на Call Analytics"):"";
+            t("Requires a Call Analytics only subscription","Պահանջվում է միայն Call Analytics բաժանորդագրություն","Требуется подписка только на Call Analytics"):
+            plan.prices.bundle?.some(o=>o.mode!=="unavailable"&&!(o.code==="history"?c.voice:c.analytics))?
+            t("Parent product required","Պահանջվում է հիմնական ապրանքը","Нужен основной продукт"):"";
           return <div className="tc-destination" key={c.id}>
             <div className="pa-row">
               <label className="tc-check"><input type="checkbox" disabled={!!reason||(!on&&selected.length>=100)} checked={on}
@@ -126,7 +134,8 @@ function Assign({plan,close,data,busy,t,save}:Props&{plan:Plan;close:()=>void}){
               <label className="tc-check"><input type="checkbox" checked={special} onChange={()=>override(toggle(custom,c.id))}/>{l.custom}</label>
             </div>
             {scheduled(c)&&<p className="pa-hint">{l.replace} · {source(scheduled(c),data,t)}</p>}
-            {special&&<PriceFields last={plan.prices} prefix={c.id+"-"} t={t}/>}</>}
+            {special&&<PriceFields last={plan.prices} prefix={c.id+"-"} t={t}/>}
+            <BundleFields data={data} t={t} currency={plan.currency} old={plan.prices.bundle} prefix={c.id+"-"} custom={special}/></>}
           </div>;
         })}
         <div className="pa-actions"><button disabled={!selected.length||busy} className="pa-primary">{l.review} · {selected.length}</button></div>
@@ -138,7 +147,9 @@ function Assign({plan,close,data,busy,t,save}:Props&{plan:Plan;close:()=>void}){
         return <div key={c.id} className="tc-destination">
           <b>{c.name} · #{c.id} · {a.startPeriod===c.current?l.now:month(a.startPeriod)}</b>
           <small>{l.active} · {source(latest(c),data,t)}{scheduled(c)?" · "+l.replace+" · "+source(scheduled(c),data,t):""}</small>
-          {a.overrides&&<><b>{l.custom}</b><RateSummary p={a.overrides} t={t} currency={plan.currency}/></>}
+          {a.overrides&&<>{custom.includes(c.id)&&<b>{l.custom}</b>}<RateSummary p={a.overrides} t={t} currency={plan.currency}/>
+          <Features offers={a.overrides.bundle} t={t} currency={plan.currency}/>
+          <Projection p={a.overrides} data={data} currency={plan.currency} t={t}/></>}
         </div>;
       })}
       <div className="pa-actions"><button disabled={busy} onClick={()=>review(undefined)}>{l.back}</button>
@@ -168,9 +179,17 @@ export function TariffManagement(props:Props){
     <div className="pa-actions"><button disabled={busy} onClick={close}>{l.cancel}</button>
       <button className="pa-primary" disabled={busy} onClick={()=>save("",{action:"archive",planId:selected.planId,revision:selected.revision})}>
         {t("Confirm archive","Հաստատել արխիվացումը","Подтвердить архивацию")}</button></div></section></div>;
-  if(editor)return <div className="cm tc"><PlanForm t={t} busy={busy} save={save} editor={editor} close={close}/></div>;
+  if(editor)return <div className="cm tc"><PlanForm catalog={data} t={t} busy={busy} save={save} editor={editor} close={close}/></div>;
+  const pending=data.companies.reduce((n,c)=>n+(c.options||[]).filter(a=>a.status==="request").length,0);
+  const sections=[["catalog",t("Tariffs","Սակագներ","Тарифы")],["services",t("Add-ons","Լրացուցիչ ծառայություններ","Дополнения")],
+    ["compare",t("Tariff Comparison","Սակագների համեմատություն","Сравнение тарифов")],
+    ["requests",t("Activation requests","Ակտիվացման հարցումներ","Запросы на подключение")+" · "+pending]];
+  const nav=<div className="pa-actions">{sections.map(([key,title])=><button key={key} aria-pressed={mode===key||(key==="catalog"&&["archive","companies"].includes(mode))}
+    disabled={busy} onClick={()=>{setMode(key);filter("");}}>{title}</button>)}</div>;
+  if(mode==="services"||mode==="compare"||mode==="requests")return <div className="cm tc">{nav}
+    {mode==="services"?<ServiceLibrary key={data.services?.length} {...props}/>:mode==="compare"?<Comparison plans={plans} data={data} t={t}/>:<Decisions {...props}/>}</div>;
   const list=data.companies.filter(c=>matches(c.name+" "+c.id+" "+source(latest(c),data,t)+" "+source(scheduled(c),data,t),search));
-  return <div className="cm tc">
+  return <div className="cm tc">{nav}
     <div className="pa-row">
       <div><h2>{t("Tariff catalog","Սակագների ցանկ","Каталог тарифов")}</h2>
         <p>{t("Create a plan once and assign it to multiple companies.","Ստեղծեք սակագին և նշանակեք մի քանի ընկերության։","Создайте один тариф для нескольких компаний.")}</p></div>
@@ -201,7 +220,7 @@ export function TariffManagement(props:Props){
         {c.history.map(a=><div className="tc-revision" key={a.version}>
           <b>v{a.version} · {month(a.startPeriod)} · {source(a,data,t)}</b>
           <small>{new Date(a.createdAt).toLocaleString()}</small>
-          <RateSummary p={a.prices} t={t} currency={a.currency}/></div>)}</details>}
+          <RateSummary p={a.prices} t={t} currency={a.currency}/><Features offers={a.prices.bundle} t={t} currency={a.currency}/></div>)}</details>}
     </article>):shown.map(p=>{
       const versions=data.plans.filter(x=>x.planId===p.planId);
       const assigned=data.companies.filter(c=>latest(c)?.planId===p.planId||scheduled(c)?.planId===p.planId);
@@ -212,12 +231,13 @@ export function TariffManagement(props:Props){
           <small>{p.currency} · v{p.revision} · {new Date(p.createdAt).toLocaleDateString()}</small></div>
           <div className="pa-actions">{!p.archived&&action("edit")}{action("copy")}{!p.archived&&<>{action("archive")}{!p.prices.quoteOnly&&action("assign")}</>}</div></div>
         <RateSummary p={p.prices} currency={p.currency} t={t}/>
+        <Features offers={p.prices.bundle} t={t} currency={p.currency}/>
         <div className="tc-pair">
           <details><summary>{l.history} · {versions.length}</summary>
             {versions.map(v=><div className="tc-revision" key={v.revision}>
               <b>v{v.revision} · {v.name} · {v.category} · {v.currency}{v.archived&&" · "+l.archived}</b>
               <small>{new Date(v.createdAt).toLocaleString()}</small>
-              <RateSummary p={v.prices} currency={v.currency} t={t}/></div>)}</details>
+              <RateSummary p={v.prices} currency={v.currency} t={t}/><Features offers={v.prices.bundle} t={t} currency={v.currency}/></div>)}</details>
           <details><summary>{l.assigned} · {assigned.length}</summary>
             {assigned.map(c=><div key={c.id} className="tc-revision">
               <b>{c.name} · #{c.id}</b>

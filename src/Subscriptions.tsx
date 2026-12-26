@@ -1,3 +1,4 @@
+import { CustomerServices, Features, type Offer, type Bundle } from "./ServiceProducts";
 import { useEffect, useState, type FormEvent } from "react";
 import type { AppSettings } from "./types";
 import { AddOnEditor, AddOnSummary, keys, names, type AddOnFees, type AddOnAccess } from "./AddOns";
@@ -7,11 +8,12 @@ type Translate = (en:string, hy:string, ru:string) => string;
 type Company = { id:number; name:string; isActive:boolean };
 type Quota = "uploads"|"audioMinutes"|"sessions"|"concurrent"|"deployments"|"sessionSeconds";
 type Terms = Record<Quota,number|null> & {
-  addOns?:AddOnFees|null; plan:string; number:string; legalName:string; billingEmail:string; currency:string; timeZone:string; paymentDays:number;
+  options?:{tariff:number;codes:string[]};addOns?:AddOnFees|null; plan:string; number:string; legalName:string; billingEmail:string; currency:string; timeZone:string; paymentDays:number;
   start:string; end:string|null; state:string; analytics:boolean; voice:boolean; api:boolean; widget:boolean; historyDays:number;
 };
 export type Summary = Pick<Terms,"analytics"|"voice"|"plan"|"end"> & {companyId:number; status:string; version:number; addOns?:AddOnAccess|null};
-export type Contract = {
+export type Contract = {bundle?:Bundle|null;
+  bundleHistory?:{version:number;startPeriod:number;createdAt:string;actorId:number;currency:string;offers:Offer[]}[];
   companyId:number; status:string; version:number; terms?:Terms;
   usage:{ period:number; uploads:number; audioMs:number; sessions:number; concurrent:number; deployments:number };
   history:{version:number; actorId:number; changedAt:string; terms:Terms}[];
@@ -135,7 +137,7 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
     <b>{p.plan} · {p.number} · {l[p.state]}</b><span>{p.legalName} · {p.billingEmail}</span>
     <span>{p.start} → {p.end || "∞"} · {p.timeZone} · {p.currency} · Net {p.paymentDays}</span>
     <span>{products(p)} {p.voice && [p.api && "API",p.widget && "Widget"].filter(Boolean).join(" + ")}</span>
-    <AddOnSummary fees={p.addOns} currency={p.currency} t={t}/>
+    {record.bundle&&review===p?<CustomerServices bundle={record.bundle} t={t}/>:<AddOnSummary fees={p.addOns} currency={p.currency} t={t}/>}
     {[...quotas,"historyDays" as const].map(k=><div key={k} className="pa-row"><span>{l[k]}</span><b>{p[k] ?? (k==="sessionSeconds"?1800:l.unlimited)}</b></div>)}
   </div>;
   return <div className="sub-editor">
@@ -185,8 +187,8 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
       </div><small>{t("The live API and web widget require Voice Agents. Existing user permissions still apply.",
         "API-ն և վիջեթը պահանջում են Voice Agents։ Օգտատերերի իրավունքները մնում են ուժի մեջ։",
         "Для API и виджета нужны Voice Agents. Права пользователей сохраняются.")}</small></fieldset>
-      <AddOnEditor initial={initial?.addOns} required={initial?.addOns!=null || record.status==="pending" || terms?.state==="pending"}
-        parent={analytics} currency={currency} t={t}/>
+      {record.bundle?<CustomerServices bundle={record.bundle} t={t}/>:<AddOnEditor initial={initial?.addOns} required={initial?.addOns!=null || record.status==="pending" || terms?.state==="pending"}
+        parent={analytics} currency={currency} t={t}/>}
       <fieldset><legend>{t("Usage limits","Օգտագործման սահմանաչափեր","Лимиты использования")}</legend>
         <p>{t("Leave a quota empty for unlimited use. Zero blocks new admissions. Monthly counters reset on the first day in the contract time zone.",
           "Դատարկ դաշտը նշանակում է անսահմանափակ, զրոն արգելում է նոր մուտքերը։ Ամսական հաշվիչները զրոյացվում են ամսի 1-ին։",
@@ -202,10 +204,14 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
         <button type="button" disabled={busy} onClick={close}>{l.back}</button></div>
     </form>
     <h3>{t("Revision history","Փոփոխությունների պատմություն","История изменений")}</h3>
+    {record.bundleHistory?.map(b=><details key={b.version} className="sub-history">
+      <summary>{t("Tariff","Սակագին","Тариф")} v{b.version} · {String(b.startPeriod).slice(0,4)}-{String(b.startPeriod).slice(4)} · #{b.actorId}</summary>
+      <Features offers={b.offers} currency={b.currency} t={t}/></details>)}
     {record.history.map(v=><div key={v.version} className="sub-history">
       <button type="button" onClick={()=>setOld(old===v.version?undefined:v.version)} aria-expanded={old===v.version}>
         v{v.version} · {v.terms.plan} · {l[v.terms.state]} · {new Date(v.changedAt).toLocaleString()} · #{v.actorId}</button>
-      {old===v.version && summary(v.terms)}</div>)}
+      {old===v.version && <>{summary(v.terms)}
+        {v.terms.options&&<small>{t("Selected options","Ընտրված ծառայություններ","Выбранные дополнения")} · v{v.terms.options.tariff} · {v.terms.options.codes.join(", ")||"—"}</small>}</>}</div>)}
     </div>
   </div>;
 }

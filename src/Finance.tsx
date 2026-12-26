@@ -17,7 +17,7 @@ type Version={companyId:number;period:number;revision:number;label:string;lines:
 export type CostView={companyId:number;currency:string;period:number;kind:string;revision:number;codes:string[];
   effective:Version|null;versions:Version[]};
 export type FinanceQuery={companyId:number;currency:string;period:number;kind:string};
-type Result={cost:Values|null;plans:{name:string;revision:number;voiceUnit:string;revenue:number;profit:number|null;margin:number|null}[]};
+type Result={cost:Values|null;plans:{name:string;revision:number;voiceUnit:string;totalCost?:number|null;revenue:number;profit:number|null;margin:number|null}[]};
 type Base={t:T;busy:boolean;query:FinanceQuery;change:(q:FinanceQuery)=>void};
 const display=(n?:number|null,places=2)=>n==null?"—":n.toLocaleString(undefined,{maximumFractionDigits:places});
 const pct=(n:number|null)=>n==null?"—":display(n)+"%";
@@ -194,7 +194,8 @@ function Comparison({t,busy,compare}:{t:T;busy:boolean;compare:(v:object,done:(r
   function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
     const data=new FormData(e.currentTarget);
-    compare({audioMinutes:Number(data.get("audio")),voiceMinutes:Number(data.get("voice")),sessions:Number(data.get("sessions")),outcomes:Number(data.get("outcomes"))},set);
+    compare({audioMinutes:Number(data.get("audio")),voiceMinutes:Number(data.get("voice")),sessions:Number(data.get("sessions")),outcomes:Number(data.get("outcomes")),
+      calls:Number(data.get("calls")),alerts:Number(data.get("alerts")),executions:Number(data.get("executions"))},set);
   }
   return <section>
     <h3>{l.compare}</h3>
@@ -205,7 +206,7 @@ function Comparison({t,busy,compare}:{t:T;busy:boolean;compare:(v:object,done:(r
       "Մուտքագրեք վճարվող րոպեները կլորացումից և զեղչից հետո։ Ծախսերը հաշվվում են մուտքագրված րոպեներով։",
       "Укажите минуты после округления и скидок. Затраты оцениваются по введённым минутам.")}</small>
     <form onSubmit={submit} onChange={()=>set(undefined)} className="fn-sim">
-      {([["audio",t("Audio minutes","Աուդիո րոպեներ","Минуты аудио")],["voice",t("AI processing minutes","AI մշակման րոպեներ","Минуты обработки ИИ")],["sessions",t("Engaged sessions","Ակտիվ սեսիաներ","Сессии с ответом")],["outcomes",t("Successful actions","Հաջող գործողություններ","Успешные действия")]]).map(([k,v])=>
+      {([["audio",t("Audio minutes","Աուդիո րոպեներ","Минуты аудио")],["voice",t("AI processing minutes","AI մշակման րոպեներ","Минуты обработки ИИ")],["sessions",t("Engaged sessions","Ակտիվ սեսիաներ","Сессии с ответом")],["outcomes",t("Successful actions","Հաջող գործողություններ","Успешные действия")],["calls",t("Checked calls","Ստուգված զանգեր","Проверенные звонки")],["alerts",t("Alerts","Ահազանգեր","Оповещения")],["executions",t("Workflow executions","Հոսքերի գործարկումներ","Запуски процессов")]]).map(([k,v])=>
         <label key={k}>{v}<input type="number" name={k} min={0} max={1000000000} step={1} defaultValue={0} required disabled={busy}/></label>)}
       <button disabled={busy} className="pa-primary">{t("Calculate","Հաշվել","Рассчитать")}</button>
     </form>
@@ -213,7 +214,7 @@ function Comparison({t,busy,compare}:{t:T;busy:boolean;compare:(v:object,done:(r
       {!sim.plans.length&&<p>{l.empty}</p>}
       {sim.plans.map(p=><div className="fn-item fn-inline" key={p.name}>
         <b>{p.name} · v{p.revision} · {p.voiceUnit==="outcome"?t("Action","Գործողություն","Действие"):p.voiceUnit==="session"?t("Session","Սեսիա","Сессия"):"AI min"}</b>
-        <span>{l.revenue} <b>{display(p.revenue)}</b></span><span>{l.cost} <b>{display(sim.cost?.total)}</b></span>
+        <span>{l.revenue} <b>{display(p.revenue)}</b></span><span>{l.cost} <b>{display(p.totalCost===undefined?sim.cost?.total:p.totalCost)}</b></span>
         <span>{l.profit} <b className={tone(p.profit)}>{display(p.profit)}</b></span><span>{l.margin} <b>{pct(p.margin)}</b></span></div>)}</>}
   </section>;
 }

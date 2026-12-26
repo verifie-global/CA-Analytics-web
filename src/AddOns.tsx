@@ -4,7 +4,7 @@ type T = (en:string,hy:string,ru:string)=>string;
 export const keys = ["autoQa","knowledgeChecks","alerts","workflows"] as const;
 type Key = typeof keys[number];
 export type AddOnFees = Partial<Record<Key,number|null>>;
-export type AddOnAccess = Record<Key,boolean>;
+export type AddOnAccess = Record<Key,boolean> & {churn?:boolean};
 
 export function names(t:T) {
   return {
