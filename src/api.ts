@@ -2817,10 +2817,13 @@ export async function requestAuthToken(settings: AppSettings): Promise<AuthToken
   };
 }
 
+export class MfaRequired extends Error {}
+
 export async function loginUser(
   settings: Pick<AppSettings, "baseUrl" | "companyId">,
   email: string,
   password: string,
+  code?: string,
 ): Promise<AppSettings> {
   const response = await fetch(
     `${trimSlash(settings.baseUrl)}/api/auth/login`,
@@ -2831,12 +2834,17 @@ export async function loginUser(
         companyId: Number(settings.companyId),
         email: email.trim(),
         password,
+        code,
       }),
     },
   );
 
   if (!response.ok) {
     const text = await response.text();
+    if (response.status === 401 && text.includes('"mfa_required"')) throw new MfaRequired();
+    if (response.status === 429) throw new Error("Too many attempts. Try again in 10 minutes.");
+    if (response.status === 403 && text.includes('"invalid_mfa"'))
+      throw new Error("Invalid or already used code. Enter the next code from your authenticator.");
     throw createRequestError(
       response.status === 401
         ? "Invalid email or password."

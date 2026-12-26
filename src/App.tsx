@@ -40,7 +40,7 @@ import {
   fetchQaProfile,
   fetchQaScoringSettings,
   hydrateAuthIdentity,
-  loginUser,
+  loginUser, MfaRequired,
   recalculateQaScore,
   updateQaScore,
   updateQaApplicability,
@@ -1748,6 +1748,8 @@ function App() {
   const [authChecking, setAuthChecking] = useState(false);
   const [languageSaving, setLanguageSaving] = useState(false);
   const [authMode, setAuthMode] = useState<"user" | "partner">("user");
+  const [needCode, setNeedCode] = useState(false);
+  const [loginCode, setLoginCode] = useState("");
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [isAuthorized, setIsAuthorized] = useState(false);
@@ -2439,11 +2441,12 @@ function App() {
     setErrorMessage("");
     setAuthChecking(true);
     setStatusMessage("Checking authorization...");
+    setLoginCode("");
 
     try {
       const session =
         authMode === "user"
-          ? await loginUser(draftSettings, loginEmail, loginPassword)
+          ? await loginUser(draftSettings, loginEmail, loginPassword, needCode ? loginCode : undefined)
           : await authorizeSettings({
               ...draftSettings,
               accessToken: "",
@@ -2454,6 +2457,7 @@ function App() {
       const preferredLocale = authorizedSettings.preferredLocale ?? "en";
       applyAuthenticatedLocale(preferredLocale, locale);
       setSettings(authorizedSettings);
+      setNeedCode(false);
       setLoginPassword("");
       setIsAuthorized(true);
       if (authMode === "user" && permits(authorizedSettings, "calls") && window.location.pathname === "/" &&
@@ -2467,6 +2471,8 @@ function App() {
       );
     } catch (error) {
       setIsAuthorized(false);
+      setStatusMessage("");
+      if (error instanceof MfaRequired) { setNeedCode(true); return; }
       setErrorMessage(error instanceof Error ? error.message : "Authorization failed.");
     } finally {
       setAuthChecking(false);
@@ -3656,7 +3662,7 @@ function App() {
           <form className="grid-form" onSubmit={handleSettingsSubmit}>
             <div className="auth-mode-switch full-width" role="group" aria-label="Sign-in method">
               <button type="button" className={authMode === "user" ? "active" : ""} onClick={() => setAuthMode("user")}>User account</button>
-              <button type="button" className={authMode === "partner" ? "active" : ""} onClick={() => setAuthMode("partner")}>Partner API token</button>
+              <button type="button" className={authMode === "partner" ? "active" : ""} onClick={() => { setNeedCode(false); setLoginCode(""); setAuthMode("partner"); }}>Partner API token</button>
             </div>
             <label>
               Base URL
@@ -3681,8 +3687,13 @@ function App() {
 
             {authMode === "user" ? (
               <>
-                <label className="full-width">Email<input type="email" autoComplete="username" value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} required /></label>
+                <label className="full-width">Email<input type="email" autoComplete="username" value={loginEmail} onChange={(event) => { setNeedCode(false); setLoginCode(""); setLoginEmail(event.target.value); }} required /></label>
                 <label className="full-width">Password<input type="password" autoComplete="current-password" value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} minLength={8} required /></label>
+                {needCode && <label className="full-width">
+                  {locale === "hy" ? "Նույնականացման վեցանիշ կոդ" : locale === "ru" ? "Код из приложения (6 цифр)" : "6-digit authenticator code"}
+                  <input autoFocus autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
+                    value={loginCode} onChange={e => setLoginCode(e.target.value)} required />
+                </label>}
               </>
             ) : (
               <label className="full-width">
@@ -4074,7 +4085,7 @@ function App() {
               <CustomerUsage key={JSON.stringify([settings.baseUrl,settings.companyId,settings.userId])} settings={settings} locale={locale}/>}
             {admin && String(settings.companyId)!=="1" && !settings.apiToken &&
               <CustomerInvoices key={JSON.stringify([settings.baseUrl,settings.companyId,settings.userId])} settings={settings} locale={locale}/>}
-            <AccountPage settings={settings} onUnauthorized={handleUnauthorizedSession} /></>
+            <AccountPage onMfaChanged={logOut} settings={settings} onUnauthorized={handleUnauthorizedSession} /></>
           )
         ) : currentRoute === "agent-studio" ? (
             <Suspense fallback={<section className="panel" role="status">{t("Loading...")}</section>}>

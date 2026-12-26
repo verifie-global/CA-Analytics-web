@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
+import { SignInMfa } from "./SignInMfa";
 import { changePassword } from "./api";
 import type { AppSettings } from "./types";
 import { useI18n } from "./i18n";
 
-type Props = { settings: AppSettings; onUnauthorized: () => void };
+type Props = { onMfaChanged: () => void; settings: AppSettings; onUnauthorized: () => void };
 type PasswordFieldProps = {
   id: string;
   label: string;
@@ -38,7 +39,7 @@ function PasswordField(props: PasswordFieldProps) {
   );
 }
 
-export function AccountPage({ settings, onUnauthorized }: Props) {
+export function AccountPage({ settings, onMfaChanged, onUnauthorized }: Props) {
   const { t } = useI18n();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -103,6 +104,8 @@ export function AccountPage({ settings, onUnauthorized }: Props) {
         <h2 id="account-heading">Account</h2>
         <p>Manage the security settings for your user account.</p>
       </div>
+      {settings.userId && !settings.apiToken && <SignInMfa key={settings.accessToken} settings={settings}
+        onChanged={onMfaChanged} onUnauthorized={onUnauthorized} />}
       <section className="account-card" aria-labelledby="change-password-heading">
         <h3 id="change-password-heading">Change Password</h3>
         <p>Choose a new password with at least 8 characters.</p>

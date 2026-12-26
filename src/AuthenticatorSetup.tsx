@@ -2,24 +2,24 @@ import { useMemo, useState } from "react";
 import QRCode from "qrcode-terminal/vendor/QRCode/index.js";
 
 type Translate = (en: string, hy: string, ru: string) => string;
-export function enrollmentUri(key: string, userId: string) {
-  return "otpauth://totp/SatisfAI:Platform%20" + encodeURIComponent(userId) +
+export function enrollmentUri(key: string, userId: string, signin = false) {
+  return "otpauth://totp/SatisfAI:" + (signin ? "Sign-in%20" : "Platform%20") + encodeURIComponent(userId) +
     "?secret=" + encodeURIComponent(key) + "&issuer=SatisfAI&algorithm=SHA1&digits=6&period=30";
 }
 
 // Render locally. Never send the shared key to a QR service or put the URI in a link or image URL.
-export function AuthenticatorSetup({ secret, userId, t }: {secret: string; userId: string; t: Translate}) {
+export function AuthenticatorSetup({ secret, userId, t, signin = false }: {signin?: boolean; secret: string; userId: string; t: Translate}) {
   const [manual, setManual] = useState(false);
   const { size, path } = useMemo(() => {
     const qr = new QRCode(0, 0); // Automatic version, medium error correction
-    qr.addData(enrollmentUri(secret, userId));
+    qr.addData(enrollmentUri(secret, userId, signin));
     qr.make();
     const n = qr.getModuleCount();
     const cells: string[] = [];
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++)
       if (qr.isDark(y,x)) cells.push("M" + (x+4) + " " + (y+4) + "h1v1h-1z");
     return { size:n+8, path:cells.join("") };
-  }, [secret, userId]);
+  }, [secret, userId, signin]);
 
   return <div className="pa-qr">
     <strong>Google Authenticator</strong>
