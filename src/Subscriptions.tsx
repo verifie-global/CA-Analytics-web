@@ -18,6 +18,7 @@ export type Contract = {
 
 function labels(t:Translate):Record<string,string> {
   return {
+    payment_due:t("Paused for overdue payment","Դադարեցված է ժամկետանց վճարման պատճառով","Приостановлено из-за задолженности"),
     legacy:t("Existing access","Գործող մուտք","Прежний доступ"), pending:t("Unassigned","Չնշանակված","Не назначена"),
     active:t("Active","Ակտիվ","Активна"), scheduled:t("Scheduled","Պլանավորված","Запланирована"),
     trial:t("Trial","Փորձնական","Пробная"), expired:t("Expired","Ժամկետանց","Истекла"),

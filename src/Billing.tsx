@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import type { AppSettings } from "./types";
 import { month, TierList, type Step } from "./Commercial";
 import "./billing.css";
+import {Payments,type CollectionsView} from "./Payments";
 
 type T = (en:string,hy:string,ru:string)=>string;
 type Profile = {seller:string;address:string;sellerTaxId:string;customerTaxId:string;paymentInstructions:string;taxPercent:number;automatic:boolean};
@@ -12,10 +13,10 @@ type Bill = {period:number;version:number;number?:string;issued?:string;due?:str
       voiceRate:number;analyticsRate:number;discount:number};
     amounts:{audio:number;voice:number;fee:number;discount:number;total:number};tax:number;total:number};
   payments:Entry[];deliveries:{kind:string;status:string;updatedAt:string}[]};
-export type BillingView = {companyId:number;today:string;closed:number;current:number;eligible:boolean;revision:number;
+export type BillingView = {collections?:CollectionsView;companyId:number;today:string;closed:number;current:number;eligible:boolean;revision:number;
   details?:Profile;nextPeriod?:number;lastError?:string;invoices:Bill[]};
 type Command = {period?:number;body:Record<string,unknown>};
-type Props = {view:BillingView;t:T;settings:AppSettings;busy:boolean;proof?:string;submit?:(command:Command)=>void};
+type Props = {refresh?:()=>Promise<void>;view:BillingView;t:T;settings:AppSettings;busy:boolean;proof?:string;submit?:(command:Command)=>void};
 const amount = (v:number)=>v.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 const units = (v:number)=>v.toLocaleString(undefined,{maximumFractionDigits:6});
 
@@ -208,6 +209,7 @@ export function Invoices(props:Props) {
   const existing=v.invoices.some(x=>x.period===period);
   return <div className="bi cm">
     <Totals {...props}/>
+    {v.collections&&<Payments {...props}/>}
     {submit && (!v.eligible?<p className="pa-hint">{t("Assign a subscription first.","Նշանակեք բաժանորդագրություն։","Сначала назначьте подписку.")}</p>:<>
       <Settings {...props}/>
       {v.details && <>
@@ -264,6 +266,6 @@ export function CustomerInvoices({settings,locale}:{settings:AppSettings;locale:
   return <section className="pa"><div className="pa-card">
     <button disabled={busy} onClick={()=>void load()}>{view?t("Refresh invoices","Թարմացնել հաշիվները","Обновить счета"):t("View invoices","Դիտել հաշիվները","Мои счета")}</button>
     {error && <p role="alert">{t("Unable to load invoices.","Հաշիվներն անհասանելի են։","Не удалось загрузить счета.")}</p>}
-    {view && <Invoices view={view} t={t} busy={busy} settings={settings}/>}
+    {view && <Invoices view={view} t={t} busy={busy} settings={settings} refresh={load}/>}
   </div></section>;
 }

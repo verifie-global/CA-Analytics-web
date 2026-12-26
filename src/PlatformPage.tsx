@@ -436,7 +436,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
         {priced && <p role="status" className="pa-hint">{t("Tariff saved.","Սակագինը պահպանվեց։","Тариф сохранён.")}</p>}
         {panel?.billing && selected && <>
           {billingSaved && <p className="pa-hint" role="status">{t("Billing updated.","Պահպանված է։","Данные обновлены.")}</p>}
-          <Invoices key={panel.id} view={panel.billing} t={t} settings={settings} busy={busy} proof={proof}
+          <Invoices key={panel.id} refresh={()=>loadPanel("billing",panel.id)} view={panel.billing} t={t} settings={settings} busy={busy} proof={proof}
             submit={({period,body})=>void run(async()=>{
               const path="/companies/"+panel.id+"/billing";
               await call(settings,period?path+"/"+period:path,proof,body,period?"POST":"PUT");

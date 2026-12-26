@@ -1,0 +1,20 @@
+.pa .pay-box{display:grid;gap:1rem;min-width:0;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.pa .pay-box h3{margin:0}
+.pa .pay-box button{justify-self:start}
+.pa .pay-box details{border:1px solid var(--line);border-radius:14px;padding:1rem;min-width:0}
+.pa .pay-box summary{font-weight:600;cursor:pointer;font-size:.9rem}
+.pa .pay-box details[open]>:not(summary){margin-top:.85rem}
+.pa .pay-mode{border-radius:20px;background:#edf4ff;color:#215dc4;padding:.4rem .8rem;font-size:.8rem}
+.pa .pay-summary{display:grid;gap:.8rem;grid-template-columns:repeat(3,minmax(0,1fr))}
+.pa .pay-summary>div,.pa .pay-confirm{display:grid;gap:.55rem;align-content:start;padding:1rem;background:#f6f8fc;border-radius:14px;border:1px solid var(--line)}
+.pa .pay-summary strong{font-size:1.05rem;font-variant-numeric:tabular-nums}
+.pa .pay-box form{display:flex;flex-wrap:wrap;align-items:end;gap:.9rem;min-width:0}
+.pa .pay-box label{display:grid;gap:.45rem;min-width:0;font-size:.84rem}
+.pa .pay-box .pay-option{display:flex;align-items:center}
+.pa .pay-box input[type=checkbox]{width:1rem;height:1rem;accent-color:var(--blue)}
+.pa .pay-box input,.pa .pay-box button{min-width:0;max-width:100%}
+.pa .pay-box small{display:block;line-height:1.6;font-size:.8rem}
+.pa .pay-scroll{max-height:18rem;overflow:auto}
+.pa .pay-scroll .pa-row{font-size:.82rem;padding:.6rem 0;border-bottom:1px solid var(--line)}
+.pa .pay-confirm{background:#edf4ff;position:sticky;bottom:.5rem;z-index:2}
+@media(max-width:720px){.pa .pay-summary{grid-template-columns:1fr}.pa .pay-box form,.pa .pay-box label{width:100%}.pa .pay-box .pa-actions{flex-wrap:wrap}}
