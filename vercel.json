@@ -4,5 +4,6 @@
       "source": "/((?!api/|assets/|mediapipe/|.*\\..*).*)",
       "destination": "/index.html"
     }
-  ]
+  ],
+  "buildCommand": "npm test -- Subscriptions.test Commercial.test Billing.test App.billing.test Payments.test TariffManagement.test PlatformPage.test Finance.test UsageMonitor.test --maxWorkers=1 --testTimeout=30000 && npm run build"
 }
