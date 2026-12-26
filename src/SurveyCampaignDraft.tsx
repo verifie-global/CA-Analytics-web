@@ -4,20 +4,32 @@ import { surveyMessages } from "./surveyMessages";
 import { campaignMessages } from "./surveyCampaignMessages";
 import { surveyPageSize } from "./surveysApi";
 import { PageControls } from "./SurveyCollectionData";
-import type { Campaign, CampaignApi, Preview } from "./surveyCampaignApi";
+import {
+  canDeliver, channelLabel, channels, destination, providerLabel, providerNames, setupMessage,
+  type Campaign, type CampaignApi, type Channel, type Integrations, type Preview,
+} from "./surveyCampaignApi";
 import type { LocaleCode } from "./types";
 
-export type Operation = <T>(send: () => Promise<T>, success: (data: T) => void) => Promise<void>;
+export type Operation = <T>(send: () => Promise<T>, success: (data: T) => void, context?: Channel | "s3") => Promise<void>;
 
 type Props = {
-  api: CampaignApi; version: number; languages: LocaleCode[]; onSaved: (campaign: Campaign) => void;
+  api: CampaignApi; version: number; languages: LocaleCode[]; integrations: Integrations; onSaved: (campaign: Campaign) => void;
   run: Operation; onDirty: (dirty: boolean) => void; setBusy: (busy: boolean) => void;
 };
 
 const sizeLimit = 256 * 1024;
 const field = (value: string) => '"' + value.trim().replaceAll('"', '""') + '"';
 
-function Review({ preview }: { preview: Preview }) {
+const labels = { email: "emailAddress", sms: "phoneNumber", push: "customer" } as const;
+const examples = { email: "customer@example.test", sms: "+12025550123", push: "000132" };
+const lengths = { email: 254, sms: 16, push: 128 };
+
+function validKey(key: string) {
+  return key.length <= 512 && /^[a-zA-Z0-9_. /-]+\.csv$/i.test(key) &&
+    key.split("/").every(segment => segment && segment !== "." && segment !== ".." && segment.trim() === segment);
+}
+
+function Review({ preview, channel }: { preview: Preview; channel: Channel }) {
   const { locale } = useI18n();
   const t = campaignMessages(locale);
   const common = surveyMessages(locale);
@@ -35,8 +47,8 @@ function Review({ preview }: { preview: Preview }) {
   return <section className="sc-stack">
     <h3>{t("confirmed")} · {preview.total}</h3>
     <ul className="sc-campaign-rows">
-      {preview.recipients.slice(from, from + surveyPageSize).map(item => <li key={item.email}>
-        <div><strong>{item.email}</strong>{item.name && <small>{item.name}</small>}</div>
+      {preview.recipients.slice(from, from + surveyPageSize).map(item => <li key={item[destination[channel]]}>
+        <div><strong>{item[destination[channel]]}</strong>{item.name && <small>{item.name}</small>}</div>
         <span>{common(item.language)}</span>
       </li>)}
     </ul>
@@ -44,7 +56,7 @@ function Review({ preview }: { preview: Preview }) {
   </section>;
 }
 
-export function SurveyCampaignDraft({ api, version, languages, onSaved, run, onDirty, setBusy }: Props) {
+export function SurveyCampaignDraft({ api, version, languages, integrations, onSaved, run, onDirty, setBusy }: Props) {
   const { locale } = useI18n();
   const t = campaignMessages(locale);
   const common = surveyMessages(locale);
@@ -52,19 +64,27 @@ export function SurveyCampaignDraft({ api, version, languages, onSaved, run, onD
   const [lifetime, setLifetime] = useState("7");
   const [reminder, setReminder] = useState(false);
   const [days, setDays] = useState("3");
-  const [manual, setManual] = useState(false);
+  const [channel, setChannel] = useState<Channel>("email");
+  const providers = providerNames(integrations, channel);
+  const [mode, setMode] = useState<"file" | "manual" | "s3">("file");
+  const [s3Key, setKey] = useState("");
   const [source, setSource] = useState("");
-  const [email, setEmail] = useState("");
+  const [addresses, setAddresses] = useState({ email: "", sms: "", push: "" });
   const [recipient, setRecipient] = useState("");
   const [language, setLanguage] = useState(languages[0]);
   const [fileError, setFileError] = useState<"size" | "fileError">();
   const [preview, setPreview] = useState<Preview>();
-  const csv = manual ? "email,name,language\n" + [email, recipient, language].map(field).join(",") : source;
+  const address = addresses[channel];
+  const sample = destination[channel] + ",name,language\n" + examples[channel] + ",Alex," + languages[0];
+  const csv = mode === "manual" ? destination[channel] + ",name,language\n" +
+    [address, recipient, language].map(field).join(",") : mode === "file" ? source : "";
   const tooLarge = useMemo(() => new TextEncoder().encode(csv).length > sizeLimit, [csv]);
+  const canReview = mode === "s3" ? integrations.s3Ready && validKey(s3Key) :
+    !tooLarge && !fileError && !!(mode === "manual" ? address : source).trim();
   const validReminder = !reminder || (Number.isInteger(+days) && +days >= 1 && +days < +lifetime);
   const canCreate = !!name.trim() && Number.isInteger(+lifetime) && +lifetime >= 1 && +lifetime <= 90 &&
     validReminder && preview && !preview.errors.length && preview.total > 0 &&
-    preview.total === preview.recipients.length;
+    preview.total === preview.recipients.length && (mode !== "s3" || !!preview.sourceVersion);
 
   function changed() {
     setPreview(undefined);
@@ -82,16 +102,39 @@ export function SurveyCampaignDraft({ api, version, languages, onSaved, run, onD
     finally { setBusy(false); }
   }
   function review() {
+    if (!canReview) return;
     setPreview(undefined);
-    void run(() => api.preview(version, csv), setPreview);
+    void run(() => api.preview(version, channel, mode === "s3" ? { s3Key } : { csv }),
+      setPreview, mode === "s3" ? "s3" : channel);
   }
   function save() {
     if (!canCreate) return;
-    void run(() => api.create({ name: name.trim(), surveyVersion: version, csv,
-      expiresInDays: +lifetime, reminderAfterDays: reminder ? +days : null }), onSaved);
+    const fields = { name: name.trim(), surveyVersion: version, channel,
+      expiresInDays: +lifetime, reminderAfterDays: reminder ? +days : null };
+    if (mode === "s3") {
+      const sourceVersion = preview?.sourceVersion;
+      if (!sourceVersion) return;
+      // A changed object must be reviewed again. Never fall back to a local CSV.
+      setPreview(undefined);
+      void run(() => api.create({ ...fields, s3Key, sourceVersion }), onSaved, "s3");
+    } else void run(() => api.create({ ...fields, csv }), onSaved, channel);
   }
   return <>
     <p>{t("draftHelp")}</p>
+    <div className="sv-actions">
+      <label className="sv-actions">{t("channelLabel")}
+        <select value={channel} onChange={e => { changed(); setChannel(e.target.value as Channel); }}>
+          {channels.map(key => <option key={key} value={key}>{t(channelLabel[key])}</option>)}
+        </select>
+      </label>
+      {canDeliver(integrations, channel)
+        ? <span className="sc-badge" data-status="sent">
+          {providers.length === 1 ? providerLabel(providers[0]) + " · " : ""}{t("configured")}
+        </span>
+        : <small role="status">{t(setupMessage[channel])}</small>}
+    </div>
+    {providers.length > 1 && <small>{t("providerHelp")} {providers.map(providerLabel).join(", ")}</small>}
+    {channel === "push" && <small>{t("pushIdentity")}</small>}
     <div className="sc-campaign-fields">
       <label>{t("campaignName")}
         <input maxLength={120} required value={name} onChange={e => { onDirty(true); setName(e.target.value); }} />
@@ -114,18 +157,19 @@ export function SurveyCampaignDraft({ api, version, languages, onSaved, run, onD
       <div className="sc-row">
         <h3>{t("recipients")}</h3>
         <div className="sv-actions">
-          {(["file", "manual"] as const).map(option => {
-            const active = (option === "manual") === manual;
+          {(["file", "manual", "s3"] as const).map(option => {
+            const active = option === mode;
             return <button type="button" key={option} aria-pressed={active}
               className={active ? "small-button" : "small-button secondary-button"}
-              onClick={() => { if (!active) { changed(); setManual(!manual); } }}>{t(option)}</button>;
+              onClick={() => { if (!active) { changed(); setMode(option); } }}>{t(option)}</button>;
           })}
         </div>
       </div>
-      {manual ? <div className="sc-campaign-fields">
-        <label>{t("emailAddress")}
-          <input type="email" maxLength={254} autoComplete="off" value={email} required
-            onChange={e => { changed(); setEmail(e.target.value); }} />
+      {mode === "manual" ? <div className="sc-campaign-fields">
+        <label>{t(labels[channel])}
+          <input type={channel === "email" ? "email" : channel === "sms" ? "tel" : "text"}
+            maxLength={lengths[channel]} autoComplete="off" value={address} placeholder={examples[channel]} required
+            onChange={e => { changed(); setAddresses({ ...addresses, [channel]: e.target.value }); }} />
         </label>
         <label>{t("recipientName")}
           <input type="text" maxLength={120} autoComplete="off" value={recipient}
@@ -138,27 +182,44 @@ export function SurveyCampaignDraft({ api, version, languages, onSaved, run, onD
         </label>
       </div> : <>
         <p>{t("csvHint")}</p>
+        <code className="sc-campaign-sample">{sample}</code>
         <small>{t("available")} · {languages.join(", ")}</small>
-        <label>{t("chooseFile")}
-          <input type="file" accept=".csv,text/csv" onChange={e => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (file) void load(file);
-          }} />
-        </label>
-        <label>{t("csvText")}
-          <textarea spellCheck={false} autoComplete="off" rows={4}
-            placeholder={"email,name,language\ncustomer@example.test,Alex," + languages[0]}
-            value={source} onChange={e => { changed(); setSource(e.target.value); }} />
-        </label>
+        {mode === "s3" ? integrations.s3Ready ? <>
+          <label>{t("key")}
+            <input type="text" value={s3Key} autoComplete="off" spellCheck={false} placeholder="campaigns/contacts.csv"
+              aria-invalid={!!s3Key && !validKey(s3Key)} onChange={e => { changed(); setKey(e.target.value); }} />
+          </label>
+          <small role={s3Key && !validKey(s3Key) ? "alert" : undefined}>{t("keyHint")}</small>
+        </> : <p role="status">{t("noS3")}</p> : <>
+          <label>{t("chooseFile")}
+            <input type="file" accept=".csv,text/csv" onChange={e => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void load(file);
+            }} />
+          </label>
+          <label>{t("csvText")}
+            <textarea spellCheck={false} autoComplete="off" rows={4}
+              value={source} onChange={e => { changed(); setSource(e.target.value); }} />
+          </label>
+        </>}
       </>}
       {(tooLarge || fileError) && <p role="alert">{t(fileError ?? "size")}</p>}
       <button type="button" className="small-button secondary-button" onClick={review}
-        disabled={tooLarge || !!fileError || !(manual ? email : source).trim()}>{t("review")}</button>
+        disabled={!canReview}>{t("review")}</button>
     </div>
-    {preview && <Review preview={preview} />}
+    {preview && <Review preview={preview} channel={channel} />}
+    {mode === "s3" && preview && !preview.errors.length && !preview.sourceVersion &&
+      <p role="alert">{t("sourceChanged")}</p>}
     <div className="sv-actions sv-pagination">
       <button type="button" className="small-button" disabled={!canCreate} onClick={save}>{t("save")}</button>
     </div>
+    <details className="sc-response">
+      <summary>{t("apiExample")}</summary>
+      <pre className="sc-campaign-sample">{"POST " + api.root + "\n\n" + JSON.stringify({
+        surveyVersion: version, channel, name: "Survey", expiresInDays: 7, reminderAfterDays: null,
+        contacts: [{ [destination[channel]]: examples[channel], name: "Alex", language: languages[0] }],
+      }, null, 2)}</pre>
+    </details>
   </>;
 }
