@@ -1,6 +1,5 @@
 import { PlatformPage, InvitationPage, usePlatformAccess, platformTitle } from "./PlatformPage";
-import { CustomerInvoices } from "./Billing";
-import { CustomerUsage } from "./Commercial";
+import { CustomerBilling, billingTitle, billingHelp } from "./Billing";
 import { useProducts, ProductNotice } from "./Subscriptions";
 import { DashboardPage } from "./DashboardPage";
 import { AlertsPage } from "./AlertsPage";
@@ -115,6 +114,7 @@ const alertFromUrl = () => Number(new URLSearchParams(window.location.search).ge
 
 export type AppRoute =
   | "platform"
+  | "billing"
   | "alerts"
   | "dashboard"
   | "overview"
@@ -133,6 +133,7 @@ export type AppRoute =
   | "processing-settings";
 type AppNavKey =
   | "platform"
+  | "billing"
   | "dashboard"
   | "agent-studio"
   | "reports"
@@ -487,6 +488,7 @@ const getDefaultFilters = (): CallFilters => {
 };
 
 export const getRouteFromPath = (pathName: string, hash = ""): AppRoute => {
+  if (pathName === "/billing" || pathName === "/billing/") return "billing";
   if (pathName === "/admin/platform" || pathName === "/admin/platform/") return "platform";
   if (pathName === "/dashboard" || pathName === "/dashboard/") return "overview";
   if (pathName === "/dataset-studio" || pathName === "/dataset-studio/") {
@@ -1363,6 +1365,7 @@ const NavIcon = ({ name }: { name: AppNavKey }) => {
   };
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className="nav-icon">
+      {name === "billing" && <g {...common}><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/></g>}
       {name === "platform" && <g {...common}><path d="M3 21h18M5 21V5l10-2v18M15 9h5v12M9 8h2m-2 4h2m-2 4h2"/></g>}
       {name === "dashboard" && (
         <path d="M4 20V9M10 20V4M16 20v-7M22 20H2" {...common} />
@@ -1756,6 +1759,8 @@ function App() {
   const [loginPassword, setLoginPassword] = useState("");
   const [isAuthorized, setIsAuthorized] = useState(false);
   const admin = isCompanyAdmin(settings);
+  const customerCompany = Number(settings.companyId) > 1 && !settings.apiToken;
+  const canViewBilling = customerCompany && admin;
   const productAccess = useProducts(settings, isAuthorized);
   const platformAccess = usePlatformAccess(settings, isAuthorized && admin && String(settings.companyId) === "1");
   const read = (key: string) => permits(settings, key);
@@ -1782,6 +1787,7 @@ function App() {
   const alertMarkers = useAlertMarkers(settings, isAuthorized && canSeeAlerts && currentRoute === "dashboard",
     calls.map(c => c.conversationId), alertRevision);
   const routeAllowed: Record<AppRoute, boolean> = {
+    billing: canViewBilling,
     platform: !!platformAccess,
     alerts: canSeeAlerts,
     overview: canSeeCalls, dashboard: canSeeCalls, reports: read("reports"), "qa-profile": canConfigureQa || canOpenKnowledge,
@@ -1868,6 +1874,7 @@ function App() {
 
   const changeRoute = (route: AppRoute) => {
     const nextPath =
+      route === "billing" ? "/billing" :
       route === "platform" ? "/admin/platform" :
       route === "overview" ? "/dashboard" :
       route === "dashboard" ? "/calls" :
@@ -3747,6 +3754,12 @@ function App() {
       onClick: () => navigateTo("overview"),
     },
     {
+      key: "billing",
+      label: billingTitle(locale),
+      active: currentRoute === "billing",
+      onClick: () => navigateTo("billing"),
+    },
+    {
       key: "record",
       label: "Add Call",
       active: false,
@@ -3834,6 +3847,7 @@ function App() {
           },
   ];
   const visible: Record<AppNavKey, boolean> = {
+    billing: canViewBilling,
     platform: !!platformAccess,
     dashboard: canSeeCalls, grid: canSeeCalls, alerts: canSeeAlerts, record: canUpload,
     reports: routeAllowed.reports, "agent-studio": canManageStudio, dataset: showDatasetStudioMenu,
@@ -4043,6 +4057,7 @@ function App() {
         ) : !routeAllowed[currentRoute] ? (
           <section className="panel permission-denied" role="alert">
             <h1>{t("Permission denied")}</h1>
+            {currentRoute === "billing" && customerCompany && <p>{billingHelp(locale)}</p>}
             {canSeeCalls && <button type="button" onClick={() => navigateTo("overview")}>{t("Return to dashboard")}</button>}
           </section>
         ) : currentRoute === "overview" ? (
@@ -4076,6 +4091,9 @@ function App() {
             onForbidden={datasetAccess.revoke}
             workspace={datasetAccess.workspace}
           /> : datasetAccess.status === "loading" ? <p role="status">Checking annotation access…</p> : null
+        ) : currentRoute === "billing" ? (
+          <CustomerBilling key={JSON.stringify([settings.baseUrl, settings.companyId, settings.userId])}
+            settings={settings} locale={locale} products={productAccess}/>
         ) : currentRoute === "account" ? (
           settings.apiToken ? (
             <section className="panel permission-denied" role="alert">
@@ -4085,10 +4103,11 @@ function App() {
             </section>
           ) : (
             <>{productAccess && productAccess.status !== "legacy" && <ProductNotice value={productAccess} locale={locale}/>}
-            {admin && String(settings.companyId)!=="1" && !settings.apiToken &&
-              <CustomerUsage key={JSON.stringify([settings.baseUrl,settings.companyId,settings.userId])} settings={settings} locale={locale}/>}
-            {admin && String(settings.companyId)!=="1" && !settings.apiToken &&
-              <CustomerInvoices key={JSON.stringify([settings.baseUrl,settings.companyId,settings.userId])} settings={settings} locale={locale}/>}
+            {customerCompany && <div className="pa">
+              {canViewBilling
+                ? <button type="button" onClick={() => navigateTo("billing")}>{billingTitle(locale)} →</button>
+                : <p className="pa-hint">{billingHelp(locale)}</p>}
+            </div>}
             <AccountPage onMfaChanged={logOut} settings={settings} onUnauthorized={handleUnauthorizedSession} /></>
           )
         ) : currentRoute === "agent-studio" ? (

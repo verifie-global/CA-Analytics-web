@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { AppSettings } from "./types";
-import { month, TierList, type Step } from "./Commercial";
+import { month, TierList, RateSummary, Usage, type Statement, type Step } from "./Commercial";
+import { ProductNotice, type Summary } from "./Subscriptions";
 import "./billing.css";
 import {Payments,type CollectionsView} from "./Payments";
 
@@ -249,23 +250,92 @@ export function Invoices(props:Props) {
   </div>;
 }
 
-export function CustomerInvoices({settings,locale}:{settings:AppSettings;locale:string}) {
-  const t:T=(en,hy,ru)=>locale==="hy"?hy:locale==="ru"?ru:en;
-  const [view,set]=useState<BillingView>();
+function translate(locale:string):T {
+  return (en,hy,ru)=>locale==="hy"?hy:locale==="ru"?ru:en;
+}
+
+export const billingTitle=(locale:string)=>translate(locale)(
+  "Billing & tariffs","Վճարումներ և սակագներ","Оплата и тарифы");
+export const billingHelp=(locale:string)=>translate(locale)(
+  "Contact your company administrator for tariffs, invoices and card payments.",
+  "Սակագների, հաշիվների և քարտով վճարումների համար դիմեք ձեր ընկերության ադմինիստրատորին։",
+  "По вопросам тарифов, счетов и оплаты картой обратитесь к администратору вашей компании.");
+
+function useCustomerData<D extends BillingView | Statement>(
+  {baseUrl,companyId,accessToken}:AppSettings, resource:"usage"|"billing"
+) {
+  const [data,set]=useState<D>();
   const [error,fail]=useState(false);
-  const [busy,wait]=useState(false);
-  async function load() {
-    wait(true);fail(false);
+  const [busy,wait]=useState(true);
+  const pending=useRef<AbortController | null>(null);
+  const load=useCallback(async (period?:number)=>{
+    pending.current?.abort();
+    const request=new AbortController();
+    pending.current=request;
+    wait(true);
+    fail(false);
     try {
-      const res=await fetch(settings.baseUrl.replace(/\/+$/,"")+"/api/companies/"+encodeURIComponent(settings.companyId)+"/billing",
-        {headers:{Authorization:"Bearer "+settings.accessToken},redirect:"error",cache:"no-store"});
-      if(!res.ok)throw Error();
-      set(await res.json());
-    } catch {fail(true);set(undefined);} finally {wait(false);}
-  }
-  return <section className="pa"><div className="pa-card">
-    <button disabled={busy} onClick={()=>void load()}>{view?t("Refresh invoices","Թարմացնել հաշիվները","Обновить счета"):t("View invoices","Դիտել հաշիվները","Мои счета")}</button>
+      const url=baseUrl.replace(/\/+$/,"")+"/api/companies/"+encodeURIComponent(companyId)+"/"+resource;
+      const res=await fetch(url+(period?"?period="+period:""),{
+        headers:{Authorization:"Bearer "+accessToken},redirect:"error",cache:"no-store",signal:request.signal
+      });
+      if(!res.ok) throw Error();
+      const value=await res.json();
+      if(String(value?.companyId)!==String(companyId) ||
+        !Array.isArray(resource==="usage"?value.rows:value.invoices)) throw Error();
+      if(!request.signal.aborted) set(value);
+    } catch {
+      if(!request.signal.aborted) {fail(true);set(undefined);}
+    } finally {
+      if(!request.signal.aborted) wait(false);
+    }
+  },[baseUrl,companyId,accessToken,resource]);
+  useEffect(()=>{
+    void load();
+    return ()=>pending.current?.abort();
+  },[load]);
+  return {data,error,busy,load};
+}
+
+type CustomerProps={settings:AppSettings;locale:string};
+
+export function CustomerInvoices({settings,locale}:CustomerProps) {
+  const t=translate(locale);
+  const {data:view,busy,error,load}=useCustomerData<BillingView>(settings,"billing");
+  return <section className="pa-card" aria-busy={busy}>
+    <div className="pa-row">
+      <h2>{t("Cards & invoices","Քարտեր և հաշիվներ","Карты и счета")}</h2>
+      <button disabled={busy} onClick={()=>void load()}>{t("Refresh invoices","Թարմացնել հաշիվները","Обновить счета")}</button>
+    </div>
+    {busy && !view && <p role="status">{t("Loading invoices…","Հաշիվները բեռնվում են…","Загрузка счетов…")}</p>}
     {error && <p role="alert">{t("Unable to load invoices.","Հաշիվներն անհասանելի են։","Не удалось загрузить счета.")}</p>}
     {view && <Invoices view={view} t={t} busy={busy} settings={settings} refresh={load}/>}
-  </div></section>;
+  </section>;
+}
+
+export function CustomerBilling({settings,locale,products}:CustomerProps & {products?:Summary | null}) {
+  const t=translate(locale);
+  const {data:s,busy,error,load}=useCustomerData<Statement>(settings,"usage");
+  return <div className="pa" data-i18n-skip>
+    <h1>{billingTitle(locale)}</h1>
+    {settings.companyName && <p>{settings.companyName}</p>}
+    {products && products.status!=="legacy" && <ProductNotice value={products} locale={locale}/>}
+    <section className="pa-card" aria-busy={busy}>
+      <div className="pa-row">
+        <h2>{t("Plan & tariff","Փաթեթ և սակագին","План и тариф")}{s?.plan && " · "+s.plan}</h2>
+        <button disabled={busy} onClick={()=>void load(s?.period)}>{t("Refresh usage","Թարմացնել տվյալները","Обновить данные")}</button>
+      </div>
+      {busy && !s && <p role="status">{t("Loading tariff…","Սակագինը բեռնվում է…","Загрузка тарифа…")}</p>}
+      {error && <p role="alert">{t("Unable to load usage.","Տվյալները հասանելի չեն։","Не удалось загрузить данные.")}</p>}
+      {s && <small>{month(s.period)}{s.tariff && " · v"+s.tariff.version+" · "+s.tariff.currency}</small>}
+      {s && (s.tariff
+        ? <RateSummary p={s.tariff.prices} t={t} currency={s.tariff.currency}/>
+        : <p className="pa-hint">{t(
+          "No tariff assigned for this month. Contact SatisfAI to activate a tariff for your company.",
+          "Այս ամսվա համար սակագին սահմանված չէ։ Սակագին ակտիվացնելու համար դիմեք SatisfAI-ին։",
+          "На этот месяц тариф не назначен. Для подключения тарифа обратитесь в SatisfAI.")}</p>)}
+    </section>
+    <CustomerInvoices settings={settings} locale={locale}/>
+    {s && <section className="pa-card"><Usage s={s} t={t} busy={busy} load={load} ratesShown/></section>}
+  </div>;
 }

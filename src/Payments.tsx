@@ -124,13 +124,18 @@ export function Payments({view:v,t,settings,proof,busy,refresh}:Props){
     </div>
     {c.suspended&&<p role="alert">{t("New uploads and sessions are paused until overdue balances are cleared.",
       "Նոր վերբեռնումներն ու սեսիաները դադարեցվել են մինչև պարտքի մարումը։","Новые загрузки и сессии приостановлены до погашения долга.")}</p>}
-    {c.mode==="off"&&<p className="pa-hint">{t("Card payments are disabled. Bank transfers remain available.","Քարտով վճարումն անջատված է։ Բանկային փոխանցումները հասանելի են։","Оплата картой отключена. Банковские переводы доступны.")}</p>}
+    {!owner&&!c.attached&&(c.mode==="off"||(!c.verify&&!bills.length))&&
+      <button type="button" disabled aria-describedby="card-unavailable">{l.attach}</button>}
+    {c.mode==="off"&&<p className="pa-hint" id="card-unavailable">{t(
+      "Card payments are disabled. You can attach a card once SatisfAI enables ArCa EPG. Bank transfers remain available.",
+      "Քարտով վճարումն անջատված է։ Կարող եք քարտ կցել, երբ SatisfAI-ն ակտիվացնի ArCa EPG-ն։ Բանկային փոխանցումները հասանելի են։",
+      "Оплата картой отключена. Привязать карту можно будет после подключения ArCa EPG со стороны SatisfAI. Банковские переводы доступны.")}</p>}
     {c.mode==="sandbox"&&<p className="pa-hint">{t("Test cards only. Test payments do not settle invoices.","Միայն թեստային քարտեր։ Փորձնական վճարումները չեն մարում հաշիվները։","Только тестовые карты. Тестовые платежи не погашают счета.")}</p>}
     {!owner&&c.mode!=="off"&&<>
       <small>{t("Enter card details only on the bank’s page. Saving a card leaves autopay off.","Քարտի տվյալները լրացրեք միայն բանկի էջում։ Քարտը կցելիս ավտովճարումը չի միանում։","Вводите данные карты только на странице банка. Привязка не включает автоплатёж.")}</small>
       {!c.attached&&c.verify&&<button disabled={disabled||active.some(o=>o.kind==="attach"||o.kind==="save")}
         onClick={()=>review({action:"attach",consent:"binding-v1"},money(0))}>{l.attach}</button>}
-      {!c.attached&&!c.verify&&<small>{t("Attach a card when paying an AMD invoice.","Կցեք քարտը դրամային հաշիվ վճարելիս։","Привязать карту можно при оплате счёта в AMD.")}</small>}
+      {!c.attached&&!c.verify&&<small id="card-unavailable">{t("Attach a card when paying an AMD invoice.","Կցեք քարտը դրամային հաշիվ վճարելիս։","Привязать карту можно при оплате счёта в AMD.")}</small>}
       {c.attached&&<div className="pa-actions">
         {c.limit?<button disabled={disabled} onClick={()=>review({action:"disable"},"•••• "+c.lastFour)}>{l.disable}</button>:
           c.recurring&&<form onSubmit={e=>form(e,"enable")}><label>{l.limit}<input type="number" name="amount" min=".01" max="1000000000" step=".01" required/></label>

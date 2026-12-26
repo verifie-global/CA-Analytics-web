@@ -14,8 +14,17 @@ afterEach(()=>{cleanup();vi.unstubAllGlobals()});
 it("never collects raw card data and keeps payment controls off by default",()=>{
   const {container}=render(<Payments view={view({})} settings={settings} busy={false} t={s=>s}/>);
   expect(screen.getByText(/Card payments are disabled/)).toBeTruthy();
-  expect(screen.queryByText("Attach card")).toBeNull();
+  const attach=screen.getByRole("button",{name:"Attach card"}) as HTMLButtonElement;
+  expect(attach.disabled).toBe(true);
+  fireEvent.click(attach);
+  expect(screen.queryByText("Confirm")).toBeNull();
   expect(container.querySelector("input")).toBeNull();
+});
+
+it("explains invoice-based attachment when there is no eligible invoice",()=>{
+  render(<Payments view={view({mode:"sandbox"})} settings={settings} busy={false} t={s=>s}/>);
+  expect((screen.getByText("Attach card") as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText(/Attach a card when paying an AMD invoice/)).toBeTruthy();
 });
 
 it("confirms capped monthly consent independently from card linking",async()=>{

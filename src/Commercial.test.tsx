@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { PlatformPage } from "./PlatformPage";
-import { CustomerUsage, MemberPanel, type Statement } from "./Commercial";
+import { CustomerBilling } from "./Billing";
+import { MemberPanel, type Statement } from "./Commercial";
 
 const settings = { companyId:"1",baseUrl:"https://example.test",accessToken:"sample",apiToken:"",userId:7,userRole:"Admin" };
 afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.restoreAllMocks();});
@@ -57,13 +58,29 @@ it("defaults to a standard user and confirms the group without collecting a pass
   expect(create).toHaveBeenCalledWith({fullName:"Test user",email:"recipient@example.test",groupId:"abc",role:"User",locale:"en"});
 });
 
+it("shows assigned rates even if the invoice response belongs to another company",async()=>{
+  const tariff={version:2,currency:"AMD",prices:{analyticsRate:12,analyticsIncluded:1000,voiceUnit:"minute",
+    voiceIncluded:50,voiceRate:24,activeMonthFee:25000,discount:0}};
+  vi.stubGlobal("fetch",vi.fn(async(url:string)=>Response.json(url.endsWith("/usage")
+    ? {...statement,tariff,canPrice:false}
+    : {companyId:3,invoices:[{number:"wrong tenant"}]})));
+  render(<CustomerBilling settings={{...settings,companyId:"2"}} locale="en"/>);
+  expect(await screen.findByText("Rate per audio minute · 12 AMD")).toBeTruthy();
+  expect(screen.getByText("Rate per voice unit · 24 AMD")).toBeTruthy();
+  expect(await screen.findByText("Unable to load invoices.")).toBeTruthy();
+  expect(screen.queryByText("wrong tenant")).toBeNull();
+  expect(screen.queryByText(/No tariff assigned/)).toBeNull();
+});
+
 it("loads the current company's read-only statement without any platform proof",async()=>{
-  const fetch=vi.fn(async(_url:string,_init:RequestInit)=>Response.json({...statement,canPrice:false}));
+  const fetch=vi.fn(async(url:string,_init:RequestInit)=>Response.json(url.endsWith("/usage")
+    ? {...statement,canPrice:false} : {companyId:2,invoices:[]}));
   vi.stubGlobal("fetch",fetch);
-  render(<CustomerUsage settings={{...settings,companyId:"2"}} locale="en"/>);
-  fireEvent.click(screen.getByText("View usage and costs"));
+  render(<CustomerBilling settings={{...settings,companyId:"2"}} locale="en"/>);
   await waitFor(()=>expect(screen.getByText("Usage and costs")).toBeTruthy());
-  expect(fetch.mock.calls[0][0]).toBe("https://example.test/api/companies/2/usage");
-  expect(fetch.mock.calls[0][1].headers).not.toHaveProperty("X-Platform-Proof");
+  expect(screen.getByText(/Plan & tariff · Pilot/)).toBeTruthy();
+  expect(screen.getByText(/No tariff assigned/)).toBeTruthy();
+  expect(fetch.mock.calls.map(([url])=>url)).toContain("https://example.test/api/companies/2/usage");
+  for(const [,init] of fetch.mock.calls) expect(init.headers).not.toHaveProperty("X-Platform-Proof");
   expect(screen.queryByText("Set tariff")).toBeNull();
 });

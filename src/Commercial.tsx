@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from "react";
-import type { AppSettings } from "./types";
 import "./commercial.css";
 import {BudgetPanel, type Monitor} from "./UsageMonitor";
 
@@ -199,7 +198,7 @@ function exportUsage(s:Statement) {
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 
-export function Usage({s,t,busy,load,save,budget}:Shared & {s:Statement;budget?:(data:unknown)=>void;load:(n:number)=>void;save?:(v:unknown)=>void}) {
+export function Usage({s,t,busy,load,save,budget,ratesShown}:Shared & {s:Statement;ratesShown?:boolean;budget?:(data:unknown)=>void;load:(n:number)=>void;save?:(v:unknown)=>void}) {
   const [editing,setEditing]=useState(false);
   const l=words(t);
   const status:Record<string,string>={review:t("Needs review","Ստուգման կարիք ունի","Требует проверки"),
@@ -238,7 +237,7 @@ export function Usage({s,t,busy,load,save,budget}:Shared & {s:Statement;budget?:
     </div>
     {s.monitor && s.period===s.current && <BudgetPanel key={s.companyId+"-"+s.period+"-"+s.monitor.revision}
       s={s} m={s.monitor} t={t} busy={busy} save={budget}/>}
-    {p && a && <><RateSummary p={p} t={t} currency={s.tariff!.currency}/>
+    {p && a && <>{!ratesShown && <RateSummary p={p} t={t} currency={s.tariff!.currency}/>}
       <div className="cm-math"><span>Call Analytics <b>{cost(a.audio)}</b></span><span>Voice Agents <b>{cost(a.voice)}</b></span>
       <span>{l.activeMonthFee} <b>{cost(a.fee)}</b></span><span>{l.discount} <b>−{cost(a.discount)}</b></span></div></>}
     <p>{t("Totals include all measured usage. Only rated rows contribute to cost. Audio is measured on completion. AI time covers successful API and widget turns, excluding idle time and phone simulations.",
@@ -253,27 +252,6 @@ export function Usage({s,t,busy,load,save,budget}:Shared & {s:Statement;budget?:
           <td>{status[r.status]}</td><td>{r.tariffVersion?"v"+r.tariffVersion:"—"}</td><td>{minutes(r.audioMs)}</td><td>{r.sessions}</td><td>{minutes(r.processingMs)}</td></tr>)}</tbody>
       </table></div>}
   </div>;
-}
-
-export function CustomerUsage({settings,locale}:{settings:AppSettings;locale:string}) {
-  const [s,set]=useState<Statement>();
-  const [error,fail]=useState(false);
-  const [busy,wait]=useState(false);
-  const t:T=(en,hy,ru)=>locale==="hy"?hy:locale==="ru"?ru:en;
-  async function load(period?:number) {
-    wait(true);fail(false);
-    try {
-      const res=await fetch(settings.baseUrl.replace(/\/+$/,"")+"/api/companies/"+encodeURIComponent(settings.companyId)+"/usage"+(period?"?period="+period:""),
-        {headers:{Authorization:"Bearer "+settings.accessToken},redirect:"error",cache:"no-store"});
-      if(!res.ok)throw Error();
-      set(await res.json());
-    } catch {fail(true);} finally {wait(false);}
-  }
-  return <section className="pa"><div className="pa-card">
-    <button disabled={busy} onClick={()=>void load(s?.period)}>{s?t("Refresh usage","Թարմացնել","Обновить"):t("View usage and costs","Օգտագործում և ծախսեր","Использование и расходы")}</button>
-    {error && <p role="alert">{t("Unable to load usage.","Տվյալները հասանելի չեն։","Не удалось загрузить данные.")}</p>}
-    {s && <Usage s={s} t={t} busy={busy} load={load}/>}
-  </div></section>;
 }
 
 export function MemberPanel({data,busy,t,active,create,revoke}: Shared & {data:Members;active:boolean;

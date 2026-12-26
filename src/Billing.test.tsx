@@ -39,7 +39,6 @@ it("keeps the company statement read-only and scoped to the current company",asy
   const fetch=vi.fn(async(_url:string,_init:RequestInit)=>Response.json({...view,details:null,invoices:[invoice]}));
   vi.stubGlobal("fetch",fetch);
   render(<CustomerInvoices settings={settings} locale="en"/>);
-  fireEvent.click(screen.getByText("View invoices"));
   fireEvent.click(await screen.findByText(invoice.number));
   expect(fetch.mock.calls[0][0]).toBe("https://example.test/api/companies/2/billing");
   expect(fetch.mock.calls[0][1].headers).not.toHaveProperty("X-Platform-Proof");
