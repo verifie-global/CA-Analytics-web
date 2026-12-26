@@ -27,6 +27,14 @@ export function Invitations({settings,composing,close}:Props){
   function reason(e:unknown){return errors[(e as {code?:string}).code??""]||fail}
   async function load(){try{show(await request<Directory>(settings,path,{cache:"no-store"}))}catch{status(fail)}}
   useEffect(()=>{void load()},[path]);
+  useEffect(()=>{
+    if(!composing||busy)return;
+    const escape=(event:KeyboardEvent)=>{
+      if(event.key==="Escape" && !event.defaultPrevented){event.preventDefault();close(false)}
+    };
+    document.addEventListener("keydown",escape);
+    return ()=>document.removeEventListener("keydown",escape);
+  },[composing,busy,close]);
   useEffect(()=>{view(undefined)},[draft,list,bulk]);
   useEffect(()=>{if(composing){status("");mode(false);people([]);set(d=>({...d,fullName:"",email:"",note:"",groupId:"",requireMfa:false,hours:72}))}},[composing]);
   const post=<T,>(suffix:string,input:unknown)=>request<T>(settings,path+suffix,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
@@ -76,8 +84,10 @@ export function Invitations({settings,composing,close}:Props){
           <details><summary>{t("Details","Մանրամասներ","Подробнее")}</summary><pre>{row.history}</pre></details></td></tr>
         })}</tbody></table></div>}</>}
     {composing&&<div className="modal-backdrop"><section className="modal-card iv-card" role="dialog" aria-modal="true" aria-labelledby="iv-title">
-      <div className="iv-line"><h2 id="iv-title">{t("Invite to","Հրավիրել","Пригласить в")} {data?.company||settings.companyName||settings.companyId}</h2>
-        <button className="modal-close" disabled={busy} onClick={()=>close(false)}>×</button></div>
+      <div className="modal-heading iv-heading"><h2 id="iv-title">{t("Invite to","Հրավիրել","Пригласить в")} {data?.company||settings.companyName||settings.companyId}</h2>
+        <button type="button" className="modal-close" aria-label={t("Close","Փակել","Закрыть")} disabled={busy} onClick={()=>close(false)}>
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg>
+        </button></div>
       <div className="iv-tabs"><button disabled={busy} aria-pressed={!bulk} onClick={()=>mode(false)}>{t("One person","Մեկ անձ","Один человек")}</button><button disabled={busy} aria-pressed={bulk} onClick={()=>mode(true)}>Excel / CSV</button></div>
       <form onSubmit={e=>{e.preventDefault();void issue(false)}}>
         <fieldset disabled={busy||!data} className="iv-fields">
@@ -105,7 +115,9 @@ export function Invitations({settings,composing,close}:Props){
         </fieldset>
         {notice}
         {preview&&<><b>{preview.subject}</b><iframe sandbox="" title={preview.subject} srcDoc={preview.html}/></>}
-        <div className="iv-line"><button type="button" className="secondary-button" disabled={busy||!data||!targets.length} onClick={e=>{if(e.currentTarget.form?.reportValidity())void issue(true)}}>{t("Preview email","Նախադիտել","Предпросмотр")}</button>
+        <div className="iv-line iv-footer">
+          <button type="button" className="secondary-button" disabled={busy} onClick={()=>close(false)}>{t("Cancel","Չեղարկել","Отмена")}</button>
+          <button type="button" className="secondary-button" disabled={busy||!data||!targets.length} onClick={e=>{if(e.currentTarget.form?.reportValidity())void issue(true)}}>{t("Preview email","Նախադիտել","Предпросмотр")}</button>
         <button disabled={busy||!data||!targets.length}>{busy?progress+" / "+targets.length:t("Send invitation","Ուղարկել հրավեր","Пригласить")+(bulk?" · "+targets.length:"")}</button></div>
       </form>
     </section></div>}

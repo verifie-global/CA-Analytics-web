@@ -32,6 +32,20 @@ it("previews without sending and submits the group and MFA once",async()=>{
   expect(JSON.parse(String(sent()[0][1]?.body))).toMatchObject({groupId:"abc",hours:72,requireMfa:true});
 });
 
+it("dismisses invitations with Close, Cancel or Escape without sending",async()=>{
+  const fetchMock=vi.fn(async()=>Response.json({company:"Example",groups:[],rows:[]}));
+  vi.stubGlobal("fetch",fetchMock);
+  const close=vi.fn();
+  const settings={companyId:"2",baseUrl:"https://example.test",apiToken:"",accessToken:"synthetic"};
+  render(<I18nProvider><Invitations settings={settings} composing close={close}/></I18nProvider>);
+  await screen.findByText("Invite to Example");
+  fireEvent.click(screen.getByRole("button",{name:"Close"}));
+  fireEvent.click(screen.getByRole("button",{name:"Cancel"}));
+  fireEvent.keyDown(document,{key:"Escape"});
+  expect(close.mock.calls).toEqual([[false],[false],[false]]);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
 it("offers renewal only for an expired link",async()=>{
   vi.stubGlobal("fetch",vi.fn(async(url:string)=>url.endsWith("/open")?Response.json({code:"renew"},{status:400}):Response.json({requested:true})));
   render(<InvitationActivation token={"x".repeat(43)}/>);
