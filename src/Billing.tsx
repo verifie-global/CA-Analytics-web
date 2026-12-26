@@ -1,3 +1,4 @@
+import {CustomerPortal,Settlement} from "./CommercePortal";
 import {CustomerServices,type Bundle,type Line} from "./ServiceProducts";
 import { AddOnSummary, addOnRows, type AddOnFees } from "./AddOns";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -213,6 +214,7 @@ export function Invoices(props:Props) {
   const existing=v.invoices.some(x=>x.period===period);
   return <div className="bi cm">
     <Totals {...props}/>
+    {submit&&props.proof&&<Settlement key={v.companyId} id={v.companyId} initial={props.selectedMonth||v.closed} settings={props.settings} t={t} proof={props.proof}/>}
 {!submit&&v.collections&&<Payments {...props}/>}
     <div className="pa-row"><h3>{l.invoices}</h3>
       {props.onMonth&&<div className="pa-actions"><input aria-label={t("Invoice month","Հաշվի ամիս","Месяц счёта")} type="month" min="2000-01" max="2200-12"
@@ -343,6 +345,7 @@ export function CustomerBilling({settings,locale,products}:CustomerProps & {prod
           "Այս ամսվա համար սակագին սահմանված չէ։ Սակագին ակտիվացնելու համար դիմեք SatisfAI-ին։",
           "На этот месяц тариф не назначен. Для подключения тарифа обратитесь в SatisfAI.")}</p>)}
     </section>
+    <CustomerPortal settings={settings} t={t} s={s}/>
     <CustomerInvoices settings={settings} locale={locale}/>
     {s && <section className="pa-card"><Usage s={s} t={t} busy={busy} load={load} ratesShown/></section>}
   </div>;

@@ -145,7 +145,7 @@ export function AlertRuleEditor({settings, initial, users, directory, mode, busy
               ...(next === "verify" && rule.logic === "absent" && {logic: "any"}),
               ...(next === "keywords" && {intent: "", minConfidence: 80})});
           }}>
-            {(["keywords", "verify", "semantic"] as const).map(key =>
+            {(["keywords", "verify", "semantic"] as const).filter(k=>k==="keywords"||settings.addOnAccess?.aiAlerts!==false).map(key =>
               <option key={key} value={key}>{ai(key)}</option>)}
           </select>
         </label>

@@ -4,11 +4,12 @@ import {month,PriceFields,RateSummary,readPrices,type Prices} from "./Commercial
 import "./tariffs.css";
 
 type T=(en:string,hy:string,ru:string)=>string;
+import {OwnerOffers,PackageReview,type Extras} from "./CommercePortal";
 export type Plan={planId:string;revision:number;name:string;category:string;currency:string;prices:Prices;archived:boolean;createdAt:string};
 type Assignment={version:number;startPeriod:number;createdAt:string;prices:Prices;currency:string;planId?:string;revision?:number;customized?:boolean};
 type Company={analytics?:boolean;voice?:boolean;options?:Option[]|null;analyticsOnly?:boolean;id:number;name:string;currency?:string;isActive:boolean;eligible:boolean;current:number;next:number;
   version:number;contractVersion:number;history:Assignment[]};
-export type Catalog={services?:Definition[];models?:Model[];plans:Plan[];companies:Company[]};
+export type Catalog=Extras & {services?:Definition[];models?:Model[];plans:Plan[];companies:Company[]};
 export type Props={data:Catalog;t:T;busy:boolean;save:(path:string,body:unknown)=>void;usage:(id:number)=>void;subscribe:(id:number,plan?:string)=>void;initialPage?:string;initialAssignment?:string;navigate?:(mode:string)=>void};
 type Editor={mode:"new"|"edit"|"copy"|"archive"|"assign";plan?:Plan};
 type Draft={name:string;category:string;currency:string;prices:Prices};
@@ -186,16 +187,17 @@ export function TariffManagement(props:Props){
       <button className="pa-primary" disabled={busy} onClick={()=>save("",{action:"archive",planId:selected.planId,revision:selected.revision})}>
         {t("Confirm archive","Հաստատել արխիվացումը","Подтвердить архивацию")}</button></div></section></div>;
   if(editor)return <div className="cm tc"><PlanForm catalog={data} t={t} busy={busy} save={save} editor={editor} close={close}/></div>;
-  const pending=data.companies.reduce((n,c)=>n+(c.options||[]).filter(a=>a.status==="request").length,0);
+  const pending=data.companies.reduce((n,c)=>n+(c.options||[]).filter(a=>a.status==="request"||a.status==="trial").length,data.portal?.filter(r=>r.state==="pending").length||0);
   const sections=[["catalog",t("Tariffs","Սակագներ","Тарифы")],["services",t("Add-ons","Լրացուցիչ ծառայություններ","Дополнения")],
     ["compare",t("Tariff Comparison","Սակագների համեմատություն","Сравнение тарифов")],
     ["requests",t("Activation requests","Ակտիվացման հարցումներ","Запросы на подключение")+" · "+pending]];
   const nav=<div className="aw-local">{sections.map(([key,title])=><button key={key} aria-pressed={mode===key||(key==="catalog"&&["archive","companies"].includes(mode))}
     disabled={busy} onClick={()=>{setMode(key);filter("");}}>{title}</button>)}</div>;
   if(mode==="services"||mode==="compare"||mode==="requests")return <div className="cm tc">{nav}
-    {mode==="services"?<ServiceLibrary key={data.services?.length} {...props}/>:mode==="compare"?<Comparison plans={plans} data={data} t={t}/>:<Decisions {...props}/>}</div>;
+    {mode==="services"?<ServiceLibrary key={data.services?.length} {...props}/>:mode==="compare"?<Comparison plans={plans} data={data} t={t}/>:<><OwnerOffers {...props} plans={plans}/><Decisions {...props}/></>}</div>;
   const list=data.companies.filter(c=>matches(c.name+" "+c.id+" "+source(latest(c),data,t)+" "+source(scheduled(c),data,t),search));
   return <div className="cm tc">{nav}
+    {mode==="catalog"&&<PackageReview {...props}/>}
     <div className="pa-row">
       <div><h2>{t("Tariff catalog","Սակագների ցանկ","Каталог тарифов")}</h2>
         <p>{t("Create a plan once and assign it to multiple companies.","Ստեղծեք սակագին և նշանակեք մի քանի ընկերության։","Создайте один тариф для нескольких компаний.")}</p></div>

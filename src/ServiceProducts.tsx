@@ -8,14 +8,15 @@ type T=(en:string,hy:string,ru:string)=>string;
 type Rates={fee:number;included:number;rate:number;vat:number};
 type Base=Rates & {code:string;revision:number;name:string;description:string;unit:string};
 export type Definition=Base & {currency:string;cost:number;fixedCost:number;active:boolean};
-export type Offer=Base & {mode:string;selected:boolean;quantity:number};
-export type Option={tariff:number;offer:Offer;active:boolean;enabled:boolean;status?:string;revision:number};
+export type Offer=Base & {mode:string;selected:boolean;quantity:number;trialDays?:number;limit?:number|null};
+export type Option={tariff:number;used?:number;trialUntil?:string;canTrial?:boolean;offer:Offer;active:boolean;enabled:boolean;status?:string;revision:number};
 export type Bundle={tariff:number;currency:string;items:Option[]};
 export type Line={code:string;name:string;unit:string;used:number;included:number;fee:number;overage:number;amount:number};
 export type Model={currency:string;period:number;audio:number;voice:number;monthly:number};
-const units:Record<string,string[]>={autoQa:["minute","call"],knowledgeChecks:["call"],alerts:["alert"],workflows:["execution"],churn:["call"],storage:["gb"],history:["month"]};
+const units:Record<string,string[]>={autoQa:["minute","call"],knowledgeChecks:["call"],alerts:["alert"],workflows:["execution"],churn:["call"],aiAlerts:["evaluation"],storage:["gb"],history:["month"]};
 const labels=(t:T):Record<string,string>=>({...names(t),churn:t("Predictive churn","Հեռացման կանխատեսում","Прогноз оттока"),
-  storage:t("Additional storage","Լրացուցիչ պահոց","Дополнительное место"),history:t("Extended history","Ընդլայնված պատմություն","Расширенная история"),
+  aiAlerts:t("AI alert evaluations","ԱԲ ստուգումներ","Проверки ИИ"),evaluation:t("evaluation","ստուգում","проверка"),
+  allowance:t("Included with allowance","Ներառված սահմանաչափով","Включено с лимитом"),storage:t("Additional storage","Լրացուցիչ պահոց","Дополнительное место"),history:t("Extended history","Ընդլայնված պատմություն","Расширенная история"),
   minute:t("minute","րոպե","минута"),call:t("call","զանգ","звонок"),alert:t("alert","ահազանգ","оповещение"),execution:t("execution","գործարկում","запуск"),
   month:t("month","ամիս","месяц"),gb:"GB",included:t("Included","Ներառված","Включено"),optional:t("Optional","Ընտրովի","По выбору"),
   unavailable:t("Unavailable","Անհասանելի","Недоступно"),active:t("Active","Ակտիվ","Активно"),request:t("Pending approval","Սպասում է հաստատման","Ожидает одобрения"),
@@ -120,10 +121,16 @@ function OfferRow({o,t,prefix,assignment,custom}:{o:Offer;t:T;prefix:string;assi
       {assignment&&mode==="optional"?<label className="tc-check"><input type="checkbox" name={name+"selected"} checked={selected}
         onChange={e=>choose(e.target.checked)}/>{o.name}</label>:<strong>{o.name}</strong>}
       {assignment?<span className="pa-badge">{l[mode]}</span>:<select name={name+"mode"} aria-label={o.name} value={mode} onChange={e=>set(e.target.value)}>
-        {["unavailable","included","optional"].map(m=><option value={m} key={m}>{l[m]}</option>)}</select>}
+        {["unavailable","included","optional",...(["gb","month"].includes(o.unit)?[]:["allowance"])].map(m=><option value={m} key={m}>{l[m]}</option>)}</select>}
     </div>
     <small>{parent(o.code)} · {l[o.unit]} · v{o.revision} {o.description&&" · "+o.description}</small>
-    {mode==="optional"&&(custom||!assignment?<div className="sub-grid">{rates(t,o,name)}</div>:<small>{price(o,"",t)}</small>)}
+    {(mode==="optional"||mode==="allowance")&&(custom||!assignment?<div className="sub-grid">
+       {mode==="allowance"?<><input name={name+"fee"} type="hidden" value="0"/>{field("included",l.included,o.included,name)}{field("rate",l.rate,o.rate,name)}</>:rates(t,o,name)}
+       {!assignment && !["gb","month"].includes(o.unit)&&<>
+         {mode==="optional"&&<label>{t("Free trial days","Փորձնական օրեր","Пробных дней")}<input name={name+"trial"} type="number" min="0" max="90" defaultValue={o.trialDays||0}/></label>}
+         <label>{t("Monthly cap (optional)","Ամսական սահմանաչափ","Месячный предел")}<input name={name+"cap"} type="number" min=".001" step=".001" defaultValue={o.limit??""}/></label>
+       </>}
+    </div>:<small>{price(o,"",t)}</small>)}
     {o.code==="storage"&&mode!=="unavailable"&&field("quantity",l.quantity,o.quantity,name)}
   </div>;
 }
@@ -154,8 +161,9 @@ export function readBundle(form:FormData,data:Catalog,currency:string,old?:Offer
   return (prefix?old||[]:defaults(data,currency,old)).map(o=>{
     const key=prefix+o.code+"-";
     return {...o,mode:String(form.get(key+"mode")||o.mode),selected:form.has(key+"selected"),
-      ...(form.has(key+"fee")?read(form,key):{}),quantity:Number(form.get(key+"quantity")||o.quantity)};
-  }).filter(o=>o.mode!=="unavailable"||!!prefix);
+      ...(form.has(key+"fee")?read(form,key):{}),
+      ...(!prefix?{trialDays:Number(form.get(key+"trial")||0),limit:Number(form.get(key+"cap"))||null}:{}),quantity:Number(form.get(key+"quantity")||o.quantity)};
+  }).filter(o=>o.mode!=="unavailable"||o.code==="aiAlerts"||!!prefix);
 }
 export function Features({offers,t,currency}:{offers?:Offer[];t:T;currency:string}){
   if(!offers)return null;
@@ -164,19 +172,19 @@ export function Features({offers,t,currency}:{offers?:Offer[];t:T;currency:strin
     <b>{t("Add-ons","Լրացուցիչ ծառայություններ","Дополнения")}</b>
     {!offers.some(o=>o.mode!=="unavailable")&&<small>{t("No add-ons available","Հավելյալ ծառայություններ չկան","Нет доступных дополнений")}</small>}
     {offers.map(o=><div className="pa-row" key={o.code}><span>{o.name} {o.unit==="gb"&&" · "+o.quantity+" GB"}</span>
-      <span>{o.mode==="optional"&&price(o,currency,t)} <b className="pa-badge">{l[o.mode]}{o.selected?" · "+l.active:""}</b></span></div>)}
+      <span>{(o.mode==="optional"||o.mode==="allowance")&&price(o,currency,t)} {o.trialDays? " · "+o.trialDays+" "+t("trial days","փորձնական օր","дней бесплатно"):""} {o.limit?" · max "+o.limit:""} <b className="pa-badge">{l[o.mode]}{o.selected?" · "+l.active:""}</b></span></div>)}
   </div>;
 }
 
 export function Decisions({data,busy,t,save}:Props){
   const l=labels(t);
   const [confirm,set]=useState("");
-  const items=data.companies.flatMap(c=>(c.options||[]).filter(a=>a.status==="request"||a.active).map(a=>({c,a})));
+  const items=data.companies.flatMap(c=>(c.options||[]).filter(a=>a.status==="request"||a.status==="trial"||a.active).map(a=>({c,a})));
   return <>{!items.length&&<p>{t("No requests or active options.","Հարցումներ կամ ակտիվ տարբերակներ չկան։","Нет запросов или активных опций.")}</p>}
     {items.map(({c,a})=>{
       const key=c.id+"-"+a.tariff+"-"+a.offer.code;
       return <section className="tc-card" key={key}><div className="pa-row"><b>{c.name} · {a.offer.name}</b>
-        <span className="pa-badge">{a.active?l.active:l.request}</span></div>
+        <span className="pa-badge">{a.active?l.active:a.status==="trial"?t("Trial","Փորձաշրջան","Пробный период")+" · "+a.offer.trialDays:l.request}</span></div>
         <small>{price(a.offer,c.currency||"",t)} {a.offer.unit==="gb"&&a.offer.quantity+" GB"}</small>
         <div className="pa-actions">{(a.active?["disable"]:["approve","reject"]).map(action=>{
           const pending=confirm===key+action;
@@ -191,13 +199,13 @@ export function CustomerServices({bundle,settings,t,refresh,scope}:{scope?:{anal
   const l=labels(t);
   const [busy,wait]=useState(false);
   const [error,fail]=useState(false);
-  async function request(item:Option){
+  async function request(item:Option,action="request"){
     if(!settings)return;
     wait(true);fail(false);
     try{
       const url=settings.baseUrl.replace(/\/+$/,"")+"/api/companies/"+encodeURIComponent(settings.companyId)+"/billing/addons";
       const res=await fetch(url,{method:"POST",cache:"no-store",redirect:"error",headers:{Authorization:"Bearer "+settings.accessToken,"Content-Type":"application/json"},
-        body:JSON.stringify({tariff:bundle.tariff,code:item.offer.code,revision:item.revision})});
+        body:JSON.stringify({...(action==="request"?{}:{action}),tariff:bundle.tariff,code:item.offer.code,revision:item.revision})});
       if(!res.ok)throw Error();
       await refresh?.();
     }catch{fail(true);}finally{wait(false);}
@@ -228,16 +236,23 @@ export function CustomerServices({bundle,settings,t,refresh,scope}:{scope?:{anal
     {error&&<p role="alert">{t("Request failed. Refresh billing and check the subscription.","Հարցումը ձախողվեց։ Թարմացրեք էջը և ստուգեք բաժանորդագրությունը։","Ошибка запроса. Обновите данные и проверьте подписку.")}</p>}
     {!bundle.items.length&&<small>{l.unavailable}</small>}
     {bundle.items.map(a=><div className="pa-row svc-row" key={a.offer.code}><div><b>{a.offer.name}</b>
-      <small>{a.offer.description} {a.offer.mode==="optional"?price(a.offer,bundle.currency,t):l.included} {a.offer.unit==="gb"&&a.offer.quantity+" GB"}</small></div>
-      {a.active||!a.enabled||a.status==="request"||!settings?<b className="pa-badge">{!a.enabled?l.unavailable:a.active?l.active:a.status==="request"?l.request:l.optional}</b>:
-        <button type="button" disabled={busy} onClick={()=>void request(a)}>{t("Request activation","Պահանջել ակտիվացում","Запросить подключение")}</button>}
+      <small>{a.offer.description} {a.offer.mode!=="included"?price(a.offer,bundle.currency,t):l.included} {a.offer.unit==="gb"&&a.offer.quantity+" GB"}</small>
+      {a.used!=null&&a.offer.unit!=="gb"&&a.offer.unit!=="month"&&<small>{t("Used","Օգտագործված","Использовано")} · {num(a.used)} {l[a.offer.unit]} {a.offer.limit?" / "+a.offer.limit:""}</small>}
+      {a.active&&a.trialUntil&&new Date(a.trialUntil)>new Date()&&<small>{t("Free until","Անվճար մինչև","Бесплатно до")} {new Date(a.trialUntil).toLocaleDateString()} · {t("No automatic renewal","Առանց ավտոմատ երկարացման","Без автопродления")}</small>}</div>
+      <div className="pa-actions">
+      {a.active||!a.enabled||a.status==="request"||a.status==="trial"||!settings?<b className="pa-badge">{!a.enabled?l.unavailable:a.active?l.active:l.request}</b>:
+        <><button type="button" disabled={busy} onClick={()=>void request(a)}>{t("Request activation","Պահանջել ակտիվացում","Запросить подключение")}</button>
+        {a.canTrial&&<button type="button" disabled={busy} onClick={()=>void request(a,"trial")}>{t("Request free trial","Փորձել անվճար","Запросить пробный период")} · {a.offer.trialDays} {t("days","օր","дн.")}</button>}</>}
+      {settings&&a.offer.mode==="optional"&&(a.active||a.status==="request"||a.status==="trial")&&<button disabled={busy} onClick={()=>{
+        if(!a.active||window.confirm(l.disable+" · "+a.offer.name+"?"))void request(a,a.active?"stop":"withdraw");
+      }}>{a.active?l.disable:l.cancel}</button>}</div>
     </div>)}
     {!!settings&&<small>{t("Activation requires approval. No charge is made when you send a request.",
       "Ակտիվացումը պահանջում է հաստատում։ Հարցումն ուղարկելիս գումար չի գանձվում։","Нужно одобрение. При отправке запроса оплата не списывается.")}</small>}
   </section>;
 }
 
-function charge(n:number,limit:number,rate:number,tiers?:Prices["analyticsTiers"]){
+export function charge(n:number,limit:number,rate:number,tiers?:Prices["analyticsTiers"]){
   const units=Math.max(0,n-limit);
   let cost=0,at=0;
   for(const tier of tiers||[]){
@@ -246,7 +261,7 @@ function charge(n:number,limit:number,rate:number,tiers?:Prices["analyticsTiers"
   }
   return Math.round((cost+(units-at)*rate)*100)/100;
 }
-export function estimate(p:Prices,currency:string,data:Catalog,audio:number,voice:number,sessions:number,calls:number,executions:number,alerts:number){
+export function estimate(p:Prices,currency:string,data:Catalog,audio:number,voice:number,sessions:number,calls:number,executions:number,alerts:number,scenario:Record<string,number>={}){
   const model=data.models?.find(m=>m.currency===currency);
   const v=p.analyticsOnly?0:p.voiceUnit==="minute"?voice:sessions;
   const audioBill=charge(audio,p.analyticsIncluded,p.analyticsRate,p.analyticsTiers);
@@ -255,12 +270,12 @@ export function estimate(p:Prices,currency:string,data:Catalog,audio:number,voic
   const baseCost=model?model.monthly+model.audio*audio+(p.analyticsOnly?0:model.voice*voice):null;
   let extras=0,extraCost=0,unknown=false;
   for(const o of p.bundle||[]){
-    if(o.mode!=="included"&&!o.selected)continue;
-    const n=({minute:audio,call:calls,execution:executions,alert:alerts,gb:o.quantity,month:1} as Record<string,number>)[o.unit];
+    if(o.mode==="unavailable" || o.mode==="optional"&&!o.selected)continue;
+    const n=scenario[o.code]??({minute:audio,call:calls,evaluation:alerts,execution:executions,alert:alerts,gb:o.quantity,month:1} as Record<string,number>)[o.unit];
     const d=data.services?.find(d=>d.currency===currency&&d.code===o.code&&d.revision===o.revision);
     if(!d)unknown=true;
     else extraCost+=d.fixedCost+d.cost*n;
-    if(o.mode==="optional")extras+=(o.fee+Math.max(0,n-o.included)*o.rate)/(1+o.vat/100);
+    if(o.mode!=="included")extras+=(o.fee+Math.max(0,Math.min(o.limit??n,n)-o.included)*o.rate)/(1+o.vat/100);
   }
   const revenue=base+extras;
   const profit=unknown||baseCost===null||p.quoteOnly?null:revenue-baseCost-extraCost;
@@ -269,12 +284,20 @@ export function estimate(p:Prices,currency:string,data:Catalog,audio:number,voic
 export function Projection({p,data,currency,t,usage}:{p:Prices;data:Catalog;currency:string;t:T;usage?:number[]}){
   const [audio,voice,sessions,calls,executions,alerts]=usage||[p.analyticsIncluded,p.voiceUnit==="minute"?p.voiceIncluded:0,
     p.voiceUnit==="minute"?0:p.voiceIncluded,Math.ceil(p.analyticsIncluded/3),0,0];
-  const out=estimate(p,currency,data,audio,voice,sessions,calls,executions,alerts);
+  const [scenario,adjust]=useState<Record<string,number>>({});
+  const [chosen,select]=useState<string[]>([]);
+  const test={...p,bundle:p.bundle?.map(o=>({...o,selected:o.selected||chosen.includes(o.code)}))};
+  const out=estimate(test,currency,data,audio,voice,sessions,calls,executions,alerts,scenario);
   const metrics=[t("Base cost","Հիմնական ծախս","Базовые расходы"),t("Add-on cost","Լրացուցիչ ծախս","Расходы на услуги"),
     t("Net revenue","Եկամուտ առանց հարկի","Выручка без налога"),t("Profit","Շահույթ","Прибыль"),t("Margin","Մարժա","Маржа")];
   const figures=[out.baseCost,out.extraCost,p.quoteOnly?null:out.revenue,out.profit,out.margin];
   return <div className="svc-stack"><small>{t("Monthly estimate before tax","Ամսական գնահատում առանց հարկի","Оценка за месяц без налога")} · {currency}
     {!usage&&" · "+audio+" "+labels(t).minute+" · "+calls+" "+labels(t).call+" · "+voice+" AI min · "+sessions+" "+p.voiceUnit}</small>
+    {!usage&&!!p.bundle?.length&&<details><summary>{t("Model service usage","Մոդելավորել ծավալը","Сценарий потребления")}</summary>
+      <div className="sub-grid">{test.bundle?.filter(o=>o.mode!=="unavailable").map(o=><div key={o.code}>
+        {o.mode==="optional"&&!p.bundle?.find(x=>x.code===o.code)?.selected&&<label className="tc-check"><input type="checkbox" checked={o.selected} onChange={e=>select(e.target.checked?[...chosen,o.code]:chosen.filter(k=>k!==o.code))}/>{o.name}</label>}
+        {(o.selected||o.mode!=="optional")&&<label>{o.name} · {labels(t)[o.unit]}<input type="number" min="0" step="any" value={scenario[o.code]??({minute:audio,call:calls,execution:executions,alert:alerts,evaluation:alerts,gb:o.quantity,month:1} as Record<string,number>)[o.unit]} onChange={e=>adjust({...scenario,[o.code]:Math.max(0,Number(e.target.value))})}/></label>}</div>)}</div></details>}
+    {test.bundle?.some(o=>o.mode!=="unavailable"&&(o.selected||o.mode!=="optional")&&data.services?.some(d=>d.code===o.code&&d.revision===o.revision&&d.currency===currency&&!d.cost&&!d.fixedCost))&&<small className="svc-warn">{t("Zero-cost inputs may overstate margin.","Զրոյական ծախսը կարող է ուռճացնել մարժան։","Нулевые затраты могут завысить маржу.")}</small>}
     <div className="svc-metrics">{figures.map((x,i)=><div key={i}><small>{metrics[i]}</small><strong>{x==null?"—":money(x)+(i===4?"%":"")}</strong></div>)}</div>
     {p.quoteOnly?<small>{t("Quotation required","Պահանջվում է գնառաջարկ","Цена по запросу")}</small>:out.profit==null?
     <small>{t("Cost model missing. Check Cost Management.","Ծախսերի մոդելը բացակայում է։ Ստուգեք ծախսերի կառավարումը։","Нет модели затрат. Проверьте управление расходами.")}</small>:
@@ -303,7 +326,7 @@ export function Comparison({plans,data,t}:{plans:Plan[];data:Catalog;t:T}){
     ["Voice Agents",picked.map(({prices:p})=>p.analyticsOnly?l.unavailable:p.quoteOnly?quote:num(p.voiceIncluded)+" + "+num(p.voiceRate)+" / "+p.voiceUnit)],
     ...Object.keys(units).filter(k=>picked.some(p=>p.prices.bundle?.some(o=>o.code===k))).map((k):[string,string[]]=>[l[k],picked.map(p=>{
       const o=p.prices.bundle?.find(o=>o.code===k);
-      return o?l[o.mode]+(o.mode==="optional"?" · "+price(o,currency,t):""):l.unavailable;
+      return o?l[o.mode]+(o.mode!=="included"?" · "+price(o,currency,t):""):l.unavailable;
     })]),
     [t("Base cost","Հիմնական ծախս","Базовая себестоимость"),estimates.map(x=>x.baseCost==null?missing:money(x.baseCost))],
     [t("Add-on cost","Լրացումների ծախս","Себестоимость дополнений"),estimates.map(x=>x.extraCost==null?missing:money(x.extraCost))],
