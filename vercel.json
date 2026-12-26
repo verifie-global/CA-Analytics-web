@@ -4,5 +4,6 @@
       "source": "/((?!api/|assets/|mediapipe/|.*\\..*).*)",
       "destination": "/index.html"
     }
-  ]
+  ],
+  "buildCommand": "npm test -- src/Subscriptions.test.tsx src/Commercial.test.tsx src/Billing.test.tsx src/App.billing.test.tsx src/Payments.test.tsx src/TariffManagement.test.tsx src/PlatformPage.test.tsx src/Finance.test.tsx src/UsageMonitor.test.tsx --maxWorkers=1 --pool=threads --testTimeout=30000 && npm run build"
 }
