@@ -1,11 +1,13 @@
 import { useEffect, useState, useRef, type FormEvent, type ReactNode } from "react";
 import type { AppSettings, LocaleCode } from "./types";
 import "./platform.css";
+import { AuthenticatorSetup } from "./AuthenticatorSetup";
+import { ContractEditor, Subscriptions, type Contract, type Summary } from "./Subscriptions";
 
 type Access = { allowed: boolean; enrolled: boolean; role: string };
 type Company = { id: number; name: string; isActive: boolean; createdAt: string; users: number; admins: number; invitation?: string };
 type Operator = { id: number; email: string; fullName?: string; role?: string; enrolled: boolean };
-type Directory = { companies: Company[]; operators?: Operator[]; role: string; actorId: number };
+type Directory = { subscriptions?: Summary[]; companies: Company[]; operators?: Operator[]; role: string; actorId: number };
 type Audit = { items: { id: number; actorId?: number; targetId: number; action: string; detail: string; occurredAt: string }[]; more: boolean };
 type Issue = { token: string; companyId: number };
 type Session = { proof: string; expiresAt: string };
@@ -94,8 +96,20 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const authForm = useRef<HTMLFormElement>(null);
+  const [contract,setContract] = useState<Contract>();
+  const [saved,setSaved] = useState(false);
+  useEffect(() => {
+    if (!setup) return;
+    const timeout = setTimeout(() => {
+      setSetup(undefined);
+      authForm.current?.reset();
+      setError(t("Setup expired. Start again for a new QR code.","Ժամկետը լրացել է։ Ստացեք նոր QR կոդ։","Время истекло. Начните заново для получения нового QR-кода."));
+    }, 300000);
+    return () => clearTimeout(timeout);
+  }, [setup]);
   const heading = platformTitle(locale);
   const labels: Record<string, string> = {
+    subscriptions: t("Subscriptions","Բաժանորդագրություններ","Подписки"), subscription: t("Subscription","Բաժանորդագրություն","Подписка"),
     companies: t("Companies","Ընկերություններ","Компании"), operators: t("Platform access","Հարթակի հասանելիություն","Доступ к платформе"),
     audit: t("Audit log","Գործողությունների մատյան","Журнал действий"),
     Owner: t("Owner","Սեփականատեր","Владелец"), Operations: t("Operations","Կառավարիչ","Оператор"), None: t("No access","Առանց մուտքի","Нет доступа"),
@@ -112,7 +126,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     unlocked: t("Console unlocked","Մուտք հարթակ","Вход в панель"), denied: t("Verification failed","Ստուգումը ձախողվել է","Ошибка проверки"),
     bootstrap: t("Initial setup","Նախնական կարգավորում","Инициализация")
   };
-  function clear() { setSession(undefined); setSetup(undefined); setDirectory(undefined); setAudit(undefined); setAction(undefined); setTab("companies"); setError(""); }
+  function clear() { setContract(undefined); setSaved(false); setSession(undefined); setSetup(undefined); setDirectory(undefined); setAudit(undefined); setAction(undefined); setTab("companies"); setError(""); }
   useEffect(() => {
     if (!session) return;
     const timer = setTimeout(clear, Math.max(0, Date.parse(session.expiresAt) - Date.now()));
@@ -126,6 +140,8 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
       if (e instanceof Failure && e.status === 401) { clear(); onUnauthorized(); return; }
       if (e instanceof Failure && e.status === 403 && e.message !== "invalid") clear();
       const messages: Record<string, string> = {
+        contract_invalid: t("Check the contract fields, dates and limits.","Ստուգեք պայմանագրի տվյալները, ժամկետները և սահմանաչափերը։","Проверьте данные договора, даты и лимиты."),
+        zone_locked: t("The usage time zone is fixed after activation.","Ակտիվացումից հետո ժամային գոտին չի փոխվում։","После активации часовой пояс изменить нельзя."),
         invalid: t("Check your password or use a fresh authenticator code.","Ստուգեք գաղտնաբառը կամ մուտքագրեք նոր կոդ։","Проверьте пароль или введите новый код."),
         locked: t("Unlock the console again.","Նորից բացեք հարթակը։","Войдите в панель снова."),
         duplicate: t("This company already exists.","Ընկերությունն արդեն կա։","Компания уже существует."),
@@ -154,16 +170,32 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   if (!session) return <section className="pa"><h1>{heading}</h1>
     <div className="pa-card pa-lock"><div className="pa-tag">SatisfAI · {labels[access.role]}</div>
       <h2>{enrolled ? t("Verify your identity","Հաստատեք ձեր ինքնությունը","Подтвердите личность") : t("Set up two-factor authentication","Կարգավորեք երկփուլ հաստատումը","Настройте двухфакторную аутентификацию")}</h2>
-      <p>{t("Access lasts 15 minutes. Use an authenticator app.","Մուտքը գործում է 15 րոպե։ Օգտագործեք նույնականացման հավելված։","Доступ на 15 минут. Используйте приложение-аутентификатор.")}</p>
+      {!setup && <p>{t("Use Google Authenticator or another compatible app. Access lasts 15 minutes.","Օգտագործեք Google Authenticator կամ համատեղելի այլ հավելված։ Մուտքը գործում է 15 րոպե։","Используйте Google Authenticator или совместимое приложение. Доступ действует 15 минут.")}</p>}
       <form ref={authForm} onSubmit={unlock}>
-        {!enrolled && <label>{t("Current password","Ընթացիկ գաղտնաբառ","Текущий пароль")}<input type="password" name="password" required autoComplete="current-password" maxLength={1024}/></label>}
-        {setup && <div className="pa-hint">{t("Add a time-based account named SatisfAI using this setup key within 5 minutes.","5 րոպեի ընթացքում ավելացրեք SatisfAI հաշիվը՝ այս բանալիով։","В течение 5 минут добавьте SatisfAI по ключу с кодом по времени.")}<code>{setup.key}</code></div>}
+        {!enrolled && <label style={setup ? {display:"none"} : undefined}>{t("Current password","Ընթացիկ գաղտնաբառ","Текущий пароль")}<input type="password" name="password" required autoComplete="current-password" maxLength={1024}/></label>}
+        {setup && <AuthenticatorSetup secret={setup.key} userId={String(settings.userId)} t={t}/>}
         {(setup || enrolled) && <label>{t("6-digit code","6-նիշ կոդ","Код из 6 цифр")}<input name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" required/></label>}
-        {alert}<div className="pa-row">{setup && <button type="button" onClick={() => { setSetup(undefined); setError(""); }}>{t("Start over","Սկսել նորից","Начать заново")}</button>}
+        {alert}<div className="pa-row">{setup && <button type="button" disabled={busy} onClick={() => { authForm.current?.reset(); setSetup(undefined); setError(""); }}>{t("Start over","Սկսել նորից","Начать заново")}</button>}
         <button className="pa-primary" disabled={busy}>{setup || enrolled ? t("Unlock","Մուտք","Войти") : t("Continue","Շարունակել","Продолжить")}</button></div>
       </form></div></section>;
   const proof = session.proof;
   const list = directory?.companies || [];
+  function openContract(id:number) {
+    void run(async () => {
+      const next = await call<Contract>(settings,"/companies/"+id+"/subscription",proof);
+      setTab("subscriptions"); setContract(next); setSaved(false);
+    });
+  }
+  const company = list.find(c => c.id === contract?.companyId);
+  if (contract && company && directory?.role === "Owner") return <section className="pa">
+    <h1>{labels.subscriptions}</h1>
+    <div className="pa-card"><ContractEditor company={company} record={contract} t={t} busy={busy} error={error}
+      close={()=>{setContract(undefined);setError("");}}
+      onSave={data=>void run(async()=>{
+        await call(settings,"/companies/"+contract.companyId+"/subscription",proof,data,"PUT");
+        setContract(undefined); setSaved(true); await refresh();
+      })}/></div>
+  </section>;
   const counts = { companies: list.length, active: list.filter(c => c.isActive).length, pending: list.filter(c => c.invitation).length, suspended: list.filter(c => !c.isActive).length };
   const results = list.filter(c => (!status || (status === "pending" ? c.invitation : c.isActive === (status === "active"))) &&
     (c.name.toLowerCase().includes(query.trim().toLowerCase()) || String(c.id) === query.replace("#", "")));
@@ -173,7 +205,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     setAudit(before && audit ? { items: [...audit.items, ...page.items], more: page.more } : page);
   }
   function switchTab(next: string) {
-    setTab(next); setError("");
+    setTab(next); setSaved(false); setError("");
     if (next === "audit") void run(() => historyPage());
   }
   function save(e: FormEvent<HTMLFormElement>) {
@@ -220,11 +252,15 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
        key==="pending" ? <path d="M3 5h18v14H3z M3 6l9 7 9-7"/> : <><circle cx="12" cy="12" r="9"/><path d={key==="active"?"M8 12l3 3 5-6":"M10 9v6m4-6v6"}/></>}</svg></span>
       <span><small>{labels[key]}</small><strong>{value}</strong></span></button>)}</div>}
     <div className="pa-card">
-      <div className="pa-row"><div className="pa-tabs">{["companies", ...(directory?.operators ? ["operators"] : []), "audit"].map(k =>
+      <div className="pa-row"><div className="pa-tabs">{["companies", ...(directory?.role==="Owner" ? ["subscriptions"] : []), ...(directory?.operators ? ["operators"] : []), "audit"].map(k =>
         <button type="button" key={k} disabled={busy} onClick={() => switchTab(k)} aria-pressed={tab===k}>{labels[k]}</button>)}</div>
         {tab === "companies" && <input type="search" value={query} onChange={e => setQuery(e.target.value)}
           aria-label={name} placeholder={t("Search by name or ID","Որոնել անունով կամ ID-ով","Поиск по названию или ID")}/>}</div>
       {!action && alert}
+      {tab==="subscriptions" && directory?.role==="Owner" && <>
+        {saved && <p role="status" className="pa-hint">{t("Subscription saved.","Բաժանորդագրությունը պահպանվեց։","Подписка сохранена.")}</p>}
+        <Subscriptions companies={list} summaries={directory.subscriptions || []} busy={busy} open={openContract} t={t}/>
+      </>}
       {tab === "companies" && directory && <div className="pa-scroll"><table><thead><tr><th>{name}</th><th>{t("Status","Կարգավիճակ","Статус")}</th>
         <th>{t("Users / Admins","Օգտատերեր / Ադմիններ","Пользователи / Админы")}</th><th>{t("Created","Ստեղծվել է","Создана")}</th><th>{t("Actions","Գործողություններ","Действия")}</th></tr></thead>
         <tbody>{results.map(c => <tr key={c.id}><td><b>{c.name}</b><small>#{c.id}{c.id===1 && " · SatisfAI"}</small></td>
@@ -232,6 +268,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
         {c.invitation && <small>{Date.parse(c.invitation) < Date.now() ? labels.expired : labels.pending}</small>}</td>
         <td data-label={t("Users / Admins","Օգտատերեր / Ադմիններ","Пользователи / Админы")}>{c.users} / {c.admins}</td><td>{date(c.createdAt)}</td><td>{c.id === 1 ? <small>{t("Platform operator","Հարթակի օպերատոր","Владелец платформы")}</small> :
         <div className="pa-actions"><button disabled={busy} onClick={() => show({type:"rename",company:c})}>{labels.rename}</button>
+            {c.id !== 1 && directory.role==="Owner" && <button disabled={busy} onClick={()=>openContract(c.id)}>{labels.subscription}</button>}
         {c.invitation && c.isActive && <button disabled={busy} onClick={() => show({type:"invite",company:c})}>{labels.invite}</button>}
         <button disabled={busy} className={c.isActive ? "pa-danger" : ""} onClick={() => show({type:"status",company:c})}>{c.isActive ? labels.suspend : labels.restore}</button></div>}</td></tr>)}</tbody></table>
         {!results.length && <p>{empty}</p>}</div>}
@@ -257,7 +294,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
           {action.type === "create" && <><label>{t("First administrator","Առաջին ադմինիստրատոր","Первый администратор")}<input required name="fullName" maxLength={200} autoComplete="off"/></label>
             <label>{t("Administrator email","Էլ. հասցե","Почта администратора")}<input required name="email" type="email" maxLength={254} autoComplete="off"/></label>
             <label>{t("Interface language","Ինտերֆեյսի լեզու","Язык интерфейса")}<select name="locale" defaultValue={locale}><option value="en">English</option><option value="hy">Հայերեն</option><option value="ru">Русский</option></select></label>
-            <p>{t("Creates an active company and a private invitation link.","Ստեղծում է ակտիվ ընկերություն և հրավերի հղում։","Создаёт активную компанию и ссылку-приглашение.")}</p></>}
+        <p>{t("Creates a company and a private invitation link. An owner must assign a subscription to activate products.","Ստեղծվում է ընկերություն և հրավերի հղում։ Ծառայություններն ակտիվացնելու համար սեփականատերը պետք է նշանակի բաժանորդագրություն։","Будет создана компания и ссылка-приглашение. Для активации продуктов владелец должен назначить подписку.")}</p></>}
           {action.type==="operator" && <p>{action.member.email} → <b>{labels[action.role]}</b></p>}
           {action.type==="status" && <><b>{action.company.name} · #{action.company.id}</b><p>{action.company.isActive ?
             t("Block company access and invalidate pending invitations? Data will be preserved.","Արգելափակե՞լ հասանելիությունը և չեղարկե՞լ հրավերները։ Տվյալները կպահպանվեն։","Закрыть доступ и аннулировать приглашения? Данные сохранятся.") :

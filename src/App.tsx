@@ -1,4 +1,5 @@
 import { PlatformPage, InvitationPage, usePlatformAccess, platformTitle } from "./PlatformPage";
+import { useProducts, ProductNotice } from "./Subscriptions";
 import { DashboardPage } from "./DashboardPage";
 import { AlertsPage } from "./AlertsPage";
 import { AlertBell, AlertFilters, AlertMarkers, alertLabel, useAlertMarkers } from "./AlertLinks";
@@ -1749,6 +1750,7 @@ function App() {
   const [loginPassword, setLoginPassword] = useState("");
   const [isAuthorized, setIsAuthorized] = useState(false);
   const admin = isCompanyAdmin(settings);
+  const productAccess = useProducts(settings, isAuthorized);
   const platformAccess = usePlatformAccess(settings, isAuthorized && admin && String(settings.companyId) === "1");
   const read = (key: string) => permits(settings, key);
   const write = (key: string) => permits(settings, key, "write");
@@ -1756,17 +1758,17 @@ function App() {
   const canReviewKnowledge = canSeeCalls && read("knowledgeChecks");
   const canOpenKnowledge = canReviewKnowledge || read("knowledgeBase");
   const canSeeDetails = canSeeCalls && read("calls.details");
-  const canUpload = write("calls.upload");
+  const canUpload = productAccess?.analytics !== false && write("calls.upload");
   const canExportQa = read("exports.qa") && read("qaReviews");
   const showQaEditor = read("qaProfile.editor");
   const showQaScoring = read("qaProfile.scoring");
   const canConfigureQa = showQaEditor || showQaScoring;
   const canOpenQaWizard = showQaEditor && showQaScoring && read("qaProfile.wizard");
   const canManageQaScore = write("qaReviews.corrections");
-  const canRunRecalculation = write("qaReviews.recalculation");
+  const canRunRecalculation = productAccess?.analytics !== false && write("qaReviews.recalculation");
   const canManageProcessing = read("smtpSettings") || ["stt", "diarization", "redaction", "asrCorrection", "qaEvaluation", "analysis"]
     .some((stage) => read("processingSettings." + stage));
-  const canManageStudio = read("agentStudio");
+  const canManageStudio = productAccess?.voice !== false && read("agentStudio");
   const canSeeAlerts = canSeeCalls && read("alerts");
   const [alertId, setAlertId] = useState<number | undefined>(alertFromUrl);
   const [alertRevision, setAlertRevision] = useState(0);
@@ -1780,7 +1782,7 @@ function App() {
     "workflow-automations": read("workflows"), "user-management": read("users"), "access-groups": admin || read("users.groups"),
     "voice-connectors": read("voiceConnectors"), "text-connector-poc": read("textConnectors"),
     "dataset-studio": canSeeCalls && read("audio") && read("annotations"), "agent-studio": canManageStudio,
-    "processing-settings": canManageProcessing, "demo-call": write("demoCalls"), account: true,
+    "processing-settings": canManageProcessing, "demo-call": productAccess?.analytics !== false && write("demoCalls"), account: true,
   };
   const [isCallDialogOpen, setIsCallDialogOpen] = useState(false);
   const [uploadSubmitting, setUploadSubmitting] = useState(false);
@@ -4065,7 +4067,8 @@ function App() {
               <button type="button" onClick={() => navigateTo("overview")}>Return to dashboard</button>
             </section>
           ) : (
-            <AccountPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
+            <>{productAccess && productAccess.status !== "legacy" && <ProductNotice value={productAccess} locale={locale}/>}
+            <AccountPage settings={settings} onUnauthorized={handleUnauthorizedSession} /></>
           )
         ) : currentRoute === "agent-studio" ? (
             <Suspense fallback={<section className="panel" role="status">{t("Loading...")}</section>}>
