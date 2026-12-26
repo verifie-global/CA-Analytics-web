@@ -1,0 +1,57 @@
+.pa .fn{display:grid;gap:1rem;margin-top:1.3rem;min-width:0;font-size:.86rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.fn h2{font-size:1.17rem}
+.pa .fn h3{font-size:1rem;margin:0}
+.pa .fn p{font-size:.85rem;line-height:1.55}
+.pa .fn small{color:#526785;line-height:1.45;font-size:.77rem}
+.fn section,.fn-tile{border-radius:16px;border:1px solid var(--line);padding:1.05rem;min-width:0;background:#fff}
+.fn section{display:grid;align-content:start;gap:1rem}
+.fn-filters,.fn-sim{display:flex;align-items:end;flex-wrap:wrap;gap:.75rem}
+.fn-filters label,.fn-sim label,.fn .pa-row>*{min-width:0}
+.pa .fn-filters label{gap:.4rem}
+.pa .fn-filters select{max-width:min(280px,100%)}
+.pa .fn input[type=month]{min-width:152px}
+.fn-grid,.fn-pair{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.85rem}
+.fn-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.fn-tile{display:grid;align-content:start;gap:.55rem;background:#f8fafe}
+.fn-tile strong{font-size:clamp(1.13rem,1.7vw,1.65rem);letter-spacing:-.035em}
+.fn-accent{color:#225dc1;background:#edf4ff;border-color:#d7e6fb}
+.fn-positive{color:#107755}
+.fn-loss{color:#b43d37}
+.fn-inline{display:flex;align-items:center;gap:.75rem 1.45rem;flex-wrap:wrap}
+.fn-inline span b{margin-left:.3rem}
+.fn-item{border-top:1px solid var(--line);padding-top:.85rem}
+.fn .fn-trend{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:.45rem;align-items:end}
+.fn-trend>div{display:grid;gap:.4rem;text-align:center;min-width:0}
+.fn-trend b{font-size:.72rem}
+.fn-trend>div>div{position:relative;height:98px;background:linear-gradient(to bottom,#f8faff,#eff4fb);border-radius:7px;overflow:hidden}
+.fn-trend i{position:absolute;bottom:0;left:0;right:0;background:#91b8fb;border-radius:6px 6px 0 0}
+.fn-trend>div:last-child i{background:var(--blue)}
+.fn-trend>div:hover i{background:#205abd}
+.fn-bar>div+div{background:#eff3fa;height:8px;border-radius:8px;margin-top:.45rem;overflow:hidden}
+.fn-bar i{display:block;height:100%;background:var(--blue);border-radius:8px}
+.fn-bar:nth-child(3) i{background:#21977e}
+.fn-bar:nth-child(4) i{background:#7d86ac}
+.fn-list{max-height:600px;overflow:auto}
+.pa .fn .fn-row{display:grid;grid-template-columns:1.55fr 1fr 1fr 1fr .75fr;width:100%;align-items:center;gap:.6rem;text-align:right;padding:.85rem .6rem;border:0;border-top:1px solid var(--line);border-radius:0}
+.fn-row>:first-child{text-align:left}
+.fn-row>*{min-width:0;overflow-wrap:anywhere}
+.fn-row em{display:block;font-style:normal;font-size:.72rem;color:#627799;margin-top:.25rem}
+.pa .fn .fn-row.fn-head{color:#526785;background:#f7f9fc;position:sticky;top:0;border:0;font-size:.78rem}
+.fn-row>:not(:first-child) small{display:none}
+.pa .fn .fn-row[aria-expanded=true]{background:#f0f6ff;color:#2456ae}
+.fn-detail{display:grid;gap:.85rem;padding:.9rem;background:#f7faff;font-size:.82rem}
+.fn-pair section:has(.fn-item){max-height:550px;overflow:auto}
+.fn-lines>div,.pa form.fn-sim{display:grid;grid-template-columns:1.25fr repeat(3,minmax(0,1fr));align-items:center;gap:.85rem}
+.pa form.fn-sim{grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end}
+.fn-lines>div{border-top:1px solid var(--line);padding:.65rem .15rem;text-align:right}
+.fn-lines>div>:first-child{text-align:left}
+.fn-lines>div:first-child{border:0;font-size:.8rem;color:#4f6381;background:#f7f9fd;padding:.7rem}
+.fn .fn-lines input{text-align:right;min-width:0}
+.fn summary{cursor:pointer;font-weight:600;color:#205db9}
+.fn details{margin-top:.7rem}
+@media(max-width:1020px){.fn-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.fn-pair{grid-template-columns:1fr}.pa form.fn-sim{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px){.pa .fn section,.fn-tile{padding:.75rem}.fn-grid{gap:.55rem}.pa .fn .fn-head{display:none}.pa .fn .fn-row{grid-template-columns:repeat(2,minmax(0,1fr));text-align:left;gap:.6rem}
+.fn-row>:first-child{grid-column:1/-1}.fn-row>:not(:first-child) small{display:block}
+.fn .fn-lines>div{grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem}.fn-lines>div>:first-child{grid-column:1/-1}
+.pa .fn-lines input{padding:.55rem .25rem}.pa .fn .fn-trend small{font-size:.68rem}.fn .fn-trend{gap:.2rem}
+.fn-pair section:has(.fn-item){max-height:none}.pa .fn .pa-actions,.fn-filters label,.pa .fn-filters select{width:100%;max-width:100%}.fn-filters{display:grid;grid-template-columns:1fr 1fr;align-items:end}}

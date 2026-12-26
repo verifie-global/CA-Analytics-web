@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, type FormEvent, type ReactNode } from "react";
 import type { AppSettings, LocaleCode } from "./types";
 import "./platform.css";
+import { FinancialOverview, CostManagement, defaultFinance, type FinanceReport, type FinanceQuery, type CostView } from "./Finance";
 import { TariffManagement, type Catalog } from "./TariffManagement";
 import { Invoices, type BillingView } from "./Billing";
 import { MemberPanel, Usage, type Members, type Statement } from "./Commercial";
@@ -101,6 +102,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const authForm = useRef<HTMLFormElement>(null);
   const [contract,setContract] = useState<Contract>();
   const [panel,setPanel] = useState<{id:number;usage?:Statement;members?:Members;billing?:BillingView}>();
+  const [finance,setFinance]=useState<{query:FinanceQuery;report?:FinanceReport;cost?:CostView;saved?:boolean}>();
   const [catalog,setCatalog]=useState<Catalog>();
   const [catalogSaved,setCatalogSaved]=useState(false);
   const [billingSaved,setBillingSaved]=useState(false);
@@ -118,6 +120,10 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const heading = platformTitle(locale);
   const labels: Record<string, string> = {
     subscriptions: t("Subscriptions","Բաժանորդագրություններ","Подписки"), subscription: t("Subscription","Բաժանորդագրություն","Подписка"),
+    finance:t("Financial Overview","Ֆինանսական ակնարկ","Финансовый обзор"),
+    costs:t("Cost Management","Ծախսերի կառավարում","Управление затратами"),
+    finance_cost:t("Cost version saved","Ծախսերը պահպանվել են","Затраты сохранены"),
+    finance_export:t("Financial export","Ֆինանսական արտահանում","Финансовая выгрузка"),
     catalog:t("Tariff Management","Սակագների կառավարում","Управление тарифами"),
     plan_save:t("Tariff saved","Սակագինը պահպանված է","Тариф сохранён"),
     plan_archive:t("Tariff archived","Սակագինն արխիվացված է","Тариф в архиве"),
@@ -150,7 +156,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     unlocked: t("Console unlocked","Մուտք հարթակ","Вход в панель"), denied: t("Verification failed","Ստուգումը ձախողվել է","Ошибка проверки"),
     bootstrap: t("Initial setup","Նախնական կարգավորում","Инициализация")
   };
-  function clear() { setCatalog(undefined); setCatalogSaved(false); setPanel(undefined); setPriced(false); setContract(undefined); setSaved(false); setSession(undefined); setSetup(undefined); setDirectory(undefined); setAudit(undefined); setAction(undefined); setTab("companies"); setError(""); }
+  function clear() { setFinance(undefined); setCatalog(undefined); setCatalogSaved(false); setPanel(undefined); setPriced(false); setContract(undefined); setSaved(false); setSession(undefined); setSetup(undefined); setDirectory(undefined); setAudit(undefined); setAction(undefined); setTab("companies"); setError(""); }
   useEffect(() => {
     if (!session) return;
     const timer = setTimeout(clear, Math.max(0, Date.parse(session.expiresAt) - Date.now()));
@@ -164,6 +170,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
       if (e instanceof Failure && e.status === 401) { clear(); onUnauthorized(); return; }
       if (e instanceof Failure && e.status === 403 && e.message !== "invalid") clear();
       const messages: Record<string, string> = {
+        cost_input:t("Check the cost values, source and month. Actual costs need a company contract.","Ստուգեք ծախսերը, աղբյուրը և ամիսը։ Փաստացի ծախսերի համար հարկավոր է պայմանագիր։","Проверьте значения, источник и месяц. Для фактических затрат нужен договор."),
         billing_details:t("Check the seller details and tax rate.","Ստուգեք վաճառողի տվյալներն ու հարկի դրույքաչափը։","Проверьте данные продавца и налог."),
         no_usage:t("No positive amount is due for this month. Check the tariff and rated usage.","Այս ամսվա վճարման ենթակա գումար չկա։ Ստուգեք սակագինը։","Нет суммы к оплате. Проверьте тариф и использование."),
         meter_review:t("Check missing durations or tariff mismatches before closing this month.","Ստուգեք տևողությունները և սակագները։","Проверьте длительности и расхождения в тарифах."),
@@ -255,7 +262,26 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     setCatalog(await call<Catalog>(settings,"/tariffs",proof));
     setCatalogSaved(saved);
   }
+  const financeParams=(q:FinanceQuery)=>"?period="+q.period+"&currency="+encodeURIComponent(q.currency);
+  async function loadFinance(next:string,q:FinanceQuery,saved=false) {
+    const data=next==="costs"
+      ? {cost:await call<CostView>(settings,"/finance/costs"+financeParams(q)+"&companyId="+q.companyId+"&kind="+q.kind,proof)}
+      : {report:await call<FinanceReport>(settings,"/finance"+financeParams(q),proof)};
+    setFinance({query:q,...data,saved});
+    setTab(next);
+  }
+  function goFinance(next:string,q:FinanceQuery) { void run(()=>loadFinance(next,q)); }
+  async function exportFinance(q:FinanceQuery) {
+    const response=await fetch(root(settings.baseUrl)+"/finance/export"+financeParams(q),{
+      cache:"no-store",redirect:"error",headers:{Authorization:"Bearer "+settings.accessToken,"X-Platform-Proof":proof}});
+    if(!response.ok)throw new Failure(response.status,"failed");
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(await response.blob());
+    a.download="SatisfAI-finance-"+q.period+"-"+q.currency+".xlsx";
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+  }
   async function reloadAll() {
+    if(tab==="finance"||tab==="costs")return loadFinance(tab,finance?.query??defaultFinance());
     if(tab==="catalog") return loadCatalog();
     if(tab==="audit") return historyPage();
     await refresh();
@@ -269,6 +295,9 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   function switchTab(next: string) {
     setPanel(undefined); setPriced(false); setTab(next); setSaved(false); setError("");
     setCatalog(undefined); setCatalogSaved(false);
+    const fq=finance?.query??defaultFinance();
+    setFinance(undefined);
+    if(next==="finance"||next==="costs")goFinance(next,{...fq,period:Math.min(defaultFinance().period,fq.period)});
     if(next==="catalog") void run(()=>loadCatalog());
     if (next === "audit") void run(() => historyPage());
   }
@@ -316,11 +345,25 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
        key==="pending" ? <path d="M3 5h18v14H3z M3 6l9 7 9-7"/> : <><circle cx="12" cy="12" r="9"/><path d={key==="active"?"M8 12l3 3 5-6":"M10 9v6m4-6v6"}/></>}</svg></span>
       <span><small>{labels[key]}</small><strong>{value}</strong></span></button>)}</div>}
     <div className="pa-card">
-      <div className="pa-row"><div className="pa-tabs">{["companies", ...(directory?.role==="Owner" ? ["subscriptions","catalog","usage","billing","members"] : []), ...(directory?.operators ? ["operators"] : []), "audit"].map(k =>
+      <div className="pa-row"><div className="pa-tabs">{["companies", ...(directory?.role==="Owner" ? ["subscriptions","catalog","usage","billing","finance","costs","members"] : []), ...(directory?.operators ? ["operators"] : []), "audit"].map(k =>
         <button type="button" key={k} disabled={busy} onClick={() => switchTab(k)} aria-pressed={tab===k}>{labels[k]}</button>)}</div>
         {tab === "companies" && <input type="search" value={query} onChange={e => setQuery(e.target.value)}
           aria-label={name} placeholder={t("Search by name or ID","Որոնել անունով կամ ID-ով","Поиск по названию или ID")}/>}</div>
       {!action && alert}
+      {tab==="finance" && directory?.role==="Owner" && finance?.report &&
+        <FinancialOverview key={JSON.stringify(finance.query)} report={finance.report} t={t} busy={busy} query={finance.query}
+          change={q=>goFinance("finance",q)} exportFile={()=>void run(()=>exportFinance(finance.query))}
+          costs={companyId=>goFinance("costs",{...finance.query,companyId,kind:"rates"})}
+          bill={id=>openPanel("billing",id)}/>}
+      {tab==="costs" && directory?.role==="Owner" && finance?.cost &&
+        <CostManagement key={JSON.stringify([finance.query,finance.cost.revision,finance.cost.effective?.revision])}
+          view={finance.cost} companies={list} t={t} busy={busy} query={finance.query} saved={!!finance.saved}
+          change={q=>goFinance("costs",q)} overview={()=>goFinance("finance",{...finance.query,period:Math.min(defaultFinance().period,finance.query.period)})}
+          compare={(values,done)=>void run(async()=>done(await call<Parameters<typeof done>[0]>(settings,"/finance/compare",proof,{...finance.query,...values})))}
+          save={values=>void run(async()=>{
+            await call(settings,"/finance/costs",proof,values,"PUT");
+            await loadFinance("costs",finance.query,true);
+          })}/>}
       {tab==="catalog" && directory?.role==="Owner" && <>
         {catalogSaved && <p className="pa-hint" role="status">{t("Tariff changes saved.","Փոփոխությունները պահպանված են։","Изменения тарифов сохранены.")}</p>}
         {catalog && <TariffManagement key={JSON.stringify([catalog.plans.map(p=>[p.planId,p.revision]),catalog.companies.map(c=>[c.id,c.version,c.contractVersion,c.current,c.isActive])])}
