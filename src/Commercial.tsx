@@ -146,7 +146,7 @@ export function Usage({s,t,busy,load,save}:Shared & {s:Statement;load:(n:number)
         {p?.voiceUnit==="session" && allowance(s.rated.sessions,p.voiceIncluded)}</div>
       <div><span>Voice Agents</span><strong>{minutes(sum("processingMs"))}</strong><small>{l.processing}</small>
         {p?.voiceUnit==="minute" && allowance(s.rated.processingMs/60000,p.voiceIncluded)}</div>
-      <div><span>{l.total}</span><strong>{cost(a?.total)}</strong><small>{t("Before tax · no invoice","Առանց հարկի · հաշիվ չի տրվել","До налогов · без счёта")}</small></div>
+      <div><span>{l.total}</span><strong>{cost(a?.total)}</strong><small>{t("Estimate before tax","Առանց հարկի","Оценка до налога")}</small></div>
     </div>
     {p && a && <><RateSummary p={p} t={t} currency={s.tariff!.currency}/>
       <div className="cm-math"><span>Call Analytics <b>{cost(a.audio)}</b></span><span>Voice Agents <b>{cost(a.voice)}</b></span>

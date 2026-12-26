@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, type FormEvent, type ReactNode } from "react";
 import type { AppSettings, LocaleCode } from "./types";
 import "./platform.css";
+import { Invoices, type BillingView } from "./Billing";
 import { MemberPanel, Usage, type Members, type Statement } from "./Commercial";
 import { AuthenticatorSetup } from "./AuthenticatorSetup";
 import { ContractEditor, Subscriptions, type Contract, type Summary } from "./Subscriptions";
@@ -98,7 +99,8 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const [copied, setCopied] = useState(false);
   const authForm = useRef<HTMLFormElement>(null);
   const [contract,setContract] = useState<Contract>();
-  const [panel,setPanel] = useState<{id:number;usage?:Statement;members?:Members}>();
+  const [panel,setPanel] = useState<{id:number;usage?:Statement;members?:Members;billing?:BillingView}>();
+  const [billingSaved,setBillingSaved]=useState(false);
   const [priced,setPriced] = useState(false);
   const [saved,setSaved] = useState(false);
   useEffect(() => {
@@ -114,6 +116,14 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const labels: Record<string, string> = {
     subscriptions: t("Subscriptions","Բաժանորդագրություններ","Подписки"), subscription: t("Subscription","Բաժանորդագրություն","Подписка"),
     usage:t("Tariffs & usage","Սակագներ և օգտագործում","Тарифы и расходы"),
+    billing:t("Billing & invoices","Վճարումներ և հաշիվներ","Расчёты и счета"),
+    billing_config:t("Billing settings","Վճարման տվյալներ","Настройки счетов"),
+    invoice_draft:t("Invoice draft","Սևագիր հաշիվ","Черновик счёта"),
+    invoice_issued:t("Invoice issued","Հաշիվը դուրս է գրվել","Счёт выставлен"),
+    invoice_payment:t("Payment recorded","Վճարում","Платёж"),
+    invoice_credit:t("Credit note","Ճշգրտում","Корректировка"),
+    invoice_email:t("Invoice email queued","Նամակը հերթում է","Письмо в очереди"),
+    invoice_delivery:t("Email status","Նամակի կարգավիճակ","Статус письма"),
     members:t("Company users","Ընկերության օգտատերեր","Пользователи компаний"),
     member_invited:t("User invited","Հրավեր","Приглашение"),member_revoked:t("Invitation revoked","Հրավերը չեղարկվեց","Приглашение отозвано"),
     member_accepted:t("User activated","Օգտատերն ակտիվացվեց","Пользователь активирован"), tariff:t("Tariff","Սակագին","Тариф"),
@@ -147,6 +157,16 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
       if (e instanceof Failure && e.status === 401) { clear(); onUnauthorized(); return; }
       if (e instanceof Failure && e.status === 403 && e.message !== "invalid") clear();
       const messages: Record<string, string> = {
+        billing_details:t("Check the seller details and tax rate.","Ստուգեք վաճառողի տվյալներն ու հարկի դրույքաչափը։","Проверьте данные продавца и налог."),
+        no_usage:t("No positive amount is due for this month. Check the tariff and rated usage.","Այս ամսվա վճարման ենթակա գումար չկա։ Ստուգեք սակագինը։","Нет суммы к оплате. Проверьте тариф и использование."),
+        meter_review:t("Check missing durations or tariff mismatches before closing this month.","Ստուգեք տևողությունները և սակագները։","Проверьте длительности и расхождения в тарифах."),
+        contract_review:t("Multiple billing identities or contract terms require review.","Ստուգեք պայմանագրի և գնորդի տվյալները։","Проверьте данные плательщика и условия договора."),
+        not_closed:t("This month is still open.","Այս ամիսը դեռ բաց է։","Этот месяц ещё не закрыт."),
+        refresh_draft:t("The totals or settings changed. Rebuild the draft before issuing.","Տվյալները փոխվել են։ Վերահաշվեք սևագիրը։","Данные изменились. Пересчитайте черновик."),
+        entry_invalid:t("Check the amount, date and reference against the outstanding balance.","Ստուգեք գումարը, ամսաթիվը և համարը։","Проверьте сумму, дату и номер платежа."),
+        payment_duplicate:t("This payment reference has already been recorded.","Այս վճարումն արդեն գրանցված է։","Платёж с этим номером уже внесён."),
+        recipient_changed:t("The company or billing contact has changed. Verify the recipient.","Ստուգեք ընկերության և ստացողի տվյալները։","Данные компании изменились. Проверьте получателя."),
+        mail_config:t("Configure Company 1 SMTP before sending invoices.","Կարգավորեք 1-ին ընկերության SMTP-ն։","Настройте SMTP компании 1."),
         member_exists:t("A user or pending invitation already exists for this email.","Այս հասցեով օգտատեր կամ հրավեր արդեն կա։","Пользователь или приглашение с этой почтой уже существует."),
         prices:t("Check prices, units and discount.","Ստուգեք գները և զեղչը։","Проверьте цены, единицы и скидку."),
         currency_locked:t("Currency is fixed once a tariff exists.","Սակագինը սահմանելուց հետո արժույթը չի փոխվում։","Валюту нельзя менять после назначения тарифа."),
@@ -213,9 +233,10 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const selected = list.find(c=>c.id===panel?.id);
   async function loadPanel(next:string,id:number,period?:number) {
     const path="/companies/"+id;
-    const data=next==="members" ? {members:await call<Members>(settings,path+"/members",proof)} :
+    const data=next==="billing" ? {billing:await call<BillingView>(settings,path+"/billing",proof)} :
+      next==="members" ? {members:await call<Members>(settings,path+"/members",proof)} :
       {usage:await call<Statement>(settings,path+"/usage"+(period?"?period="+period:""),proof)};
-    setTab(next); setPanel({id,...data}); setPriced(false);
+    setBillingSaved(false); setTab(next); setPanel({id,...data}); setPriced(false);
   }
   function openPanel(next:string,id:number,period?:number) {
     void run(()=>loadPanel(next,id,period));
@@ -223,7 +244,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   async function reloadAll() {
     if(tab==="audit") return historyPage();
     await refresh();
-    if(panel && (tab==="members" || tab==="usage")) await loadPanel(tab,panel.id,panel.usage?.period);
+    if(panel && (tab==="members" || tab==="usage" || tab==="billing")) await loadPanel(tab,panel.id,panel.usage?.period);
   }
   function show(a?: Action) { setError(""); setAction(a); setCopied(false); }
   async function historyPage(before?: number) {
@@ -278,17 +299,26 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
        key==="pending" ? <path d="M3 5h18v14H3z M3 6l9 7 9-7"/> : <><circle cx="12" cy="12" r="9"/><path d={key==="active"?"M8 12l3 3 5-6":"M10 9v6m4-6v6"}/></>}</svg></span>
       <span><small>{labels[key]}</small><strong>{value}</strong></span></button>)}</div>}
     <div className="pa-card">
-      <div className="pa-row"><div className="pa-tabs">{["companies", ...(directory?.role==="Owner" ? ["subscriptions","usage","members"] : []), ...(directory?.operators ? ["operators"] : []), "audit"].map(k =>
+      <div className="pa-row"><div className="pa-tabs">{["companies", ...(directory?.role==="Owner" ? ["subscriptions","usage","billing","members"] : []), ...(directory?.operators ? ["operators"] : []), "audit"].map(k =>
         <button type="button" key={k} disabled={busy} onClick={() => switchTab(k)} aria-pressed={tab===k}>{labels[k]}</button>)}</div>
         {tab === "companies" && <input type="search" value={query} onChange={e => setQuery(e.target.value)}
           aria-label={name} placeholder={t("Search by name or ID","Որոնել անունով կամ ID-ով","Поиск по названию или ID")}/>}</div>
       {!action && alert}
-      {(tab==="usage" || tab==="members") && directory?.role==="Owner" && <>
+      {(tab==="usage" || tab==="members" || tab==="billing") && directory?.role==="Owner" && <>
         <div className="pa-row cm-toolbar"><select aria-label={name} value={panel?.id || ""} disabled={busy} onChange={e=>openPanel(tab,Number(e.target.value))}>
           <option disabled value="">{t("Choose company","Ընտրեք ընկերություն","Выберите компанию")}</option>
           {list.filter(c=>c.id>1).map(c=><option key={c.id} value={c.id}>{c.name} · #{c.id}</option>)}</select>
           {selected && !selected.isActive && <span className="pa-badge suspended">{labels.suspended}</span>}</div>
         {priced && <p role="status" className="pa-hint">{t("Tariff saved.","Սակագինը պահպանվեց։","Тариф сохранён.")}</p>}
+        {panel?.billing && selected && <>
+          {billingSaved && <p className="pa-hint" role="status">{t("Billing updated.","Պահպանված է։","Данные обновлены.")}</p>}
+          <Invoices key={panel.id} view={panel.billing} t={t} settings={settings} busy={busy} proof={proof}
+            submit={({period,body})=>void run(async()=>{
+              const path="/companies/"+panel.id+"/billing";
+              await call(settings,period?path+"/"+period:path,proof,body,period?"POST":"PUT");
+              await loadPanel("billing",panel.id);setBillingSaved(true);
+            })}/>
+        </>}
         {panel?.usage && selected && <Usage key={panel.id+"-"+panel.usage.version} s={panel.usage} busy={busy} t={t}
           load={period=>openPanel("usage",panel.id,period)} save={data=>void run(async()=>{
             await call(settings,"/companies/"+panel.id+"/tariff",proof,data,"PUT");
