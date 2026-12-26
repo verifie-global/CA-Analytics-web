@@ -50,6 +50,7 @@ const sections: Record<string, string> = {
   audio: "calls", exports: "calls", ask: "calls", "users.groups": "users",
   surveyResponses: "surveys",
   surveyCampaigns: "surveys",
+  surveyFeedback: "surveys",
   studioChat: "agentStudio", studioTools: "agentStudio", studioWorkflows: "agentStudio",
   studioKnowledge: "agentStudio", studioVoice: "agentStudio", studioPhone: "agentStudio",
   studioGenerator: "agentStudio",
@@ -115,6 +116,7 @@ function PermissionMatrix({ catalog, permissions, onChange }: {
             <span aria-hidden="true">›</span>{label(key)}
           </button> : <strong>{label(key)}</strong>}
           {depth > 0 && !inheritable && <small>{text("independent")}</small>}
+          {key === "surveyFeedback" && <small>{text("feedbackAccess")}</small>}
           {key === "users.groups" && <small>{text("viewOnly")}</small>}
           {overrides > 0 && <small>{text("overrides")} · {overrides}</small>}
           {implied.has(key) && <small>{text("implied")}</small>}

@@ -144,7 +144,8 @@ export function SurveysPage(props: Props) {
   if (!permits(settings, "surveys")) return null;
   const write = permits(settings, "surveys", "write");
   const identity = [settings.baseUrl, settings.companyId, settings.userId, settings.accessToken, write,
-    permits(settings, "surveyResponses"), permits(settings, "surveyCampaigns"), permits(settings, "surveyCampaigns", "write")];
+    permits(settings, "surveyResponses"), permits(settings, "surveyCampaigns"), permits(settings, "surveyCampaigns", "write"),
+    permits(settings, "surveyFeedback"), permits(settings, "surveyFeedback", "write")];
   return <Workspace key={JSON.stringify(identity)} {...props} write={write} />;
 }
 
