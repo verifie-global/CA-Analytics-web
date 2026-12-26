@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, type FormEvent, type ReactNode } from "react";
 import type { AppSettings, LocaleCode } from "./types";
 import "./platform.css";
+import { MemberPanel, Usage, type Members, type Statement } from "./Commercial";
 import { AuthenticatorSetup } from "./AuthenticatorSetup";
 import { ContractEditor, Subscriptions, type Contract, type Summary } from "./Subscriptions";
 
@@ -62,7 +63,7 @@ export function InvitationPage({ token, baseUrl }: { token: string; baseUrl: str
   }
   return <main className="auth-shell pa"><section className="auth-card pa-card">
     <div className="pa-tag">SatisfAI</div>
-    <h1>{t("Administrator invitation","Ադմինիստրատորի հրավեր","Приглашение администратора")}</h1>
+    <h1>{t("Company invitation","Ընկերության հրավեր","Приглашение в компанию")}</h1>
     {result ? <><p>{t("Your account is ready.","Ձեր հաշիվը պատրաստ է։","Аккаунт готов.")}</p>
       <p>Company ID <b>{result.companyId}</b> · {result.email}</p><a href="/">{t("Sign in","Մուտք","Войти")}</a></> :
       <form onSubmit={submit}><label>{t("New password · 12+ characters","Նոր գաղտնաբառ · առնվազն 12 նիշ","Новый пароль · от 12 символов")}<input type="password" name="password" required minLength={12} maxLength={256} autoComplete="new-password"/></label>
@@ -97,6 +98,8 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const [copied, setCopied] = useState(false);
   const authForm = useRef<HTMLFormElement>(null);
   const [contract,setContract] = useState<Contract>();
+  const [panel,setPanel] = useState<{id:number;usage?:Statement;members?:Members}>();
+  const [priced,setPriced] = useState(false);
   const [saved,setSaved] = useState(false);
   useEffect(() => {
     if (!setup) return;
@@ -110,12 +113,16 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const heading = platformTitle(locale);
   const labels: Record<string, string> = {
     subscriptions: t("Subscriptions","Բաժանորդագրություններ","Подписки"), subscription: t("Subscription","Բաժանորդագրություն","Подписка"),
+    usage:t("Tariffs & usage","Սակագներ և օգտագործում","Тарифы и расходы"),
+    members:t("Company users","Ընկերության օգտատերեր","Пользователи компаний"),
+    member_invited:t("User invited","Հրավեր","Приглашение"),member_revoked:t("Invitation revoked","Հրավերը չեղարկվեց","Приглашение отозвано"),
+    member_accepted:t("User activated","Օգտատերն ակտիվացվեց","Пользователь активирован"), tariff:t("Tariff","Սակագին","Тариф"),
     companies: t("Companies","Ընկերություններ","Компании"), operators: t("Platform access","Հարթակի հասանելիություն","Доступ к платформе"),
     audit: t("Audit log","Գործողությունների մատյան","Журнал действий"),
     Owner: t("Owner","Սեփականատեր","Владелец"), Operations: t("Operations","Կառավարիչ","Оператор"), None: t("No access","Առանց մուտքի","Нет доступа"),
     create: t("New company","Նոր ընկերություն","Новая компания"), rename: t("Rename","Վերանվանել","Переименовать"),
     invite: t("Replace invitation","Փոխարինել հրավերը","Заменить приглашение"),
-    operator: t("Change platform access","Փոխել հասանելիությունը","Изменить доступ"), link: t("Administrator invitation","Ադմինիստրատորի հրավեր","Приглашение администратора"),
+    operator: t("Change platform access","Փոխել հասանելիությունը","Изменить доступ"), link: t("Company invitation","Ընկերության հրավեր","Приглашение в компанию"),
     active: t("Active","Ակտիվ","Активна"), suspended: t("Suspended","Կասեցված","Приостановлена"),
     pending: t("Invited","Հրավիրված","Приглашение"), expired: t("Expired","Ժամկետանց","Истекло"),
     suspend: t("Suspend","Կասեցնել","Приостановить"), restore: t("Restore","Վերականգնել","Восстановить"),
@@ -126,7 +133,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     unlocked: t("Console unlocked","Մուտք հարթակ","Вход в панель"), denied: t("Verification failed","Ստուգումը ձախողվել է","Ошибка проверки"),
     bootstrap: t("Initial setup","Նախնական կարգավորում","Инициализация")
   };
-  function clear() { setContract(undefined); setSaved(false); setSession(undefined); setSetup(undefined); setDirectory(undefined); setAudit(undefined); setAction(undefined); setTab("companies"); setError(""); }
+  function clear() { setPanel(undefined); setPriced(false); setContract(undefined); setSaved(false); setSession(undefined); setSetup(undefined); setDirectory(undefined); setAudit(undefined); setAction(undefined); setTab("companies"); setError(""); }
   useEffect(() => {
     if (!session) return;
     const timer = setTimeout(clear, Math.max(0, Date.parse(session.expiresAt) - Date.now()));
@@ -140,6 +147,10 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
       if (e instanceof Failure && e.status === 401) { clear(); onUnauthorized(); return; }
       if (e instanceof Failure && e.status === 403 && e.message !== "invalid") clear();
       const messages: Record<string, string> = {
+        member_exists:t("A user or pending invitation already exists for this email.","Այս հասցեով օգտատեր կամ հրավեր արդեն կա։","Пользователь или приглашение с этой почтой уже существует."),
+        prices:t("Check prices, units and discount.","Ստուգեք գները և զեղչը։","Проверьте цены, единицы и скидку."),
+        currency_locked:t("Currency is fixed once a tariff exists.","Սակագինը սահմանելուց հետո արժույթը չի փոխվում։","Валюту нельзя менять после назначения тарифа."),
+        contract_required:t("Assign a subscription first.","Նախ նշանակեք բաժանորդագրություն։","Сначала назначьте подписку."),
         contract_invalid: t("Check the contract fields, dates and limits.","Ստուգեք պայմանագրի տվյալները, ժամկետները և սահմանաչափերը։","Проверьте данные договора, даты и лимиты."),
         zone_locked: t("The usage time zone is fixed after activation.","Ակտիվացումից հետո ժամային գոտին չի փոխվում։","После активации часовой пояс изменить нельзя."),
         invalid: t("Check your password or use a fresh authenticator code.","Ստուգեք գաղտնաբառը կամ մուտքագրեք նոր կոդ։","Проверьте пароль или введите новый код."),
@@ -199,13 +210,28 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const counts = { companies: list.length, active: list.filter(c => c.isActive).length, pending: list.filter(c => c.invitation).length, suspended: list.filter(c => !c.isActive).length };
   const results = list.filter(c => (!status || (status === "pending" ? c.invitation : c.isActive === (status === "active"))) &&
     (c.name.toLowerCase().includes(query.trim().toLowerCase()) || String(c.id) === query.replace("#", "")));
+  const selected = list.find(c=>c.id===panel?.id);
+  async function loadPanel(next:string,id:number,period?:number) {
+    const path="/companies/"+id;
+    const data=next==="members" ? {members:await call<Members>(settings,path+"/members",proof)} :
+      {usage:await call<Statement>(settings,path+"/usage"+(period?"?period="+period:""),proof)};
+    setTab(next); setPanel({id,...data}); setPriced(false);
+  }
+  function openPanel(next:string,id:number,period?:number) {
+    void run(()=>loadPanel(next,id,period));
+  }
+  async function reloadAll() {
+    if(tab==="audit") return historyPage();
+    await refresh();
+    if(panel && (tab==="members" || tab==="usage")) await loadPanel(tab,panel.id,panel.usage?.period);
+  }
   function show(a?: Action) { setError(""); setAction(a); setCopied(false); }
   async function historyPage(before?: number) {
     const page = await call<Audit>(settings, "/audit" + (before ? "?before=" + before : ""), proof);
     setAudit(before && audit ? { items: [...audit.items, ...page.items], more: page.more } : page);
   }
   function switchTab(next: string) {
-    setTab(next); setSaved(false); setError("");
+    setPanel(undefined); setPriced(false); setTab(next); setSaved(false); setError("");
     if (next === "audit") void run(() => historyPage());
   }
   function save(e: FormEvent<HTMLFormElement>) {
@@ -239,7 +265,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   return <section className="pa">
     <div className="pa-row"><div><h1>{heading}</h1><p>{labels[access.role]} · {t("Company","Ընկերություն","Компания")} 1</p></div>
       <div className="pa-actions">
-        <button disabled={busy} onClick={() => void run(() => tab === "audit" ? historyPage() : refresh())}>{reload}</button>
+        <button disabled={busy} onClick={() => void run(reloadAll)}>{reload}</button>
         <button disabled={busy} onClick={() => { clear(); void call(settings,"/lock",proof,{}).catch(() => {}); }}>{t("Lock","Կողպել","Заблокировать")}</button>
         <button className="pa-primary" disabled={busy} onClick={() => show({type:"create"})}>＋ {labels.create}</button>
       </div>
@@ -252,11 +278,33 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
        key==="pending" ? <path d="M3 5h18v14H3z M3 6l9 7 9-7"/> : <><circle cx="12" cy="12" r="9"/><path d={key==="active"?"M8 12l3 3 5-6":"M10 9v6m4-6v6"}/></>}</svg></span>
       <span><small>{labels[key]}</small><strong>{value}</strong></span></button>)}</div>}
     <div className="pa-card">
-      <div className="pa-row"><div className="pa-tabs">{["companies", ...(directory?.role==="Owner" ? ["subscriptions"] : []), ...(directory?.operators ? ["operators"] : []), "audit"].map(k =>
+      <div className="pa-row"><div className="pa-tabs">{["companies", ...(directory?.role==="Owner" ? ["subscriptions","usage","members"] : []), ...(directory?.operators ? ["operators"] : []), "audit"].map(k =>
         <button type="button" key={k} disabled={busy} onClick={() => switchTab(k)} aria-pressed={tab===k}>{labels[k]}</button>)}</div>
         {tab === "companies" && <input type="search" value={query} onChange={e => setQuery(e.target.value)}
           aria-label={name} placeholder={t("Search by name or ID","Որոնել անունով կամ ID-ով","Поиск по названию или ID")}/>}</div>
       {!action && alert}
+      {(tab==="usage" || tab==="members") && directory?.role==="Owner" && <>
+        <div className="pa-row cm-toolbar"><select aria-label={name} value={panel?.id || ""} disabled={busy} onChange={e=>openPanel(tab,Number(e.target.value))}>
+          <option disabled value="">{t("Choose company","Ընտրեք ընկերություն","Выберите компанию")}</option>
+          {list.filter(c=>c.id>1).map(c=><option key={c.id} value={c.id}>{c.name} · #{c.id}</option>)}</select>
+          {selected && !selected.isActive && <span className="pa-badge suspended">{labels.suspended}</span>}</div>
+        {priced && <p role="status" className="pa-hint">{t("Tariff saved.","Սակագինը պահպանվեց։","Тариф сохранён.")}</p>}
+        {panel?.usage && selected && <Usage key={panel.id+"-"+panel.usage.version} s={panel.usage} busy={busy} t={t}
+          load={period=>openPanel("usage",panel.id,period)} save={data=>void run(async()=>{
+            await call(settings,"/companies/"+panel.id+"/tariff",proof,data,"PUT");
+            await loadPanel("usage",panel.id); setPriced(true);
+          })}/>}
+        {panel?.members && selected && <MemberPanel key={panel.id+"-"+panel.members.invitations.length}
+          data={panel.members} busy={busy} t={t} active={selected.isActive}
+          create={data=>void run(async()=>{
+            const issue=await call<Issue>(settings,"/companies/"+panel.id+"/members",proof,data);
+            show({type:"link",issue}); await loadPanel("members",panel.id);
+          })}
+          revoke={id=>void run(async()=>{
+            await call(settings,"/companies/"+panel.id+"/members/"+id+"/revoke",proof,{});
+            await loadPanel("members",panel.id);
+          })}/>}
+      </>}
       {tab==="subscriptions" && directory?.role==="Owner" && <>
         {saved && <p role="status" className="pa-hint">{t("Subscription saved.","Բաժանորդագրությունը պահպանվեց։","Подписка сохранена.")}</p>}
         <Subscriptions companies={list} summaries={directory.subscriptions || []} busy={busy} open={openContract} t={t}/>
@@ -269,6 +317,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
         <td data-label={t("Users / Admins","Օգտատերեր / Ադմիններ","Пользователи / Админы")}>{c.users} / {c.admins}</td><td>{date(c.createdAt)}</td><td>{c.id === 1 ? <small>{t("Platform operator","Հարթակի օպերատոր","Владелец платформы")}</small> :
         <div className="pa-actions"><button disabled={busy} onClick={() => show({type:"rename",company:c})}>{labels.rename}</button>
             {c.id !== 1 && directory.role==="Owner" && <button disabled={busy} onClick={()=>openContract(c.id)}>{labels.subscription}</button>}
+            {directory.role==="Owner" && <button disabled={busy} onClick={()=>openPanel("members",c.id)}>{t("Users","Օգտատերեր","Пользователи")}</button>}
         {c.invitation && c.isActive && <button disabled={busy} onClick={() => show({type:"invite",company:c})}>{labels.invite}</button>}
         <button disabled={busy} className={c.isActive ? "pa-danger" : ""} onClick={() => show({type:"status",company:c})}>{c.isActive ? labels.suspend : labels.restore}</button></div>}</td></tr>)}</tbody></table>
         {!results.length && <p>{empty}</p>}</div>}
@@ -284,9 +333,9 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
         {audit.more && <button disabled={busy} onClick={() => void run(() => historyPage(audit.items.at(-1)?.id))}>{t("Load more","Ցույց տալ ավելին","Ещё")}</button>}</>}
     </div>
     {action && <Modal busy={busy} title={actionTitle!} close={() => show()}>
-      {action.type === "link" ? <><p>{t("Share this private, single-use link with the first administrator. It expires in 24 hours. No email was sent.",
-        "Այս մեկանգամյա հղումը փոխանցեք առաջին ադմինիստրատորին։ Այն գործում է 24 ժամ։ Նամակ չի ուղարկվել։",
-        "Передайте эту одноразовую ссылку первому администратору. Срок действия 24 часа. Письмо не отправлено.")}</p>
+      {action.type === "link" ? <><p>{t("Share this private, single-use link with the invited user. It expires in 24 hours. No email was sent.",
+        "Այս մեկանգամյա հղումը փոխանցեք հրավիրված անձին։ Այն գործում է 24 ժամ։ Նամակ չի ուղարկվել։",
+        "Передайте эту одноразовую ссылку приглашённому пользователю. Срок действия 24 часа. Письмо не отправлено.")}</p>
         <label>Company ID · {action.issue.companyId}<input readOnly value={link} onFocus={e=>e.target.select()}/></label>
         <button className="pa-primary" onClick={() => void navigator.clipboard.writeText(link).then(()=>setCopied(true)).catch(()=>setError(t("Select and copy the link.","Պատճենեք հղումը։","Скопируйте ссылку вручную.")))}>{copied ? "✓" : t("Copy link","Պատճենել հղումը","Копировать ссылку")}</button>{alert}</> :
         <form onSubmit={save}>

@@ -1,4 +1,5 @@
 import { PlatformPage, InvitationPage, usePlatformAccess, platformTitle } from "./PlatformPage";
+import { CustomerUsage } from "./Commercial";
 import { useProducts, ProductNotice } from "./Subscriptions";
 import { DashboardPage } from "./DashboardPage";
 import { AlertsPage } from "./AlertsPage";
@@ -4068,6 +4069,8 @@ function App() {
             </section>
           ) : (
             <>{productAccess && productAccess.status !== "legacy" && <ProductNotice value={productAccess} locale={locale}/>}
+            {admin && String(settings.companyId)!=="1" && !settings.apiToken &&
+              <CustomerUsage key={JSON.stringify([settings.baseUrl,settings.companyId,settings.userId])} settings={settings} locale={locale}/>}
             <AccountPage settings={settings} onUnauthorized={handleUnauthorizedSession} /></>
           )
         ) : currentRoute === "agent-studio" ? (

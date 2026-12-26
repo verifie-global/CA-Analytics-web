@@ -1,0 +1,22 @@
+.pa .pa-tabs{flex-wrap:wrap}
+.pa .cm,.pa .cm-form{display:grid;gap:1rem;min-width:0;margin-top:1.1rem}
+.pa .cm h3,.pa .cm-form h3{margin:.6rem 0 0;font-size:1rem}
+.pa .cm p,.pa .cm-form p{font-size:.86rem;line-height:1.6;margin:0}
+.pa .cm input[type=month]{width:auto;font-size:.84rem}
+.pa .cm-stats,.pa .cm-prices,.pa .cm-math{display:grid;gap:.8rem;grid-template-columns:repeat(4,minmax(0,1fr))}
+.pa .cm-stats>div,.pa .cm-prices>div,.pa .cm-math>span{display:grid;align-content:start;gap:.4rem;min-width:0;overflow-wrap:anywhere;font-size:.82rem}
+.pa .cm-stats>div{padding:1rem;background:#f6f8fc;border:1px solid #e6ebf4;border-radius:14px}
+.pa .cm-stats>div:last-child{background:#edf4ff;color:#215dc4}
+.pa .cm-stats strong{font-size:clamp(1.05rem,1.45vw,1.35rem);font-variant-numeric:tabular-nums}
+.pa .cm-stats progress{accent-color:var(--blue);width:100%;height:7px}
+.pa .cm-prices{grid-template-columns:repeat(3,minmax(0,1fr));padding:.85rem 0;border-bottom:1px solid var(--line)}
+.pa .cm-history summary{cursor:pointer;font-size:.9rem;color:#215dc4}
+.pa .cm-history>div{margin-top:1rem;font-size:.82rem}
+.pa .cm-person{display:grid;grid-template-columns:1.3fr 1fr auto;align-items:center;gap:.7rem;border-bottom:1px solid var(--line);padding:0 0 .8rem;font-size:.86rem;overflow-wrap:anywhere}
+.pa .cm-person small{display:block}
+.pa .cm-toolbar{margin-top:1rem;padding-top:1rem;border-top:1px solid var(--line)}
+.pa .cm-toolbar select{max-width:min(440px,100%)}
+.pa .cm .pa-scroll{max-height:450px;overflow:auto}
+.pa .cm .pa-scroll th{position:sticky;top:0;background:white}
+@media(max-width:920px){.pa .cm-stats,.pa .cm-math{grid-template-columns:repeat(2,minmax(0,1fr))}.pa .cm-prices{grid-template-columns:1fr}}
+@media(max-width:640px){.pa .cm-person{grid-template-columns:1fr}.pa .cm-person>*{justify-self:start}.pa .cm-stats>div{padding:.7rem}.pa .cm .pa-scroll table{display:table;min-width:750px}.pa .cm .pa-scroll thead{display:table-header-group}.pa .cm .pa-scroll tbody{display:table-row-group}.pa .cm .pa-scroll tr{display:table-row}.pa .cm .pa-scroll td,.pa .cm .pa-scroll th{display:table-cell}}
