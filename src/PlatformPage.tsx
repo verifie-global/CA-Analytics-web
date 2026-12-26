@@ -117,24 +117,6 @@ export function endPlatformSession(settings: AppSettings, proof?: string, browse
   }
 }
 
-function TimeLeft({expiresAt,locale}:{expiresAt:string;locale:LocaleCode}) {
-  const remaining = () => Math.max(0, Math.ceil((Date.parse(expiresAt)-Date.now())/1000));
-  const [seconds,setSeconds] = useState(remaining);
-  useEffect(() => {
-    const tick = () => setSeconds(remaining());
-    const timer = window.setInterval(tick,1000);
-    document.addEventListener("visibilitychange",tick);
-    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange",tick); };
-  },[expiresAt]);
-  const label = tr(locale)("Time left","Մնացած ժամանակը","Осталось");
-  return <span className={"aw-time"+(seconds<=120?" ending":"")} role="timer" aria-label={label}>
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
-    </svg>
-    {label} <b>{String(Math.floor(seconds/60)).padStart(2,"0")}:{String(seconds%60).padStart(2,"0")}</b>
-  </span>;
-}
-
 export function usePlatformAccess(settings: AppSettings, enabled: boolean) {
   const [state, setState] = useState<{ identity: string; access: Access }>();
   const identity = JSON.stringify([settings.baseUrl, settings.userId, settings.accessToken]);
@@ -591,12 +573,11 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   return <section className="pa pa-workspace">
     <div className="pa-row aw-top"><div><h1>{platformTitle(locale)}</h1><small>{labels[access.role]} · SatisfAI</small></div>
       <div className="pa-actions">
-        <TimeLeft expiresAt={session.expiresAt} locale={locale}/>
         <button disabled={busy} onClick={refreshPage}><Icon name="refresh"/>{reload}</button>
         <button disabled={saving} onClick={() => {if(!nav.allow())return; endPlatformSession(settings,proof,!!access.canResume); clear(); }}><Icon name="lock"/>{t("Lock","Կողպել","Заблокировать")}</button>
       </div>
     </div>
-    {nav.warning&&<div className="aw-expiry" role="alert">{t("Administration locks in less than two minutes. Finish your edits before it locks.","Երկու րոպեից պակաս ժամանակում բաժինը կկողպվի։ Ավարտեք խմբագրումը։","Менее чем через две минуты раздел заблокируется. Завершите редактирование.")}</div>}
+    {nav.warning&&<div className="aw-expiry" role="alert">{t("Administration will lock soon. Finish your edits before it locks.","Բաժինը շուտով կկողպվի։ Ավարտեք խմբագրումը։","Раздел скоро заблокируется. Завершите редактирование.")}</div>}
     {directory&&loaded&&<AdminNav d={directory} route={route} go={go} period={currentMonth} t={t} labels={labels} busy={saving}>
       {tab==="companies"&&<div className="aw-toolbar">
         <div className="aw-search">

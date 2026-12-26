@@ -64,22 +64,23 @@ it("keeps the original deadline through the sidebar and a fresh app mount, and l
   await screen.findByLabelText("6-digit code",{},{timeout:6000});
   unlock();
   await screen.findByText("Sample company");
-  expect(screen.getByRole("timer").textContent).toContain("15:00");
+  expect(screen.queryByRole("timer")).toBeNull();
   expect(sessionStorage.getItem(until)).toBe(expiry);
   const saved=JSON.stringify([sessionStorage,localStorage,history.state,location.href]);
   expect(saved).not.toContain("opaque-fixture");
   expect(saved).not.toContain("123456");
   fireEvent.click(screen.getByRole("button",{name:"Open account settings"}));
-  expect(screen.queryByRole("timer")).toBeNull();
+  expect(screen.queryByText("Sample company")).toBeNull();
   vi.setSystemTime(now+180000);
   fireEvent.click(screen.getByRole("button",{name:"Administration"}));
   await screen.findByText("Sample company");
-  expect(screen.getByRole("timer").textContent).toContain("12:00");
+  expect(sessionStorage.getItem(until)).toBe(expiry);
   first.unmount();
   vi.setSystemTime(now+540000);
   mount();
   await screen.findByText("Sample company",{},{timeout:6000});
-  expect(screen.getByRole("timer").textContent).toContain("06:00");
+  expect(sessionStorage.getItem(until)).toBe(expiry);
+  expect(screen.queryByRole("timer")).toBeNull();
   expect(screen.queryByLabelText("6-digit code")).toBeNull();
   expect(calls).toEqual(["POST","GET","GET"]);
   fireEvent.click(screen.getByRole("button",{name:"Open account settings"}));
@@ -89,7 +90,7 @@ it("keeps the original deadline through the sidebar and a fresh app mount, and l
 },20000);
 
 const mountPage=()=>render(<PlatformPage settings={settings} access={access} locale="en" onUnauthorized={vi.fn()}/>);
-it("counts down after a reload and locks at the original 15-minute deadline",async()=>{
+it("resumes without a countdown and locks at the original 15-minute deadline",async()=>{
   vi.useFakeTimers();
   vi.setSystemTime(now);
   const calls=fixture();
@@ -98,9 +99,11 @@ it("counts down after a reload and locks at the original 15-minute deadline",asy
   await act(async()=>vi.advanceTimersByTimeAsync(600000));
   first.unmount();
   await act(async()=>{mountPage();});
-  expect(screen.getByRole("timer").textContent).toContain("05:00");
+  expect(screen.getByText("Sample company")).toBeTruthy();
+  expect(screen.queryByRole("timer")).toBeNull();
   await act(async()=>vi.advanceTimersByTimeAsync(299000));
-  expect(screen.getByRole("timer").textContent).toContain("00:01");
+  expect(screen.getByText("Sample company")).toBeTruthy();
+  expect(screen.queryByLabelText("6-digit code")).toBeNull();
   await act(async()=>vi.advanceTimersByTimeAsync(1000));
   expect(screen.queryByText("Sample company")).toBeNull();
   expect(screen.getByLabelText("6-digit code")).toBeTruthy();

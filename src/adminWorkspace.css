@@ -11,17 +11,6 @@
   background:transparent;font:500 .84rem/1.4 var(--aw-ui);min-height:36px;gap:.4rem;border-radius:9px;padding:.4rem .75rem
 }
 .app-shell section.pa-workspace .aw-top .pa-actions button:first-of-type {border-color:transparent;color:var(--console-muted)}
-.pa .aw-time {
-  display:inline-flex;gap:.4rem;align-items:center;white-space:nowrap;min-height:34px;
-  font:500 .8125rem/1.4 var(--aw-ui);color:var(--console-muted);padding:.35rem .65rem;
-  background:var(--surface-alt);border-radius:9px
-}
-.pa .aw-time b {font-variant-numeric:tabular-nums;color:var(--ink-soft)}
-.pa .aw-time.ending,.pa .aw-time.ending b {color:#92400e;background:#fff4dd}
-@container (max-width:30rem) {
-  .pa .aw-top .pa-actions {flex-wrap:wrap}
-  .pa .aw-top .aw-time {flex-basis:100%;justify-content:center}
-}
 .app-shell section.pa-workspace .aw-top .pa-actions button:hover:enabled {background:var(--surface-alt);color:var(--blue-ink)}
 .pa .aw-nav,.pa .aw-local,.pa .aw-jump,.pa .aw-links,.pa .aw-crumb,.pa .aw-plans,.pa .aw-controls,.pa .aw-toolbar {
   display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;min-width:0
