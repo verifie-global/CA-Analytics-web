@@ -10,6 +10,7 @@ import type { AppSettings, LocaleCode } from "./types";
 import "./surveys.css";
 
 const SurveyDesigner = lazy(() => import("./SurveyDesigner"));
+const SurveyCollection = lazy(() => import("./SurveyCollection").then(m => ({ default: m.SurveyCollection })));
 
 type Props = { settings: AppSettings; onUnauthorized: () => void; onDirtyChange?: (dirty: boolean) => void };
 type Selection =
@@ -17,6 +18,7 @@ type Selection =
   | { mode: "edit" | "details" | "status"; item: Survey };
 
 const paths = {
+  results: "M4 4v16h16M9 15v-4m5 4V5m5 10V8",
   design: "M4 4h16v16H4zM9 4v16M12 9h5M12 13h4",
   survey: "M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M9 3h6v4H9zM8 13l2 2 5-5M8 18h8",
   plus: "M12 5v14M5 12h14",
@@ -141,7 +143,8 @@ export function SurveysPage(props: Props) {
   const { settings } = props;
   if (!permits(settings, "surveys")) return null;
   const write = permits(settings, "surveys", "write");
-  const identity = [settings.baseUrl, settings.companyId, settings.userId, settings.accessToken, write];
+  const identity = [settings.baseUrl, settings.companyId, settings.userId, settings.accessToken, write,
+    permits(settings, "surveyResponses")];
   return <Workspace key={JSON.stringify(identity)} {...props} write={write} />;
 }
 
@@ -158,9 +161,11 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
   const [notice, setNotice] = useState<SurveyText>();
   const [selection, setSelection] = useState<Selection>();
   const [designId, setDesignId] = useState<string>();
+  const [collectionId, setCollectionId] = useState<string>();
   const drafts = filter.status === "draft";
 
   function denied(status: number) {
+    setCollectionId(undefined);
     setDesignId(undefined);
     setSelection(undefined);
     setData(undefined);
@@ -270,11 +275,15 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
               onClick={() => setDesignId(item.id)}>
               <Icon name="design" />{t(write && drafts ? "design" : "questions")}
             </button>
-            {write && drafts && <button className="secondary-button small-button button-with-icon"
-              onClick={() => setSelection({ mode: "edit", item })}><Icon name="edit" />{t("edit")}</button>}
-            {write && <button className="secondary-button small-button button-with-icon"
+            <button className="secondary-button small-button button-with-icon" onClick={() => setCollectionId(item.id)}>
+              <Icon name="results" />{t("collection")}
+            </button>
+            {write && drafts && <button className="secondary-button small-button sv-compact" aria-label={t("edit")}
+              title={t("edit")} onClick={() => setSelection({ mode: "edit", item })}><Icon name="edit" /></button>}
+            {write && <button className="secondary-button small-button sv-compact"
+              title={t(drafts ? "archive" : "restore")} aria-label={t(drafts ? "archive" : "restore")}
               onClick={() => setSelection({ mode: "status", item })}>
-              <Icon name={drafts ? "archive" : "restore"} />{t(drafts ? "archive" : "restore")}
+              <Icon name={drafts ? "archive" : "restore"} />
             </button>}
           </div></td>
         </tr>)}</tbody>
@@ -291,6 +300,10 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
     </>)}
     {selection && <SurveyDialog selection={selection} settings={session} onDenied={denied}
       onSuccess={saved} onClose={refresh => { setSelection(undefined); if (refresh) change({}); }} />}
+    {collectionId && <Suspense fallback={<p role="status">{t("loading")}</p>}>
+      <SurveyCollection settings={session} id={collectionId} onDenied={denied} onDirtyChange={onDirtyChange}
+        onClose={() => { setCollectionId(undefined); change({}); }} />
+    </Suspense>}
     {designId && <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <SurveyDesigner settings={session} id={designId} onDenied={denied} onDirtyChange={onDirtyChange}
         onClose={() => { setDesignId(undefined); change({}); }} />

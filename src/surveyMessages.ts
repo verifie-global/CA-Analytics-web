@@ -2,6 +2,7 @@ import type { LocaleCode } from "./types";
 
 const messages = {
   design: ["Design", "Կազմել", "Конструктор"],
+  collection: ["Links & results", "Հղումներ և արդյունքներ", "Ссылки и результаты"],
   questions: ["Questions", "Հարցեր", "Вопросы"],
   title: ["Surveys", "Հարցումներ", "Опросы"],
   new: ["New survey", "Նոր հարցում", "Новый опрос"],
@@ -54,9 +55,9 @@ const messages = {
   restore: ["Restore", "Վերականգնել", "Восстановить"],
   archiveTitle: ["Archive this survey?", "Արխիվացնե՞լ հարցումը։", "Переместить опрос в архив?"],
   archiveHint: [
-    "You can restore it from Archived at any time.",
-    "Ցանկացած պահի կարող եք վերականգնել այն արխիվից։",
-    "Опрос можно будет в любой момент вернуть из архива.",
+    "All active links will stop working permanently. You can restore the survey and keep its results.",
+    "Բոլոր ակտիվ հղումներն ընդմիշտ կանջատվեն։ Կարող եք վերականգնել հարցումը՝ պահպանելով արդյունքները։",
+    "Все активные ссылки перестанут работать навсегда. Опрос можно будет восстановить вместе с результатами.",
   ],
   restoreTitle: ["Restore this survey?", "Վերականգնե՞լ հարցումը։", "Восстановить опрос?"],
   restoreHint: [

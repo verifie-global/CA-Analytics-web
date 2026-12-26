@@ -30,6 +30,22 @@ const query = () => api.mock.calls.at(-1)?.[3];
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 describe("Survey workspace", () => {
+  it("closes collection and drops its state if individual response access changes", async () => {
+    api.mockResolvedValueOnce(page).mockResolvedValueOnce({ survey, questions: [] })
+      .mockResolvedValueOnce({ version: survey.version, translations: {}, stale: false })
+      .mockResolvedValueOnce(empty).mockResolvedValueOnce(page);
+    const { rerender } = render(<SurveysPage {...props}
+      settings={{ ...settings, permissions: { surveys: "write", surveyResponses: "read" } }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Links & results" }));
+    await waitFor(() => expect(api.mock.calls.map(call => call[1])).toContain(root + "/" + survey.id + "/links"),
+      { timeout: 8000 });
+    expect(screen.getByRole("dialog").textContent).toContain(survey.name);
+    rerender(<SurveysPage {...props} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await screen.findByText(survey.name);
+    expect(mutations()).toEqual([]);
+  });
+
   it("checks access before fetching, allows inspection without write controls and clears details on company change", async () => {
     api.mockResolvedValueOnce(page).mockResolvedValueOnce(empty);
     const { rerender } = render(<SurveysPage {...props} settings={{ ...settings, permissions: {} }} />);
