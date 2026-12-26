@@ -203,7 +203,8 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
         currency_locked:t("Currency is fixed once a tariff exists.","Սակագինը սահմանելուց հետո արժույթը չի փոխվում։","Валюту нельзя менять после назначения тарифа."),
         contract_required:t("Assign a subscription first.","Նախ նշանակեք բաժանորդագրություն։","Сначала назначьте подписку."),
         contract_invalid: t("Check the contract fields, dates and limits.","Ստուգեք պայմանագրի տվյալները, ժամկետները և սահմանաչափերը։","Проверьте данные договора, даты и лимиты."),
-        zone_locked: t("The usage time zone is fixed after activation.","Ակտիվացումից հետո ժամային գոտին չի փոխվում։","После активации часовой пояс изменить нельзя."),
+        addon_tariff: t("Assign a tariff in the contract currency before activating paid add-ons.","Վճարովի ծառայությունները միացնելուց առաջ նշանակեք սակագին պայմանագրի արժույթով։","Перед подключением платных услуг назначьте тариф в валюте договора."),
+      zone_locked: t("The usage time zone is fixed after activation.","Ակտիվացումից հետո ժամային գոտին չի փոխվում։","После активации часовой пояс изменить нельзя."),
         invalid: t("Check your password or use a fresh authenticator code.","Ստուգեք գաղտնաբառը կամ մուտքագրեք նոր կոդ։","Проверьте пароль или введите новый код."),
         locked: t("Unlock the console again.","Նորից բացեք հարթակը։","Войдите в панель снова."),
         duplicate: t("This company already exists.","Ընկերությունն արդեն կա։","Компания уже существует."),
@@ -252,7 +253,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const company = list.find(c => c.id === contract?.companyId);
   if (contract && company && directory?.role === "Owner") return <section className="pa">
     <h1>{labels.subscriptions}</h1>
-    <div className="pa-card"><ContractEditor company={company} record={contract} t={t} busy={busy} error={error}
+    <div className="pa-card"><ContractEditor key={contract.companyId} company={company} record={contract} t={t} busy={busy} error={error}
       close={()=>{setContract(undefined);setError("");}}
       onSave={data=>void run(async()=>{
         await call(settings,"/companies/"+contract.companyId+"/subscription",proof,data,"PUT");

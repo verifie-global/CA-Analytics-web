@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { AddOnEditor, AddOnSummary } from "./AddOns";
+import { permits } from "./permissions";
 import { PlatformPage } from "./PlatformPage";
 import { enrollmentUri } from "./AuthenticatorSetup";
 
@@ -58,6 +60,10 @@ it("lets an owner review terms before saving the correct company and version",as
   fill("Contract reference","C-2");
   fill("Billing email","billing@example.test");
   fireEvent.click(screen.getByLabelText("Voice Agents"));
+  fireEvent.click(screen.getByLabelText("Automatic QA"));
+  fill("Automatic QA · Monthly fee","0");
+  fireEvent.click(screen.getByLabelText("Alerts"));
+  fill("Alerts · Monthly fee","600.25");
   fireEvent.change(container.querySelector('input[name="uploads"]')!,{target:{value:"0"}});
   fireEvent.click(screen.getByText("Review changes"));
   expect(saves).toHaveLength(0);
@@ -65,7 +71,37 @@ it("lets an owner review terms before saving the correct company and version",as
   await waitFor(()=>expect(saves).toHaveLength(1));
   expect(saves[0].headers).toHaveProperty("X-Platform-Proof","session");
   expect(JSON.parse(String(saves[0].body))).toMatchObject({version:1,terms:{
+    addOns:{autoQa:0,knowledgeChecks:null,alerts:600.25,workflows:null},
     plan:"Pilot plan",number:"C-2",analytics:true,voice:true,uploads:0,sessions:null,timeZone:"Asia/Yerevan"
   }});
   await screen.findByText("Subscription saved.");
+});
+
+it("keeps existing access until opted in and clears managed services without their parent",()=>{
+  const props={required:false,currency:"AMD",t:(en:string)=>en};
+  const form=(parent:boolean)=><form><AddOnEditor {...props} parent={parent}/></form>;
+  const {container,rerender}=render(form(true));
+  const data=()=>new FormData(container.querySelector("form")!);
+  expect(data().has("managed")).toBe(false);
+  fireEvent.click(screen.getByLabelText("Manage add-ons separately"));
+  fireEvent.click(screen.getByLabelText("Workflows"));
+  fill("Workflows · Monthly fee","100");
+  expect(data().get("extra-workflows")).toBe("100");
+  rerender(form(false));
+  expect(data().has("managed")).toBe(true);
+  expect(data().has("extra-workflows")).toBe(false);
+  rerender(<AddOnSummary fees={{alerts:0,workflows:250}} t={props.t} currency="AMD"/>);
+  expect(screen.getByText("Included")).toBeTruthy();
+  expect(screen.getByText("250 AMD")).toBeTruthy();
+});
+
+it("applies add-ons to nested routes without granting a missing group permission",()=>{
+  const access={autoQa:false,knowledgeChecks:true,alerts:false,workflows:false};
+  for(const key of ["qaProfile.editor","qaReviews.corrections","exports.qa","alerts","workflows.test"]) {
+    expect(permits(settings,key,"read")).toBe(true);
+    expect(permits(settings,key,"read",access)).toBe(false);
+  }
+  expect(permits(settings,"knowledgeBase","write",access)).toBe(true);
+  expect(permits({...settings,userRole:"User"},"knowledgeBase","read",access)).toBe(false);
+  expect(permits(settings,"agentStudio","write",access)).toBe(true);
 });

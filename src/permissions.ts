@@ -13,7 +13,14 @@ const partner: Permissions = {
   qaReviews: "read", transcription: "write", demoCalls: "write",
 };
 
-export function permits(session: AppSettings, component: string, action: "read" | "write" = "read") {
+export function permits(session: AppSettings, component: string, action: "read" | "write" = "read",
+  modules?:import("./AddOns").AddOnAccess | null) {
+  if (modules) {
+    const root=component.split(".")[0];
+    if ((root==="qaProfile" || root==="qaReviews" || component==="exports.qa") && !modules.autoQa) return false;
+    if ((root==="knowledgeBase" || root==="knowledgeChecks") && !modules.knowledgeChecks) return false;
+    if ((root==="alerts" || root==="workflows") && !modules[root]) return false;
+  }
   if (!session.accessToken) return false;
   if (isCompanyAdmin(session)) return true;
   const grants = session.apiToken ? partner : session.permissions;

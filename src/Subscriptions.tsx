@@ -1,15 +1,16 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { AppSettings } from "./types";
+import { AddOnEditor, AddOnSummary, keys, names, type AddOnFees, type AddOnAccess } from "./AddOns";
 import "./subscriptions.css";
 
 type Translate = (en:string, hy:string, ru:string) => string;
 type Company = { id:number; name:string; isActive:boolean };
 type Quota = "uploads"|"audioMinutes"|"sessions"|"concurrent"|"deployments"|"sessionSeconds";
 type Terms = Record<Quota,number|null> & {
-  plan:string; number:string; legalName:string; billingEmail:string; currency:string; timeZone:string; paymentDays:number;
+  addOns?:AddOnFees|null; plan:string; number:string; legalName:string; billingEmail:string; currency:string; timeZone:string; paymentDays:number;
   start:string; end:string|null; state:string; analytics:boolean; voice:boolean; api:boolean; widget:boolean; historyDays:number;
 };
-export type Summary = Pick<Terms,"analytics"|"voice"|"plan"|"end"> & {companyId:number; status:string; version:number};
+export type Summary = Pick<Terms,"analytics"|"voice"|"plan"|"end"> & {companyId:number; status:string; version:number; addOns?:AddOnAccess|null};
 export type Contract = {
   companyId:number; status:string; version:number; terms?:Terms;
   usage:{ period:number; uploads:number; audioMs:number; sessions:number; concurrent:number; deployments:number };
@@ -67,6 +68,7 @@ export function ProductNotice({value,locale}:{value:Summary;locale:string}) {
   const t:Translate=(en,hy,ru)=>locale==="hy"?hy:locale==="ru"?ru:en;
   const l=labels(t);
   return <div className="pa sub-notice"><strong>{l.products} · {l[value.status]}</strong><span>{products(value)}</span>
+    {value.addOns && value.analytics && <span>{keys.filter(k=>value.addOns?.[k]).map(k=>names(t)[k]).join(" · ")}</span>}
     {value.end && <span>{l.end} · {value.end}</span>}</div>;
 }
 
@@ -107,6 +109,8 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
   const terms=record.terms;
   const initial=terms?.state==="pending" ? undefined : terms;
   const [state,setState]=useState(initial?.state || "active");
+  const [analytics,setAnalytics]=useState(initial?.analytics??true);
+  const [currency,setCurrency]=useState(initial?.currency||"AMD");
   const [review,setReview]=useState<Terms>();
   const [old,setOld]=useState<number>();
   const u=record.usage;
@@ -120,7 +124,9 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
     const data=new FormData(event.currentTarget);
     const text=(key:string)=>String(data.get(key) || "").trim();
     const limits=Object.fromEntries(quotas.map(key=>[key,text(key)===""?null:Number(text(key))])) as Record<Quota,number|null>;
-    setReview({...limits,plan:text("plan"),number:text("number"),legalName:text("legalName"),billingEmail:text("billingEmail"),
+    const addOns=data.has("managed") ? Object.fromEntries(keys.map(k=>[k,
+      data.has("analytics") && text("extra-"+k)!=="" ? Number(text("extra-"+k)) : null])) : undefined;
+    setReview({...limits,addOns,plan:text("plan"),number:text("number"),legalName:text("legalName"),billingEmail:text("billingEmail"),
       currency:text("currency"),timeZone:initial?.timeZone || text("timeZone"),paymentDays:Number(text("paymentDays")),
       start:text("start"),end:text("end")||null,state,analytics:data.has("analytics"),voice:data.has("voice"),
       api:data.has("api"),widget:data.has("widget"),historyDays:Number(text("historyDays"))});
@@ -129,6 +135,7 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
     <b>{p.plan} · {p.number} · {l[p.state]}</b><span>{p.legalName} · {p.billingEmail}</span>
     <span>{p.start} → {p.end || "∞"} · {p.timeZone} · {p.currency} · Net {p.paymentDays}</span>
     <span>{products(p)} {p.voice && [p.api && "API",p.widget && "Widget"].filter(Boolean).join(" + ")}</span>
+    <AddOnSummary fees={p.addOns} currency={p.currency} t={t}/>
     {[...quotas,"historyDays" as const].map(k=><div key={k} className="pa-row"><span>{l[k]}</span><b>{p[k] ?? (k==="sessionSeconds"?1800:l.unlimited)}</b></div>)}
   </div>;
   return <div className="sub-editor">
@@ -168,16 +175,18 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
       <div className="sub-grid two">
         <label>{t("Legal name","Իրավաբանական անվանում","Юридическое название")}<input name="legalName" required maxLength={200} defaultValue={initial?.legalName || company.name}/></label>
         <label>{t("Billing email","Ֆինանսական էլ. հասցե","Почта для счетов")}<input name="billingEmail" type="email" required maxLength={254} defaultValue={initial?.billingEmail}/></label>
-        <label>{t("Currency","Արժույթ","Валюта")}<select name="currency" defaultValue={initial?.currency || "AMD"}>{["AMD","USD","EUR","RUB","GBP","GEL"].map(c=><option key={c}>{c}</option>)}</select></label>
+        <label>{t("Currency","Արժույթ","Валюта")}<select name="currency" value={currency} onChange={e=>setCurrency(e.target.value)}>{["AMD","USD","EUR","RUB","GBP","GEL"].map(c=><option key={c}>{c}</option>)}</select></label>
         <label>{t("Payment terms in days","Վճարման ժամկետը օրերով","Срок оплаты в днях")}<input name="paymentDays" type="number" min={0} max={365} required defaultValue={initial?.paymentDays ?? 30}/></label>
       </div></fieldset>
       <fieldset><legend>{l.products}</legend><div className="sub-switches">
         {(["analytics","voice","api","widget"] as const).map(k=><label key={k}>
-          <input type="checkbox" name={k} defaultChecked={initial?.[k] ?? (record.status==="legacy" || k==="analytics")}/>
+          <input type="checkbox" name={k} onChange={k==="analytics"?e=>setAnalytics(e.target.checked):undefined} defaultChecked={initial?.[k] ?? (record.status==="legacy" || k==="analytics")}/>
           {{analytics:"Call Analytics",voice:"Voice Agents",api:"Agent Studio API",widget:"Web widget"}[k]}</label>)}
       </div><small>{t("The live API and web widget require Voice Agents. Existing user permissions still apply.",
         "API-ն և վիջեթը պահանջում են Voice Agents։ Օգտատերերի իրավունքները մնում են ուժի մեջ։",
         "Для API и виджета нужны Voice Agents. Права пользователей сохраняются.")}</small></fieldset>
+      <AddOnEditor initial={initial?.addOns} required={initial?.addOns!=null || record.status==="pending" || terms?.state==="pending"}
+        parent={analytics} currency={currency} t={t}/>
       <fieldset><legend>{t("Usage limits","Օգտագործման սահմանաչափեր","Лимиты использования")}</legend>
         <p>{t("Leave a quota empty for unlimited use. Zero blocks new admissions. Monthly counters reset on the first day in the contract time zone.",
           "Դատարկ դաշտը նշանակում է անսահմանափակ, զրոն արգելում է նոր մուտքերը։ Ամսական հաշվիչները զրոյացվում են ամսի 1-ին։",

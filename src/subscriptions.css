@@ -31,3 +31,10 @@
 .sub-notice{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.65rem;padding:1rem 1.3rem;background:#f4f8ff;border-radius:14px}
 @media(max-width:850px){.sub-line,.sub-editor .sub-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sub-line button{justify-self:end}}
 @media(max-width:580px){.sub-editor .sub-grid,.sub-editor .sub-grid.two,.sub-switches{grid-template-columns:minmax(0,1fr)}.sub-editor fieldset{padding:.75rem}.sub-usage{grid-template-columns:repeat(2,minmax(0,1fr))}.sub-line{font-size:.83rem}.pa .pa-lock:has(.pa-qr){padding:.85rem}}
+.sub-extras{display:grid;gap:.55rem;padding:1rem;border:1px solid var(--line);border-radius:12px;margin:.85rem 0;background:#f7faff}
+.sub-options{display:grid;gap:.85rem}
+.sub-options>div{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);align-items:end;gap:1rem}
+.sub-options .sub-switches{grid-template-columns:minmax(0,1fr)}
+.sub-options input:disabled{background:#f5f6f8;color:#79869d}
+.sub-switches+div:not([hidden]){margin-top:1rem}
+@media(max-width:640px){.sub-options>div{grid-template-columns:minmax(0,1fr);gap:.45rem}}

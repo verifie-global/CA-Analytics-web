@@ -1763,8 +1763,8 @@ function App() {
   const canViewBilling = customerCompany && admin;
   const productAccess = useProducts(settings, isAuthorized);
   const platformAccess = usePlatformAccess(settings, isAuthorized && admin && String(settings.companyId) === "1");
-  const read = (key: string) => permits(settings, key);
-  const write = (key: string) => permits(settings, key, "write");
+  const read = (key: string) => permits(settings, key, "read", productAccess?.addOns);
+  const write = (key: string) => permits(settings, key, "write", productAccess?.addOns);
   const canSeeCalls = read("calls");
   const canReviewKnowledge = canSeeCalls && read("knowledgeChecks");
   const canOpenKnowledge = canReviewKnowledge || read("knowledgeBase");

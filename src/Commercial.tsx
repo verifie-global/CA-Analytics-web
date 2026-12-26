@@ -1,3 +1,4 @@
+import { addOnRows, type AddOnFees } from "./AddOns";
 import { useState, type FormEvent } from "react";
 import "./commercial.css";
 import {BudgetPanel, type Monitor} from "./UsageMonitor";
@@ -13,7 +14,7 @@ type Units = {audioMs:number;processingMs:number;sessions:number};
 type Row = Units & {rawAudio?:number;rawVoice?:number;rawSessions?:number;day:string;status:string;channel:string;events:number;tariffVersion:number;contractVersion:number};
 export type Statement = {monitor?:Monitor|null;companyId:number;period:number;current:number;next:number;timeZone:string;currency?:string;
   contractVersion:number;plan:string;canPrice:boolean;version:number;tariff?:Card;history?:Card[];rated:Units;
-  amounts?:{gross?:number;audio:number;voice:number;fee:number;discount:number;total:number};rows:Row[]};
+  amounts?:{addOns?:AddOnFees|null;gross?:number;audio:number;voice:number;fee:number;discount:number;total:number};rows:Row[]};
 type Person = {id:string|number;email:string;fullName:string;role:string;isActive?:boolean;expiresAt?:string;groupId?:string};
 export type Members = {invitations:Person[];users:Person[];groups:{id:string;name:string}[]};
 type Shared = {t:T;busy:boolean};
@@ -280,7 +281,8 @@ export function Usage({s,t,busy,load,save,budget,ratesShown}:Shared & {s:Stateme
       s={s} m={s.monitor} t={t} busy={busy} save={budget}/>}
     {p && a && <>{!ratesShown && <RateSummary p={p} t={t} currency={s.tariff!.currency}/>}
       <div className="cm-math"><span>Call Analytics <b>{cost(a.audio)}</b></span><span>Voice Agents <b>{cost(a.voice)}</b></span>
-      <span>{p.analyticsOnly?t("Monthly fee before tax","Ամսավճար առանց հարկի","Плата без налога"):l.activeMonthFee} <b>{cost(a.fee)}</b></span><span>{l.discount} <b>−{cost(a.discount)}</b></span></div></>}
+      <span>{p.analyticsOnly?t("Monthly fee before tax","Ամսավճար առանց հարկի","Плата без налога"):l.activeMonthFee} <b>{cost(a.fee)}</b></span>{addOnRows(a.addOns,t,cost).map(([key,v])=><span key={key}>{key} <b>{v}</b></span>)}
+      <span>{l.discount} <b>−{cost(a.discount)}</b></span></div></>}
     <p>{t("Totals include all measured usage. Only rated rows contribute to cost. Audio is measured on completion. AI time covers successful API and widget turns, excluding idle time and phone simulations.",
       "Ցուցադրված է բոլոր չափված օգտագործումը։ Արժեքին մասնակցում են միայն հաշվարկված տողերը։ Ձայնը չափվում է ավարտին, AI-ի ժամանակը՝ API-ի և վիջեթի հաջող հարցումների համար՝ առանց սպասման և փորձնական զանգերի։",
       "Показано всё использование. В стоимость входят только тарифицированные строки. Аудио учитывается при завершении. Время ИИ включает обработку успешных реплик API и виджета, без простоя и симуляций звонков.")}</p>
