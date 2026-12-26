@@ -229,6 +229,54 @@ describe("Survey campaigns", () => {
     expect(writes()).toEqual([]);
   });
 
+  it("requires an explicit SMS provider, confirms the name and submits only its identifier", async () => {
+    await open();
+    const c = { ...draft, channel: "sms" as const };
+    const routes = { smsReady: true, smsProviders: ["Dexatel", "NikitaMobile"] };
+    const running = { ...c, status: "running" as const, deliveryProvider: "NikitaMobile" };
+    api.mockResolvedValueOnce({ ...page([c]), ...routes }).mockResolvedValueOnce({ ...detail(c), ...routes })
+      .mockResolvedValueOnce(running).mockResolvedValueOnce({ ...detail(running), ...routes });
+    click("Campaigns");
+    fireEvent.click(await screen.findByRole("button", { name: c.name }));
+    const start = await screen.findByRole("button", { name: "Start campaign" });
+    expect(start.hasAttribute("disabled")).toBe(true);
+    change("Delivery provider", "NikitaMobile");
+    fireEvent.click(start);
+    expect(screen.getByText(/agreed to receive/).textContent).toContain("Nikita Mobile");
+    expect(writes()).toEqual([]);
+    confirm("Start campaign");
+    await screen.findByRole("button", { name: "Pause" });
+    expect(screen.getByText("Nikita Mobile")).toBeTruthy();
+    expect(writes()).toEqual([{ url: root + "/" + c.id + "/start", version: 2, confirmed: true,
+      startsAt: null, provider: "NikitaMobile" }]);
+  });
+
+  it("names a single push provider before confirmation without offering an SMS route", async () => {
+    await open();
+    const c = { ...draft, channel: "push" as const };
+    api.mockResolvedValueOnce(page([c])).mockResolvedValueOnce({ ...detail(c),
+      smsReady: true, smsProviders: ["Twilio"], pushReady: true, pushProviders: ["Infobip"] });
+    click("Campaigns");
+    fireEvent.click(await screen.findByRole("button", { name: c.name }));
+    await screen.findByText("Infobip");
+    expect(screen.queryByText("Twilio")).toBeNull();
+    click("Start campaign");
+    expect(screen.getByText(/agreed to receive/).textContent).toContain("Infobip");
+    click("Cancel");
+    expect(writes()).toEqual([]);
+  });
+
+  it("blocks resume if another provider replaced the one used to launch", async () => {
+    await open();
+    const c = { ...draft, status: "paused" as const, channel: "sms" as const, deliveryProvider: "Dexatel" };
+    api.mockResolvedValueOnce(page([c])).mockResolvedValueOnce({ ...detail(c), smsReady: true, smsProviders: ["Twilio"] });
+    click("Campaigns");
+    fireEvent.click(await screen.findByRole("button", { name: c.name }));
+    await screen.findByText(/This provider is unavailable/);
+    expect(button("Resume").hasAttribute("disabled")).toBe(true);
+    expect(writes()).toEqual([]);
+  });
+
   it("blocks unsafe S3 paths, references the reviewed object version and invalidates changed content", async () => {
     await editor(true);
     change("Paste or edit CSV", csv);

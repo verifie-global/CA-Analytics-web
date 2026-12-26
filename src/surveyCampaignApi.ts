@@ -3,7 +3,17 @@ import type { AppSettings, LocaleCode } from "./types";
 
 export const channels = ["email", "sms", "push"] as const;
 export type Channel = typeof channels[number];
-export type Integrations = { mailReady: boolean; smsReady: boolean; pushReady: boolean; s3Ready: boolean };
+export type Integrations = {
+  mailReady: boolean; smsReady: boolean; pushReady: boolean; s3Ready: boolean;
+  smsProviders?: string[]; pushProviders?: string[];
+};
+export function providerNames(config: Integrations, channel: Channel) {
+  if (!canDeliver(config, channel)) return [];
+  return channel === "sms" ? config.smsProviders ?? [] : channel === "push" ? config.pushProviders ?? [] : [];
+}
+export function providerLabel(name: string) {
+  return name === "NikitaMobile" ? "Nikita Mobile" : name;
+}
 export const destination = { email: "email", sms: "phone", push: "customerId" } as const;
 export const channelLabel = { email: "emailChannel", sms: "sms", push: "push" } as const;
 export const setupMessage = { email: "noMail", sms: "noSms", push: "noPush" } as const;
@@ -13,7 +23,7 @@ export function canDeliver(config: Integrations, channel: Channel = "email") {
 }
 
 export type Campaign = {
-  id: string; name: string; surveyVersion: number; channel?: Channel;
+  id: string; name: string; surveyVersion: number; channel?: Channel; deliveryProvider?: string | null;
   status: "draft" | "scheduled" | "running" | "paused" | "cancelled" | "completed";
   expiresInDays: number; reminderAfterDays: number | null;
   startsAt: string | null; createdAt: string; updatedAt: string; version: number;
@@ -55,9 +65,9 @@ export function surveyCampaignApi(settings: AppSettings, surveyId: string) {
     preview: (surveyVersion: number, channel: Channel, source: Source) =>
       send<Preview>("/preview", { surveyVersion, channel, ...source }),
     create: (draft: Draft) => send<Campaign>("", draft),
-    transition: (campaign: Campaign, action: Action, startsAt?: string | null) =>
+    transition: (campaign: Campaign, action: Action, startsAt?: string | null, provider?: string) =>
       send<Campaign>("/" + encodeURIComponent(campaign.id) + "/" + action, action === "start"
-        ? { version: campaign.version, confirmed: true, startsAt: startsAt ?? null }
+        ? { version: campaign.version, confirmed: true, startsAt: startsAt ?? null, provider }
         : { version: campaign.version }),
   };
 }

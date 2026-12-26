@@ -17,6 +17,23 @@ const messages = {
   sms: ["SMS", "SMS", "SMS"],
   push: ["Push notification", "Push ծանուցում", "Push-уведомление"],
   configured: ["Configured", "Կարգավորված է", "Настроено"],
+  provider: ["Delivery provider", "Առաքման մատակարար", "Провайдер рассылки"],
+  chooseProvider: ["Choose a provider", "Ընտրեք մատակարարին", "Выберите провайдера"],
+  providerHelp: [
+    "Choose a provider at launch. Reminders use the same provider.",
+    "Արշավը սկսելիս ընտրեք մատակարարին։ Հիշեցումները կուղարկվեն նույն մատակարարի միջոցով։",
+    "Выберите провайдера при запуске. Напоминания отправит тот же провайдер.",
+  ],
+  routePaused: [
+    "This provider is unavailable. Restore its configuration before resuming.",
+    "Մատակարարն անհասանելի է։ Վերսկսելուց առաջ վերականգնեք նրա կարգավորումները։",
+    "Провайдер недоступен. Восстановите его настройки, чтобы возобновить кампанию.",
+  ],
+  pushIdentity: [
+    "Use the exact external user ID registered in the mobile app, including any leading zeros.",
+    "Նշեք բջջային հավելվածում գրանցված օգտատիրոջ արտաքին նույնացուցիչը՝ պահպանելով սկզբի զրոները։",
+    "Укажите внешний идентификатор пользователя из мобильного приложения, сохранив начальные нули.",
+  ],
   setup: ["Setup required", "Պետք է կարգավորել", "Требуется настройка"],
   noSms: [
     "Configure SMS delivery on the server before starting or resuming this campaign.",

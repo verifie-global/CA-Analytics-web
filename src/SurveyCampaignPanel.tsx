@@ -3,7 +3,7 @@ import { useI18n } from "./i18n";
 import { surveyMessages } from "./surveyMessages";
 import { campaignMessages } from "./surveyCampaignMessages";
 import {
-  canDeliver, channelLabel, channels, destination, setupMessage, surveyCampaignApi,
+  canDeliver, channelLabel, channels, destination, providerLabel, providerNames, setupMessage, surveyCampaignApi,
   type Action, type Campaign, type Channel, type Details, type Integrations,
 } from "./surveyCampaignApi";
 import { SurveyCampaignDraft } from "./SurveyCampaignDraft";
@@ -27,9 +27,9 @@ function validTime(value: string) {
     date.getHours() === Number(value.slice(11, 13)) && date.getMinutes() === Number(value.slice(14, 16));
 }
 
-function Controls({ campaign, canStart, deliveryReady, ask, transition }: {
-  campaign: Campaign; canStart: boolean; deliveryReady: boolean; ask: Props["ask"];
-  transition: (action: Action, startsAt?: string | null) => void;
+function Controls({ campaign, canStart, integrations, ask, transition }: {
+  campaign: Campaign; canStart: boolean; integrations: Integrations; ask: Props["ask"];
+  transition: (action: Action, startsAt?: string | null, provider?: string) => void;
 }) {
   const { locale } = useI18n();
   const t = campaignMessages(locale);
@@ -39,26 +39,40 @@ function Controls({ campaign, canStart, deliveryReady, ask, transition }: {
   const draft = campaign.status === "draft";
   const channel = campaign.channel ?? "email";
   const paused = campaign.status === "paused";
+  const providers = providerNames(integrations, channel);
+  const [choice, choose] = useState("");
+  const provider = draft ? (providers.length === 1 ? providers[0] : choice) : campaign.deliveryProvider;
+  const routeMissing = !!campaign.deliveryProvider && !providers.includes(campaign.deliveryProvider);
+  const deliveryReady = canDeliver(integrations, channel) && !routeMissing;
+  const needsChoice = draft && providers.length > 1 && !providers.includes(choice);
   const label = paused ? t("resume") : scheduled ? t("scheduleAction") : t("start");
   const when = draft && scheduled ? time : paused && campaign.startsAt && Date.parse(campaign.startsAt) > Date.now()
     ? campaign.startsAt : null;
   function confirmDelivery() {
-    if (!deliveryReady || (draft && !canStart)) return;
+    if (!deliveryReady || needsChoice || (draft && !canStart)) return;
     if (scheduled && !validTime(time)) { setInvalidTime(true); return; }
     const date = when ? new Date(when) : null;
-    const summary = [campaign.name, t(channelLabel[channel]), t("recipients") + " " + campaign.total,
+    const via = provider ? " · " + providerLabel(provider) : "";
+    const summary = [campaign.name, t(channelLabel[channel]) + via, t("recipients") + " " + campaign.total,
       date?.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" }) ?? t("now")].join(" · ");
     ask(summary + ". " + t("consent"), label, () => {
       if (scheduled && !validTime(time)) { setInvalidTime(true); return; }
-      transition(paused ? "resume" : "start", date?.toISOString() ?? null);
+      transition(paused ? "resume" : "start", date?.toISOString() ?? null, draft && provider ? provider : undefined);
     });
   }
   const canPause = campaign.status === "scheduled" || campaign.status === "running";
   if (!draft && !paused && !canPause) return null;
   return <div className="sc-stack sc-question">
     {draft && !canStart && <p role="alert">{t("oldDraft")}</p>}
-    {((draft && canStart) || paused) && !deliveryReady && <p role="alert">{t(setupMessage[channel])}</p>}
+    {((draft && canStart) || paused) && !deliveryReady &&
+      <p role="alert">{t(routeMissing ? "routePaused" : setupMessage[channel])}</p>}
     {draft && canStart && deliveryReady && <>
+      {providers.length > 1 ? <label className="sv-actions">{t("provider")}
+        <select value={choice} required onChange={e => choose(e.target.value)}>
+          <option value="" disabled>{t("chooseProvider")}</option>
+          {providers.map(name => <option key={name} value={name}>{providerLabel(name)}</option>)}
+        </select>
+      </label> : provider && <small>{t("provider")} · <strong>{providerLabel(provider)}</strong></small>}
       <div className="sv-actions">
         <label className="sv-actions sc-check">
           <input type="checkbox" checked={scheduled} onChange={e => {
@@ -75,7 +89,7 @@ function Controls({ campaign, canStart, deliveryReady, ask, transition }: {
     </>}
     <div className="sv-actions">
       {((draft && canStart) || paused) && <button type="button" className="small-button"
-        disabled={!deliveryReady || (scheduled && !validTime(time))} onClick={confirmDelivery}>{label}</button>}
+        disabled={!deliveryReady || needsChoice || (scheduled && !validTime(time))} onClick={confirmDelivery}>{label}</button>}
       {canPause && <button type="button" className="small-button"
         onClick={() => ask(t("confirmPause"), t("pause"), () => transition("pause"))}>{t("pause")}</button>}
       <button type="button" className="small-button secondary-button"
@@ -184,15 +198,15 @@ export function SurveyCampaignPanel(props: Props) {
         {!data.total && <p className="sv-empty">{t("emptyList")}</p>}
         {editable && ready && <button type="button" className="small-button"
           onClick={() => {
-            const { mailReady, smsReady, pushReady, s3Ready } = data;
-            setIntegrations({ mailReady, smsReady, pushReady, s3Ready });
+            const { mailReady, smsReady, pushReady, s3Ready, smsProviders, pushProviders } = data;
+            setIntegrations({ mailReady, smsReady, pushReady, s3Ready, smsProviders, pushProviders });
             open("create");
           }}>{t("newCampaign")}</button>}
         <ul className="sc-campaign-rows">
           {data.items.map(c => <li key={c.id}>
             <div>
               <button type="button" className="sc-campaign-name" onClick={() => open("detail", c.id)}>{c.name}</button>
-              <small>{t(channelLabel[c.channel ?? "email"])} · v{c.surveyVersion} · <SurveyTime value={c.startsAt ?? c.createdAt} /></small>
+              <small>{t(channelLabel[c.channel ?? "email"])}{c.deliveryProvider && " · " + providerLabel(c.deliveryProvider)} · v{c.surveyVersion} · <SurveyTime value={c.startsAt ?? c.createdAt} /></small>
             </div>
             <div><small>{t("recipients")} · {c.total}</small><small>{t("submitted")} · {c.submitted}</small></div>
             <span className="sc-badge" data-status={c.status}>{t(c.status)}</span>
@@ -211,6 +225,7 @@ export function SurveyCampaignPanel(props: Props) {
           </div>
           <div className="sv-actions">
             <strong>{t(channelLabel[c.channel ?? "email"])}</strong>
+            {c.deliveryProvider && <span className="sc-badge">{providerLabel(c.deliveryProvider)}</span>}
             {c.startsAt && <small>{t("time")} · <SurveyTime value={c.startsAt} /></small>}
             <small>{t("expiry")} · {c.expiresInDays}</small>
             <small>{c.reminderAfterDays ? t("afterDays") + " · " + c.reminderAfterDays : t("noReminder")}</small>
@@ -219,9 +234,9 @@ export function SurveyCampaignPanel(props: Props) {
             {(["pending", "sent", "reminded", "submitted", "failed"] as const).map(metric =>
               <div key={metric}><dt>{t(metric)}</dt><dd>{c[metric]}</dd></div>)}
           </dl>
-          {editable && !error && <Controls campaign={c} deliveryReady={canDeliver(data, c.channel)}
+          {editable && !error && <Controls campaign={c} integrations={data}
             canStart={ready && c.surveyVersion === version} ask={ask}
-            transition={(action, startsAt) => void run(() => api.transition(c, action, startsAt),
+            transition={(action, startsAt, provider) => void run(() => api.transition(c, action, startsAt, provider),
               result => open("detail", result.id), c.channel)} />}
           <Overview data={data} page={page} change={change} />
         </>;

@@ -5,7 +5,7 @@ import { campaignMessages } from "./surveyCampaignMessages";
 import { surveyPageSize } from "./surveysApi";
 import { PageControls } from "./SurveyCollectionData";
 import {
-  canDeliver, channelLabel, channels, destination, setupMessage,
+  canDeliver, channelLabel, channels, destination, providerLabel, providerNames, setupMessage,
   type Campaign, type CampaignApi, type Channel, type Integrations, type Preview,
 } from "./surveyCampaignApi";
 import type { LocaleCode } from "./types";
@@ -65,6 +65,7 @@ export function SurveyCampaignDraft({ api, version, languages, integrations, onS
   const [reminder, setReminder] = useState(false);
   const [days, setDays] = useState("3");
   const [channel, setChannel] = useState<Channel>("email");
+  const providers = providerNames(integrations, channel);
   const [mode, setMode] = useState<"file" | "manual" | "s3">("file");
   const [s3Key, setKey] = useState("");
   const [source, setSource] = useState("");
@@ -127,9 +128,13 @@ export function SurveyCampaignDraft({ api, version, languages, integrations, onS
         </select>
       </label>
       {canDeliver(integrations, channel)
-        ? <span className="sc-badge" data-status="sent">{t("configured")}</span>
+        ? <span className="sc-badge" data-status="sent">
+          {providers.length === 1 ? providerLabel(providers[0]) + " · " : ""}{t("configured")}
+        </span>
         : <small role="status">{t(setupMessage[channel])}</small>}
     </div>
+    {providers.length > 1 && <small>{t("providerHelp")} {providers.map(providerLabel).join(", ")}</small>}
+    {channel === "push" && <small>{t("pushIdentity")}</small>}
     <div className="sc-campaign-fields">
       <label>{t("campaignName")}
         <input maxLength={120} required value={name} onChange={e => { onDirty(true); setName(e.target.value); }} />
