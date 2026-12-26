@@ -70,6 +70,7 @@ const labels: Record<string, readonly string[]> = {
   surveyFeedback: ["Feedback & follow-up tasks", "Հետադարձ կապ և հետագա առաջադրանքներ", "Обратная связь и задачи"],
   alerts: ["Alert Management", "Ահազանգերի կառավարում", "Управление оповещениями"],
   smtpSettings: ["SMTP email settings", "Էլ․ փոստի SMTP կարգավորումներ", "Настройки почты SMTP"],
+  smsSettings: ["SMS Providers", "SMS մատակարարներ", "Провайдеры SMS"],
   "alerts.rules": ["Alert rules", "Ահազանգերի կանոններ", "Правила оповещений"],
   "alerts.notifications": ["Alert notifications", "Ծանուցումներ", "Уведомления"],
   "alerts.churn": ["Churn risk", "Հաճախորդների հեռացման ռիսկ", "Риск оттока"],

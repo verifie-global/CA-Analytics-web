@@ -24,12 +24,12 @@ const stage = {
   defaultEngine: null,
 };
 
-function mockApi(userRole: string, userId: string, adminProbeStatus: number) {
+function mockApi(userRole: string, userId: string, adminProbeStatus: number, permissions = {}) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = String(input);
     if (url.endsWith("/api/auth/me")) {
       return userId
-        ? json({ companyId: 42, companyName: "SatisfAI", userRole, userId: Number(userId), preferredLocale: "en" })
+        ? json({ companyId: 42, companyName: "SatisfAI", userRole, userId: Number(userId), preferredLocale: "en", permissions })
         : json({ message: "Forbidden" }, 403);
     }
     if (url === settingsEndpoint || url.startsWith(`${settingsEndpoint}?`)) {
@@ -48,6 +48,11 @@ function mockApi(userRole: string, userId: string, adminProbeStatus: number) {
     if (url.endsWith("/stt-settings")) {
       return json({ companyId: 42, provider: "custom", model: null, defaultLanguage: "auto", enableAudioEnhancement: true });
     }
+    if (url.endsWith("/sms-providers")) return json({
+      version: 0, deliveryEnabled: false, canStoreSecrets: true, defaultProvider: null,
+      providers: [{ name: "Dexatel", configured: false, enabled: false, source: "none", fields: [], values: {}, storedSecrets: [] }],
+    });
+    if (url.includes("/sms-providers/logs")) return json({ page: 1, total: 0, items: [] });
     if (url.endsWith("/users")) return json({ items: [] }, adminProbeStatus);
     if (url.endsWith("/localization/options")) {
       return json({
@@ -107,6 +112,21 @@ describe("Processing settings navigation and access", () => {
       )).toBe(true);
     }, { timeout: 5000 });
     expect(fetchMock.mock.calls.some(([request]) => String(request).includes("/api/auth/login"))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "SMS Providers" }));
+    expect(window.location.hash).toBe("#sms");
+    expect(await screen.findByText("SMS delivery is disabled")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Test SMS" }).hasAttribute("disabled")).toBe(true);
+  }, 10000);
+
+  it("opens the SMS tab directly for a reader with no SMTP or processing grant", async () => {
+    saveSession("User", "", "18");
+    const api = mockApi("User", "18", 403, { smsSettings: "read" });
+    window.history.replaceState({}, "", route + "#sms");
+    render(<I18nProvider><App /></I18nProvider>);
+    expect(await screen.findByRole("heading", { name: "SMS Providers" }, { timeout: 5000 })).toBeTruthy();
+    expect(await screen.findByText("SMS delivery is disabled")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save provider" })).toBeNull();
+    expect(api.mock.calls.some(([url]) => /\/(smtp-settings|processing-settings)\b/.test(String(url)))).toBe(false);
   }, 10000);
 
   it.each([

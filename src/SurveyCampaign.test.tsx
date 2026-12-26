@@ -251,6 +251,22 @@ describe("Survey campaigns", () => {
       startsAt: null, provider: "NikitaMobile" }]);
   });
 
+  it("preselects the company SMS default but lets staff confirm another route", async () => {
+    await open();
+    const c = { ...draft, channel: "sms" as const };
+    const routes = { smsReady: true, smsProviders: ["Dexatel", "NikitaMobile"], defaultSmsProvider: "NikitaMobile" };
+    api.mockResolvedValueOnce({ ...page([c]), ...routes }).mockResolvedValueOnce({ ...detail(c), ...routes });
+    click("Campaigns");
+    fireEvent.click(await screen.findByRole("button", { name: c.name }));
+    const selector = await screen.findByRole("combobox", { name: "Delivery provider" }) as HTMLSelectElement;
+    expect(selector.value).toBe("NikitaMobile");
+    change("Delivery provider", "Dexatel");
+    click("Start campaign");
+    expect(screen.getByText(/agreed to receive/).textContent).toContain("Dexatel");
+    click("Cancel");
+    expect(writes()).toEqual([]);
+  });
+
   it("names a single push provider before confirmation without offering an SMS route", async () => {
     await open();
     const c = { ...draft, channel: "push" as const };

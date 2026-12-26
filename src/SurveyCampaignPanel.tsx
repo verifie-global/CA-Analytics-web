@@ -41,10 +41,12 @@ function Controls({ campaign, canStart, integrations, ask, transition }: {
   const paused = campaign.status === "paused";
   const providers = providerNames(integrations, channel);
   const [choice, choose] = useState("");
-  const provider = draft ? (providers.length === 1 ? providers[0] : choice) : campaign.deliveryProvider;
+  const preferred = channel === "sms" ? integrations.defaultSmsProvider : null;
+  const selected = choice || (preferred && providers.includes(preferred) ? preferred : "");
+  const provider = draft ? (providers.length === 1 ? providers[0] : selected) : campaign.deliveryProvider;
   const routeMissing = !!campaign.deliveryProvider && !providers.includes(campaign.deliveryProvider);
   const deliveryReady = canDeliver(integrations, channel) && !routeMissing;
-  const needsChoice = draft && providers.length > 1 && !providers.includes(choice);
+  const needsChoice = draft && providers.length > 1 && !providers.includes(selected);
   const label = paused ? t("resume") : scheduled ? t("scheduleAction") : t("start");
   const when = draft && scheduled ? time : paused && campaign.startsAt && Date.parse(campaign.startsAt) > Date.now()
     ? campaign.startsAt : null;
@@ -68,7 +70,7 @@ function Controls({ campaign, canStart, integrations, ask, transition }: {
       <p role="alert">{t(routeMissing ? "routePaused" : setupMessage[channel])}</p>}
     {draft && canStart && deliveryReady && <>
       {providers.length > 1 ? <label className="sv-actions">{t("provider")}
-        <select value={choice} required onChange={e => choose(e.target.value)}>
+        <select value={selected} required onChange={e => choose(e.target.value)}>
           <option value="" disabled>{t("chooseProvider")}</option>
           {providers.map(name => <option key={name} value={name}>{providerLabel(name)}</option>)}
         </select>
@@ -198,8 +200,8 @@ export function SurveyCampaignPanel(props: Props) {
         {!data.total && <p className="sv-empty">{t("emptyList")}</p>}
         {editable && ready && <button type="button" className="small-button"
           onClick={() => {
-            const { mailReady, smsReady, pushReady, s3Ready, smsProviders, pushProviders } = data;
-            setIntegrations({ mailReady, smsReady, pushReady, s3Ready, smsProviders, pushProviders });
+      const { mailReady, smsReady, pushReady, s3Ready, smsProviders, pushProviders, defaultSmsProvider } = data;
+      setIntegrations({ mailReady, smsReady, pushReady, s3Ready, smsProviders, pushProviders, defaultSmsProvider });
             open("create");
           }}>{t("newCampaign")}</button>}
         <ul className="sc-campaign-rows">

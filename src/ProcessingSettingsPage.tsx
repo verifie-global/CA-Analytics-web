@@ -9,6 +9,8 @@ import { useI18n, type TranslationKey } from "./i18n";
 import { SttSettingsPage } from "./SttSettingsPage";
 import { SmtpSettingsPanel } from "./SmtpSettingsPanel";
 import { smtpMessages } from "./smtpMessages";
+import { SmsProvidersPanel } from "./SmsProvidersPanel";
+import { smsProviderMessages } from "./smsProviderMessages";
 import { sttProviderLabels } from "./sttProvider";
 import type { useCompanySttSettings } from "./useCompanySttSettings";
 import type {
@@ -462,24 +464,27 @@ function ProcessingStageForm({
 export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }: Props) {
   const { t, locale } = useI18n();
   const mail = smtpMessages(locale);
+  const sms = smsProviderMessages(locale);
   const { baseUrl, companyId, accessToken } = settings;
   const stageGrants = stages.map(({ name }) => permits(settings, stageKey(name), "write")
     ? "w" : permits(settings, stageKey(name)) ? "r" : "").join(",");
   const canRead = stages.some(({ name }) => permits(settings, stageKey(name)));
   const canReadSmtp = permits(settings, "smtpSettings");
-  const [smtpSelected, setSmtpSelected] = useState(() => window.location.hash === "#smtp");
-  const showSmtp = canReadSmtp && (smtpSelected || !canRead);
+  const canReadSms = permits(settings, "smsSettings");
+  const [section, setSection] = useState(() => window.location.hash);
+  const showSms = canReadSms && (section === "#sms" || (!canRead && !canReadSmtp));
+  const showSmtp = !showSms && canReadSmtp && (section === "#smtp" || !canRead);
   useEffect(() => {
-    const sync = () => setSmtpSelected(window.location.hash === "#smtp");
+    const sync = () => setSection(window.location.hash);
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
   }, []);
 
-  function selectSection(smtp: boolean) {
-    setSmtpSelected(smtp);
+  function selectSection(hash: "" | "#smtp" | "#sms") {
+    setSection(hash);
     const { pathname, search } = window.location;
     if (pathname.replace(/\/$/, "") === "/admin/processing-settings") {
-      window.history.replaceState(window.history.state, "", pathname + search + (smtp ? "#smtp" : ""));
+      window.history.replaceState(window.history.state, "", pathname + search + hash);
     }
   }
   const [reload, setReload] = useState(0);
@@ -641,21 +646,24 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
     );
   };
 
-  if (!canRead && !canReadSmtp) return <p role="alert">{t("Permission denied")}</p>;
+  if (!canRead && !canReadSmtp && !canReadSms) return <p role="alert">{t("Permission denied")}</p>;
 
   return (
     <section className="panel processing-settings-page">
       <header className="section-heading" data-i18n-skip="true">
-        <h1>{showSmtp ? mail("title") : t("Processing Settings")}</h1>
-        <p>{showSmtp ? mail("intro") : t("Configure the endpoints, models, and credentials used to process calls.")}</p>
+        <h1>{showSms ? sms("tab") : showSmtp ? mail("title") : t("Processing Settings")}</h1>
+        <p>{showSms ? sms("intro") : showSmtp ? mail("intro") : t("Configure the endpoints, models, and credentials used to process calls.")}</p>
       </header>
 
-      {canRead && canReadSmtp && <div className="smtp-settings-nav" role="group" aria-label={mail("tabs")} data-i18n-skip="true">
-        <button type="button" aria-pressed={!showSmtp} onClick={() => selectSection(false)}>{mail("processing")}</button>
-        <button type="button" aria-pressed={showSmtp} onClick={() => selectSection(true)}>{mail("tab")}</button>
+      {[canRead, canReadSmtp, canReadSms].filter(Boolean).length > 1 &&
+      <div className="smtp-settings-nav" role="group" aria-label={mail("tabs")} data-i18n-skip="true">
+        {canRead && <button type="button" aria-pressed={!showSmtp && !showSms} onClick={() => selectSection("")}>{mail("processing")}</button>}
+        {canReadSmtp && <button type="button" aria-pressed={showSmtp} onClick={() => selectSection("#smtp")}>{mail("tab")}</button>}
+        {canReadSms && <button type="button" aria-pressed={showSms} onClick={() => selectSection("#sms")}>{sms("tab")}</button>}
       </div>}
       {showSmtp && <SmtpSettingsPanel settings={settings} onUnauthorized={onUnauthorized} />}
-      {canRead && <div hidden={showSmtp}>
+      {showSms && <SmsProvidersPanel settings={settings} onUnauthorized={onUnauthorized} />}
+      {canRead && <div hidden={showSmtp || showSms}>
       {!loaded ? (
         <p role="status">{t("Loading processing settings.")}</p>
       ) : null}
