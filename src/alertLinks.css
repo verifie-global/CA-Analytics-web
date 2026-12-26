@@ -35,3 +35,15 @@
   .calls-grid.with-alerts .calls-grid-header { display: none; }
   .app-shell .calls-grid.with-alerts .call-row { grid-template-columns: repeat(auto-fit,minmax(min(125px,100%),1fr)); }
 }
+@media (min-width: 1101px) {
+  .app-shell .calls-grid.without-qa .calls-grid-header,
+  .app-shell .calls-grid.without-qa .call-row {
+    grid-template-columns: minmax(125px,1.32fr) minmax(80px,1fr) minmax(80px,.83fr)
+      minmax(72px,.79fr) minmax(70px,.74fr) minmax(48px,.56fr) minmax(93px,1fr);
+  }
+  .app-shell .calls-grid.without-qa.with-alerts .calls-grid-header,
+  .app-shell .calls-grid.without-qa.with-alerts .call-row {
+    grid-template-columns: minmax(105px,1.32fr) minmax(64px,1fr) minmax(76px,.83fr)
+      minmax(70px,.79fr) minmax(64px,.74fr) minmax(74px,.94fr) minmax(44px,.56fr) minmax(87px,1fr);
+  }
+}

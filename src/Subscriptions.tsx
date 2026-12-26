@@ -44,25 +44,49 @@ function products(s?: Pick<Summary,"analytics"|"voice">) {
   return [(!s || s.analytics) && "Call Analytics", (!s || s.voice) && "Voice Agents"].filter(Boolean).join(" · ") || "—";
 }
 
+export const noAddOns:AddOnAccess={autoQa:false,knowledgeChecks:false,alerts:false,workflows:false,churn:false};
+
 export function useProducts(settings:AppSettings, enabled:boolean) {
-  const identity = JSON.stringify([settings.companyId,settings.baseUrl,settings.accessToken]);
-  const [entry,setEntry] = useState<{identity:string;value:Summary}>();
+  const partner=!!settings.apiToken;
+  const identity=JSON.stringify([settings.companyId,settings.baseUrl,settings.accessToken,partner]);
+  const [entry,setEntry]=useState<{identity:string;value:Summary|null}>();
   useEffect(()=>{
-    if (!enabled || !settings.accessToken || settings.apiToken || String(settings.companyId)==="1") return;
-    let cancelled = false;
-    const refresh = async () => {
-      try {
-        const res = await fetch(settings.baseUrl.replace(/\/+$/,"") + "/api/companies/" + encodeURIComponent(settings.companyId) + "/products",
-          { headers:{Authorization:"Bearer "+settings.accessToken},cache:"no-store",redirect:"error" });
-        if (!res.ok) return;
-        const value = await res.json();
-        if (!cancelled && typeof value?.analytics === "boolean" && typeof value.voice === "boolean") setEntry({identity,value});
-      } catch { /* The server enforces the current contract on each operation. */ }
+    if(!enabled || !settings.accessToken || String(settings.companyId)==="1"){
+      setEntry(undefined);
+      return;
+    }
+    let last:AbortController|undefined;
+    let closed=false;
+    const refresh=async()=>{
+      last?.abort();
+      const request=last=new AbortController();
+      const timer=window.setTimeout(()=>request.abort(),10000);
+      let value:Summary|null=null;
+      try{
+        const url=settings.baseUrl.replace(/\/+$/,"")+"/api/companies/"+encodeURIComponent(settings.companyId)+"/products";
+        const res=await fetch(url+(partner?"/reviews":""),{headers:{Authorization:"Bearer "+settings.accessToken},
+          cache:"no-store",redirect:"error",signal:request.signal});
+        if(res.ok){
+          const body=await res.json();
+          if(partner && typeof body?.autoQa==="boolean"){
+            value={companyId:Number(settings.companyId),version:0,status:"legacy",analytics:true,voice:false,
+              end:null,plan:"",addOns:{...noAddOns,autoQa:body.autoQa}};
+          }else if(!partner && typeof body?.analytics==="boolean" && typeof body.voice==="boolean" &&
+            typeof body.status==="string" && (body.addOns==null || keys.every(k=>typeof body.addOns[k]==="boolean"))){
+            value=body;
+          }
+        }
+      }catch{ /* Keep restricted controls off until a successful refresh. */ }
+      finally{window.clearTimeout(timer);}
+      if(!closed && last===request) setEntry(prev=>prev?.identity===identity && JSON.stringify(prev.value)===JSON.stringify(value)?
+        prev:{identity,value});
     };
+    const poll=()=>{if(!document.hidden)void refresh();};
     void refresh();
-    window.addEventListener("focus", refresh);
-    return ()=>{cancelled=true;window.removeEventListener("focus",refresh);};
-  },[enabled,identity,settings.apiToken]);
+    const interval=window.setInterval(poll,60000);
+    window.addEventListener("focus",refresh);
+    return ()=>{closed=true;last?.abort();window.clearInterval(interval);window.removeEventListener("focus",refresh);};
+  },[enabled,identity,partner]);
   return enabled && entry?.identity===identity ? entry.value : undefined;
 }
 

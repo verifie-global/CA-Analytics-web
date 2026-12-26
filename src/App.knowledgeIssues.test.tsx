@@ -28,6 +28,7 @@ function mount(options: { noMatches?: boolean; partner?: boolean; failFilter?: b
     const url = new URL(String(input));
     requests.push(url);
     const path = url.pathname;
+    if (path.endsWith("/products")) return Response.json({status:"legacy",analytics:true,voice:true,addOns:null});
     if (path === "/api/auth/me" || path === "/api/auth/token") return Response.json({ ...settings, permissions: { calls: "read", knowledgeChecks: "read", knowledgeBase: "read" } });
     if (path === base) {
       const only = url.searchParams.get("onlyKnowledgeIssues") === "true";

@@ -1,6 +1,6 @@
 import { PlatformPage, InvitationPage, usePlatformAccess, platformTitle } from "./PlatformPage";
 import { CustomerBilling, billingTitle, billingHelp } from "./Billing";
-import { useProducts, ProductNotice } from "./Subscriptions";
+import { useProducts, ProductNotice, noAddOns } from "./Subscriptions";
 import { DashboardPage } from "./DashboardPage";
 import { AlertsPage } from "./AlertsPage";
 import { AlertBell, AlertFilters, AlertMarkers, alertLabel, useAlertMarkers } from "./AlertLinks";
@@ -1698,7 +1698,7 @@ function App() {
   const [currentRoute, setCurrentRoute] = useState<AppRoute>(() =>
     getRouteFromPath(window.location.pathname, window.location.hash),
   );
-  const [settings, setSettings] = useState<AppSettings>(() => {
+  const [sessionSettings, setSettings] = useState<AppSettings>(() => {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (!saved) return defaultSettings;
 
@@ -1707,6 +1707,7 @@ function App() {
       return hydrateAuthIdentity({
         ...defaultSettings,
         ...parsed,
+        addOnAccess: undefined,
         apiToken: parsed.apiToken ?? parsed.token ?? "",
         accessToken: parsed.accessToken ?? "",
       });
@@ -1714,7 +1715,7 @@ function App() {
       return defaultSettings;
     }
   });
-  const [draftSettings, setDraftSettings] = useState<AppSettings>(settings);
+  const [draftSettings, setDraftSettings] = useState<AppSettings>(sessionSettings);
   const datasetWorkspaceRef = useRef<DatasetWorkspace | null>(null);
   const studioDirty = useRef(false);
   const { discard: leaveStudio, dialog: studioDialog, dismiss: dismissStudioDialog } = useStudioConfirm();
@@ -1728,7 +1729,7 @@ function App() {
     window.addEventListener("beforeunload", protectDatasetDrafts);
     return () => window.removeEventListener("beforeunload", protectDatasetDrafts);
   }, []);
-  const [filters, setFilters] = useState<CallFilters>(() => getDefaultFilters());
+  const [storedFilters, setFilters] = useState<CallFilters>(() => getDefaultFilters());
   const [calls, setCalls] = useState<CallSummary[]>([]);
   const [callsTotal, setCallsTotal] = useState<number | null>(null);
   const [callScoreSummary, setCallScoreSummary] = useState<CallScoreSummary | null>(null);
@@ -1758,19 +1759,24 @@ function App() {
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [isAuthorized, setIsAuthorized] = useState(false);
+  const productAccess = useProducts(sessionSettings, isAuthorized);
+  const needsProducts = String(sessionSettings.companyId) !== "1";
+  const modules = !needsProducts ? undefined : !productAccess?.analytics ? noAddOns : productAccess.addOns ?? undefined;
+  const settings = useMemo<AppSettings>(() => ({ ...sessionSettings, addOnAccess: modules }), [sessionSettings, modules]);
+  const accessKey = JSON.stringify(modules);
   const admin = isCompanyAdmin(settings);
   const customerCompany = Number(settings.companyId) > 1 && !settings.apiToken;
   const canViewBilling = customerCompany && admin;
-  const productAccess = useProducts(settings, isAuthorized);
   const platformAccess = usePlatformAccess(settings, isAuthorized && admin && String(settings.companyId) === "1");
-  const read = (key: string) => permits(settings, key, "read", productAccess?.addOns);
-  const write = (key: string) => permits(settings, key, "write", productAccess?.addOns);
+  const read = (key: string) => permits(settings, key);
+  const write = (key: string) => permits(settings, key, "write");
   const canSeeCalls = read("calls");
   const canReviewKnowledge = canSeeCalls && read("knowledgeChecks");
   const canOpenKnowledge = canReviewKnowledge || read("knowledgeBase");
   const canSeeDetails = canSeeCalls && read("calls.details");
   const canUpload = productAccess?.analytics !== false && write("calls.upload");
-  const canExportQa = read("exports.qa") && read("qaReviews");
+  const canSeeQa = read("qaReviews");
+  const canExportQa = read("exports.qa") && canSeeQa;
   const showQaEditor = read("qaProfile.editor");
   const showQaScoring = read("qaProfile.scoring");
   const canConfigureQa = showQaEditor || showQaScoring;
@@ -1781,6 +1787,20 @@ function App() {
     .some((stage) => read("processingSettings." + stage));
   const canManageStudio = productAccess?.voice !== false && read("agentStudio");
   const canSeeAlerts = canSeeCalls && read("alerts");
+  const filters = useMemo(() => {
+    const hideQa = !canSeeQa && (storedFilters.minQaScore || storedFilters.maxQaScore || storedFilters.dashboardMetric === "qa");
+    const hideAlerts = !canSeeAlerts && (storedFilters.alertStatus || storedFilters.alertSeverity || storedFilters.alertRuleId);
+    if (!hideQa && !hideAlerts && (canReviewKnowledge || !storedFilters.onlyKnowledgeIssues)) return storedFilters;
+    return {
+      ...storedFilters, page: 1, dashboardLabel: undefined, dashboardMetric: undefined,
+      ...(!canSeeQa && {minQaScore: "", maxQaScore: ""}),
+      ...(!canReviewKnowledge && {onlyKnowledgeIssues: false}),
+      ...(!canSeeAlerts && {alertStatus: undefined, alertSeverity: undefined, alertRuleId: undefined}),
+    };
+  }, [storedFilters, canSeeQa, canSeeAlerts, canReviewKnowledge]);
+  useEffect(() => {
+    if (filters !== storedFilters) setFilters(filters);
+  }, [filters, storedFilters]);
   const [alertId, setAlertId] = useState<number | undefined>(alertFromUrl);
   const [alertRevision, setAlertRevision] = useState(0);
   const alertSeek = useRef<{id:string; seconds:number} | null>(null);
@@ -1910,9 +1930,9 @@ function App() {
   };
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...settings, permissions: undefined }));
-    setDraftSettings(settings);
-  }, [settings]);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...sessionSettings, permissions: undefined, addOnAccess: undefined }));
+    setDraftSettings(sessionSettings);
+  }, [sessionSettings]);
 
   useEffect(() => {
     let cancelled = false;
@@ -3511,11 +3531,11 @@ function App() {
       label: "Agent Friendliness",
       summary: callScoreSummary?.agentFriendlinessScore,
     },
-    {
+    ...(canSeeQa ? [{
       label: "QA Score",
       summary: callScoreSummary?.qaScore,
       isQa: true,
-    },
+    }] : []),
   ];
   const canLoadNextCallsPage =
     callsTotal == null ? calls.length >= filters.pageSize : filters.page * filters.pageSize < callsTotal;
@@ -4050,18 +4070,24 @@ function App() {
         ) : null}
 
 
+      {needsProducts && productAccess===null && <div className="panel" role="status">
+        {locale==="hy"?"Ծառայությունների հասանելիությունը չհաջողվեց ստուգել։ Կրկին փորձեք՝ թարմացնելով էջը։":
+         locale==="ru"?"Не удалось проверить доступ к услугам. Обновите страницу.":
+         "Couldn’t verify access to add-ons. Refresh the page to try again."}
+      </div>}
       <main className="layout">
         {currentRoute === "platform" && platformAccess ? (
           <PlatformPage key={String(settings.userId)} settings={settings} locale={locale}
             access={platformAccess} onUnauthorized={handleUnauthorizedSession} />
         ) : !routeAllowed[currentRoute] ? (
+          needsProducts && productAccess===undefined ? <section role="status">{t("Loading...")}</section> :
           <section className="panel permission-denied" role="alert">
             <h1>{t("Permission denied")}</h1>
             {currentRoute === "billing" && customerCompany && <p>{billingHelp(locale)}</p>}
             {canSeeCalls && <button type="button" onClick={() => navigateTo("overview")}>{t("Return to dashboard")}</button>}
           </section>
         ) : currentRoute === "overview" ? (
-          <DashboardPage key={JSON.stringify([settings.baseUrl, settings.companyId, settings.userId, settings.permissions])}
+          <DashboardPage key={JSON.stringify([settings.baseUrl, settings.companyId, settings.userId, settings.permissions, modules])}
             settings={settings} onUnauthorized={handleUnauthorizedSession}
             onChurn={() => {
               window.history.pushState({}, "", "/alerts?tab=churn");
@@ -4153,7 +4179,7 @@ function App() {
             onSaveQaScoringSettings={handleSaveQaScoringSettings}
           />
           ) : currentRoute === "alerts" ? (
-            <AlertsPage key={alertId ?? "all"} settings={settings} initialId={alertId}
+            <AlertsPage key={accessKey+(alertId ?? "all")} settings={settings} initialId={alertId}
               onOpenCall={openAlertCall} onUnauthorized={handleUnauthorizedSession}
               onChange={() => setAlertRevision(v => v + 1)} />
         ) : currentRoute === "workflow-automations" ? (
@@ -4282,6 +4308,7 @@ function App() {
               <option value="negative">Negative</option>
             </select>
                 {canSeeAlerts && <AlertFilters settings={settings} filters={filters} update={updateCallFilters} />}
+            {canSeeQa && <>
             <input
               type="number"
               max={activeQaScoreMaximum}
@@ -4296,6 +4323,7 @@ function App() {
               onChange={(event) => updateCallFilters({ maxQaScore: event.target.value })}
               placeholder="Max QA score"
             />
+            </>}
             <MultiSelectDropdown
               label={t("Agent phones")}
               options={agentPhoneOptions}
@@ -4364,14 +4392,14 @@ function App() {
                     )}
                   </div>
                 ) : (
-                <div className={"calls-grid" + (canSeeAlerts ? " with-alerts" : "")} role="table" aria-label="Conversations">
+                <div className={"calls-grid" + (canSeeAlerts ? " with-alerts" : "") + (canSeeQa ? "" : " without-qa")} role="table" aria-label="Conversations">
                     <div className="calls-grid-header" role="row">
                       <span>Conversation</span>
                       <span>Agent</span>
                       <span>Status</span>
                       <span>Sentiment</span>
                       <span>CSAT Score</span>
-                      <span>QA Score</span>
+                      {canSeeQa && <span>QA Score</span>}
                     {canSeeAlerts && <span data-i18n-skip>{alertLabel(locale)}</span>}
                       <span>Language</span>
                       <span>Datetime</span>
@@ -4435,7 +4463,7 @@ function App() {
                                 </span>
                               )}
                             </span>
-                            <QaScoreBadge
+                            {canSeeQa && <QaScoreBadge
                               score={call.qaScore}
                               earnedPoints={call.qaEarnedPoints}
                               possiblePoints={call.qaPossiblePoints}
@@ -4444,7 +4472,7 @@ function App() {
                               notApplicableReason={call.qaNotApplicableReason}
                               maximumScore={activeQaScoreMaximum}
                               compact
-                            />
+                            />}
                           {canSeeAlerts && <AlertMarkers markers={alertMarkers} conversationId={call.conversationId} open={openAlert} />}
                             <span className="call-row-language">{call.language ?? "No language"}</span>
                             <span className="call-row-date">

@@ -27,6 +27,7 @@ it("shows saved points in the call list and QA panel without recalculating an in
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const path = new URL(String(input)).pathname;
     requests.push(path);
+    if (path.endsWith("/products")) return Response.json({status:"legacy",analytics:true,voice:true,addOns:null});
     if (path === "/api/auth/me") return Response.json(settings);
     if (path === calls) return Response.json({ items: [item], page: 1, pageSize: 10, total: 1 });
     if (path === calls + "/partial") return Response.json({
@@ -69,6 +70,7 @@ it("stops following a QA job on a call switch and keeps gateway markup out of th
   const jobs: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input)).pathname;
+    if (path.endsWith("/products")) return Response.json({status:"legacy",analytics:true,voice:true,addOns:null});
     if (path === "/api/auth/me") return Response.json(settings);
     if (path === callsPath) return Response.json({ items, page: 1, pageSize: 10, total: items.length });
     const call = items.find((item) => path === `${callsPath}/${item.conversationId}`);
@@ -127,6 +129,7 @@ async function startWithLostResponse(mode: "running" | "stale") {
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input)).pathname;
     const method = init?.method ?? "GET";
+    if (path.endsWith("/products")) return Response.json({status:"legacy",analytics:true,voice:true,addOns:null});
     if (path === "/api/auth/me") return Response.json(settings);
     if (path === "/api/companies/42/calls") {
       return Response.json({ items: [{ ...call, qaScore: saved.score }], page: 1, pageSize: 10, total: 1 });

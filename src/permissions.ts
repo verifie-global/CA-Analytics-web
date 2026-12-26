@@ -15,10 +15,11 @@ const partner: Permissions = {
 
 export function permits(session: AppSettings, component: string, action: "read" | "write" = "read",
   modules?:import("./AddOns").AddOnAccess | null) {
+  modules ??= session.addOnAccess;
   if (modules) {
-    if(component==="alerts.churn" && modules.churn===false)return false;
+    if(component==="alerts.churn" && !modules.churn)return false;
     const root=component.split(".")[0];
-    if ((root==="qaProfile" || root==="qaReviews" || component==="exports.qa") && !modules.autoQa) return false;
+    if ((root==="qaProfile" || root==="qaReviews" || component==="exports.qa" || component==="processingSettings.qaEvaluation") && !modules.autoQa) return false;
     if ((root==="knowledgeBase" || root==="knowledgeChecks") && !modules.knowledgeChecks) return false;
     if ((root==="alerts" || root==="workflows") && !modules[root]) return false;
   }

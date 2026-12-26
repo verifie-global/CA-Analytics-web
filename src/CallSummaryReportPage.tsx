@@ -1,4 +1,5 @@
 import { FormEvent, Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { permits } from "./permissions";
 import { fetchCallSummaryReport } from "./api";
 import { DEFAULT_QA_SCORE_MAXIMUM, formatQaScore } from "./qaDisplay";
 import type { AppSettings, CallSummaryReport, QaQuestion } from "./types";
@@ -104,6 +105,7 @@ export function CallSummaryReportPage({
   qaScoreMaximum?: number;
 }) {
   const { enumLabel } = useI18n();
+  const canSeeQa = permits(settings, "qaReviews");
   const [range, setRange] = useState<DateRange>(getInitialRange);
   const [report, setReport] = useState<CallSummaryReport | null>(null);
   const [loading, setLoading] = useState(true);
@@ -182,7 +184,7 @@ export function CallSummaryReportPage({
         <div className="section-heading">
           <p className="eyebrow">Reporting</p>
           <h2>Call summary</h2>
-          <p>Company-wide call, sentiment, and agent QA performance.</p>
+          {canSeeQa && <p>Company-wide call, sentiment, and agent QA performance.</p>}
         </div>
         <form className="report-range" onSubmit={handleApply}>
           <label>
@@ -230,11 +232,11 @@ export function CallSummaryReportPage({
           <div className="report-summary-grid">
             <article><span>Total calls</span><strong>{formatCount(report.totalCalls)}</strong></article>
             <article><span>Total calls duration</span><strong>{formatDuration(report.totalDurationSeconds)}</strong></article>
-            <article>
+            {canSeeQa && <><article>
               <span>Average QA score</span>
               <strong>{formatQaScore(report.averageQaScore, qaScoreMaximum)}</strong>
             </article>
-            <article><span>QA-scored calls</span><strong>{formatCount(report.qaScoredCallCount)}</strong></article>
+            <article><span>QA-scored calls</span><strong>{formatCount(report.qaScoredCallCount)}</strong></article></>}
             <article><span>Unknown sentiment calls</span><strong>{formatCount(report.unknownSentimentCount)}</strong></article>
           </div>
 
@@ -261,7 +263,7 @@ export function CallSummaryReportPage({
 
           <section className="report-card">
             <div className="report-card-heading">
-              <div><h3>Agent performance</h3><p>Call volume and the weakest QA question for each agent.</p></div>
+              <div><h3>Agent performance</h3>{canSeeQa && <p>Call volume and the weakest QA question for each agent.</p>}</div>
               <span>{formatCount(report.agents.length)} agents</span>
             </div>
             {report.agents.length === 0 ? (
@@ -271,12 +273,12 @@ export function CallSummaryReportPage({
                 <table className="report-table">
                   <thead><tr>
                     <th>Agent</th><th>External ID</th><th>Phone</th><th>Total calls</th>
-                    <th>QA-scored</th><th>Avg. QA</th><th>Weakest QA question</th>
-                    <th>Pass / fail</th><th>Avg. question score</th><th>QA details</th>
+                    {canSeeQa && <><th>QA-scored</th><th>Avg. QA</th><th>Weakest QA question</th>
+                    <th>Pass / fail</th><th>Avg. question score</th><th>QA details</th></>}
                   </tr></thead>
                   <tbody>
                     {report.agents.map((agent) => {
-                      const isExpanded = expandedAgents.has(agent.agentKey);
+                      const isExpanded = canSeeQa && expandedAgents.has(agent.agentKey);
                       const passedQuestions = agent.passedQuestions ?? [];
                       const notPassedQuestions = [...(agent.notPassedQuestions ?? [])].sort(
                         (left, right) => left.averageScorePercentage - right.averageScorePercentage,
@@ -289,7 +291,7 @@ export function CallSummaryReportPage({
                             <td data-label="External ID">{agent.agentExternalId?.trim() || EM_DASH}</td>
                             <td data-label="Phone">{agent.agentPhone?.trim() || EM_DASH}</td>
                             <td data-label="Total calls">{formatCount(agent.callCount)}</td>
-                            <td data-label="QA-scored">{formatCount(agent.qaScoredCallCount)}</td>
+                            {canSeeQa && <><td data-label="QA-scored">{formatCount(agent.qaScoredCallCount)}</td>
                             <td data-label="Avg. QA">
                               {formatQaScore(agent.averageQaScore, qaScoreMaximum)}
                             </td>
@@ -321,7 +323,7 @@ export function CallSummaryReportPage({
                               >
                                 {isExpanded ? "Hide" : "View"} <span aria-hidden="true">⌄</span>
                               </button>
-                            </td>
+                            </td></>}
                           </tr>
                           {isExpanded ? (
                             <tr className="agent-qa-details-row">
