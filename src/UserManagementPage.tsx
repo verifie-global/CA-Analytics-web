@@ -12,6 +12,7 @@ import {
 import type { AppSettings, CompanyAgent, CompanyUser, LocaleCode } from "./types";
 import { getIntlLocale, useI18n } from "./i18n";
 import "./userManagement.css";
+import { Invitations } from "./Invitations";
 
 type Props = {
   settings: AppSettings;
@@ -93,6 +94,8 @@ export function UserManagementPage({ settings, onUnauthorized }: Props) {
   useEffect(() => { void load(); }, [load]);
 
   const admin = isCompanyAdmin(settings);
+  const [inbox,setInbox]=useState(false);
+  const [compose,setCompose]=useState(false);
   const canWrite = permits(settings, "users", "write");
   const currentUserId = String(settings.userId ?? "");
   const openEdit = (user: CompanyUser) => {
@@ -189,8 +192,17 @@ export function UserManagementPage({ settings, onUnauthorized }: Props) {
     <section className="panel user-management">
       <div className="section-heading user-management-heading">
         <div><h1>User Management</h1><p>Create users, control access, and assign visible agents.</p></div>
-        {canWrite && <button type="button" onClick={() => setEditor(emptyEditor(locale))}>Create user</button>}
+        {admin && canWrite ? <div className="iv-tools">
+          <button type="button" onClick={()=>setCompose(true)}>✉ {locale==="hy"?"Հրավիրել օգտատեր":locale==="ru"?"Пригласить пользователя":"Invite user"}</button>
+          <details><summary aria-label="More actions">•••</summary><button type="button" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");setEditor(emptyEditor(locale))}}>Create user</button></details>
+        </div> : canWrite && <button type="button" onClick={() => setEditor(emptyEditor(locale))}>Create user</button>}
       </div>
+      {admin && <div className="iv-tabs">
+        <button aria-pressed={!inbox} onClick={()=>setInbox(false)}>{locale==="hy"?"Օգտատերեր":locale==="ru"?"Пользователи":"Users"}</button>
+        <button aria-pressed={inbox} onClick={()=>setInbox(true)}>{locale==="hy"?"Հրավերներ":locale==="ru"?"Приглашения":"Invitations"}</button>
+      </div>}
+      {admin && (inbox || compose) && <Invitations key={JSON.stringify([settings.baseUrl,settings.companyId,settings.userId])} settings={settings} composing={compose} close={(sent)=>{setCompose(false);if(sent)setInbox(true)}}/>}
+      {(!admin || !inbox) && <>
       <div className="assignment-notice" role="note">
         Users with no assigned agents cannot see any call data. Admin users automatically have unrestricted access.
       </div>
@@ -266,6 +278,7 @@ export function UserManagementPage({ settings, onUnauthorized }: Props) {
           </table>
         </div>}
 
+      </>}
       {editor ? <div className="modal-backdrop" role="presentation">
         <section className="modal-card user-modal" role="dialog" aria-modal="true" aria-labelledby="user-editor-title">
           <div className="modal-heading"><h2 id="user-editor-title">{editor.mode === "create" ? "Create user" : "Edit user"}</h2><button type="button" className="modal-close" onClick={() => setEditor(null)} aria-label="Close">×</button></div>

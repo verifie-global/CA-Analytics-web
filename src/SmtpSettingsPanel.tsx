@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useI18n } from "./i18n";
-import { permits } from "./permissions";
+import { InvitationSettings } from "./InvitationSettings";
+import { isCompanyAdmin, permits } from "./permissions";
 import { useStudioConfirm } from "./useStudioConfirm";
 import type { AppSettings } from "./types";
 import {
@@ -251,5 +252,6 @@ function MailForm({settings, onUnauthorized, write}: Props & {write: boolean}) {
         </button>}
       </div>
     </section>}
+    {write && isCompanyAdmin(settings) && <InvitationSettings settings={settings}/>}
   </div>;
 }

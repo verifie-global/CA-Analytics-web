@@ -1,0 +1,31 @@
+.iv-line,.iv-tools,.iv-tabs{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.iv-line{justify-content:space-between;margin:14px 0}
+.iv-tools details{position:relative}
+.iv-tools summary,.iv-tabs button{cursor:pointer;background:white;color:#485371;border:1px solid #e0e5ef;border-radius:10px;padding:10px 14px;list-style:none}
+.iv-tools details button{position:absolute;z-index:5;right:0;top:100%;white-space:nowrap}
+.iv-tabs{margin:14px 0 20px;gap:6px}
+.iv-tabs button[aria-pressed=true]{background:#eeefff;color:#4539b4;border-color:#c8c6ff}
+.iv-entry{min-height:100dvh;display:grid;place-items:center;background:linear-gradient(135deg,#eeefff,#f9fafc 56%,#edf6ff);padding:20px}
+.iv-entry .iv-card{max-width:460px;border-top:5px solid #5146cc;box-shadow:0 16px 60px #26285316}
+.iv-entry strong{font-size:22px}.iv-entry img{max-width:120px;max-height:58px}.iv-entry meter{width:100%}
+.iv-card,.iv .modal-card.iv-card{background:white;border-radius:18px;padding:24px;width:min(660px,95vw);max-height:92dvh;overflow:auto;color:#202844;box-sizing:border-box}
+.iv-card :is(h1,h2),.iv h2{margin:0;font-size:21px}
+.iv-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;border:0;padding:0;margin:18px 0;min-width:0}
+.iv-fields .wide{grid-column:1/-1}
+.iv-fields label,.iv-entry label{display:grid;gap:7px;align-content:center;font-weight:600;font-size:13px;color:#454f6b}
+.iv-entry label{margin:16px 0}
+:is(.iv-fields,.iv-entry) :is(input:not([type=checkbox]),textarea,select){width:100%;min-width:0;box-sizing:border-box;min-height:41px;padding:9px 12px;border:1px solid #d8deeb;background:#fff;border-radius:9px;color:#202844;font:inherit}
+.iv-entry .iv-line select{width:auto}
+.iv-fields .iv-check,.iv-entry .iv-check{display:flex;align-items:center;gap:9px}
+.iv-check input[type=checkbox]{width:17px;height:17px;accent-color:#5146cc}
+.iv-card iframe{width:100%;height:400px;border:none;margin-top:12px}
+.iv-scroll{overflow:auto}.iv-scroll table{width:100%;text-align:left;border-collapse:collapse;font-size:13px}
+.iv-scroll :is(th,td){padding:14px 10px;border-bottom:1px solid #e7eaf2}
+.iv-scroll small{display:block;margin-top:4px;color:#66728a}
+.iv-scroll td button{font-size:12px;padding:6px 10px;margin:0 5px 5px 0}
+.iv-state{display:inline-block;padding:5px 10px;border-radius:12px;background:#eff2f7;color:#45536c}
+.iv-state.pending{background:#fff5d9;color:#875006}.iv-state.accepted{background:#ddf8ee;color:#10654a}.iv-state.failed,.iv-state.expired{background:#ffebea;color:#a32a32}
+.iv-notice,.iv-roster:not(:empty){padding:14px;border-radius:10px;background:#eff4ff;max-height:160px;overflow:auto;white-space:pre-line;overflow-wrap:anywhere;margin:12px 0}
+.iv-prefs{padding:20px;background:white;border:1px solid #e1e6ef;border-radius:14px}
+.iv-prefs summary,.iv summary{cursor:pointer;font-weight:600}
+@media(max-width:620px){.iv-fields{grid-template-columns:1fr}.iv .modal-card.iv-card,.iv-entry .iv-card{padding:16px}.iv-entry{padding:8px}}
