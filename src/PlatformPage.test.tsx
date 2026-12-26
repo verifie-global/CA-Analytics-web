@@ -62,6 +62,55 @@ it("requires MFA before showing a directory, protects the operator and locks aga
   expect(screen.getByText("Unlock")).toBeTruthy();
 });
 
+it("keeps owner actions scoped to the chosen company and asks before changing status", async ({onTestFinished}) => {
+  // jsdom does not implement native modal dialogs.
+  const dialog = HTMLDialogElement.prototype;
+  const {showModal, close} = dialog;
+  dialog.showModal = function () { this.open = true; };
+  dialog.close = function () { this.open = false; };
+  onTestFinished(() => {
+    Object.assign(dialog, {showModal, close});
+    history.replaceState({},"","/");
+  });
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith("/unlock")) return Response.json({ proof: "session", expiresAt: new Date(Date.now()+900000).toISOString() });
+    if (init.method !== "GET") throw Error("Unexpected write");
+    if (url.endsWith("/directory")) return Response.json({ actorId: 7, role: "Owner", companies: [
+      { id:2, name:"North", isActive:true, users:2, admins:1, createdAt:"2026-01-02" },
+      { id:3, name:"South", isActive:false, users:1, admins:1, createdAt:"2026-01-03" }
+    ] });
+    if (url.endsWith("/companies/2/members")) return Response.json({users:[],invitations:[],groups:[]});
+    throw Error("Unexpected request");
+  });
+  vi.stubGlobal("fetch",fetch);
+  render(<PlatformPage settings={settings} locale="en" access={{allowed:true,role:"Owner",enrolled:true}} onUnauthorized={vi.fn()}/>);
+  fireEvent.change(screen.getByLabelText("6-digit code"), {target:{value:"123456"}});
+  fireEvent.click(screen.getByText("Unlock"));
+  const north = await screen.findByRole("button",{name:"Actions · North"});
+  const south = screen.getByRole("button",{name:"Actions · South"});
+  fireEvent.click(south);
+  expect(screen.getByRole("button",{name:"Restore"})).toBeTruthy();
+  expect(screen.queryByRole("button",{name:"Suspend"})).toBeNull();
+  fireEvent.pointerDown(north);
+  fireEvent.click(north);
+  expect(south.getAttribute("aria-expanded")).toBe("false");
+  const menu = () => within(screen.getByRole("group",{name:"Actions · North"}));
+  expect(menu().getAllByRole("button").map(button=>button.textContent)).toEqual(["Rename","Users","Suspend"]);
+  fireEvent.click(menu().getByText("Rename"));
+  expect(north.getAttribute("aria-expanded")).toBe("false");
+  expect(within(screen.getByRole("dialog")).getByDisplayValue("North")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Close"}));
+  fireEvent.click(north);
+  fireEvent.click(menu().getByText("Suspend"));
+  expect(within(screen.getByRole("dialog")).getByText("North · #2")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Close"}));
+  expect(fetch).toHaveBeenCalledTimes(2);
+  fireEvent.click(north);
+  fireEvent.click(menu().getByText("Users"));
+  await screen.findByText("Company users · 0");
+  expect(location.search).toContain("company=2");
+});
+
 it("accepts an invitation without an existing user session",async () => {
   const fetch = vi.fn(async (_url: string, init: RequestInit) => {
     expect(init.body).toContain("invitation");

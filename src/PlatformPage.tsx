@@ -24,12 +24,12 @@ const glyphs = {
   mail: "M3 5h18v14H3zM3 6l9 7 9-7",
   pause: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM10 9v6m4-6v6",
   restore: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM8 12l3 3 5-6",
-  more: "M5 12h.01M12 12h.01M19 12h.01"
+  menu: "M3 6h18M3 12h18M3 18h18"
 };
 
 function Icon({name}:{name:keyof typeof glyphs}) {
   return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth={name==="more"?3.5:1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={glyphs[name]}/>
   </svg>;
 }
@@ -61,7 +61,7 @@ function CompanyActions({label,busy,children}:{label:string;busy:boolean;childre
       onClick={e=>{
         const rect = e.currentTarget.getBoundingClientRect();
         setPlacement(placement ? undefined : window.innerHeight-rect.bottom<200 && rect.top>200 ? "above" : "below");
-      }}><Icon name="more"/></button>
+      }}><Icon name="menu"/></button>
     {placement&&<div role="group" aria-label={label} className={"aw-pop " + placement}
       onClick={e=>{ if ((e.target as Element).closest("button")) setPlacement(undefined); }}>
       {children}

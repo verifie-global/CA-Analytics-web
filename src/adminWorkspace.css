@@ -133,16 +133,32 @@
 .pa .aw-row-tools {display:flex;align-items:center;gap:.35rem;justify-content:flex-end}
 .pa .aw-directory .aw-row-tools button {background:none;font:500 .83rem/1.4 var(--aw-ui);padding:.4rem .45rem;gap:.35rem;border-radius:8px}
 .pa .aw-directory button.aw-open {white-space:nowrap;color:var(--blue-ink);font-weight:600}
-.pa .aw-directory .aw-row-tools button:hover:enabled,.pa .aw-directory .aw-more>button[aria-expanded=true] {background:var(--blue-row);color:var(--blue-ink)}
+.pa .aw-directory .aw-row-tools button:hover:enabled {background:var(--blue-row);color:var(--blue-ink)}
 .pa .aw-more {position:relative;flex:none}
-.pa .aw-directory .aw-more>button {width:34px;color:var(--console-muted)}
-.pa .aw-pop {
-  position:absolute;z-index:5;right:0;top:calc(100% + 4px);width:max-content;min-width:10rem;max-width:min(18rem,80cqi);
-  display:grid;padding:.3rem;border:1px solid var(--line);border-radius:12px;background:var(--panel);
-  box-shadow:0 4px 10px #1728460b,0 12px 32px #1728461c
+.pa .aw-directory .aw-more>button {
+  width:36px;min-height:36px;padding:0;border:1px solid var(--line-strong);
+  background:var(--panel);color:var(--ink-soft);border-radius:10px
 }
-.pa .aw-pop.above {top:auto;bottom:calc(100% + 4px)}
-.pa .aw-directory .aw-pop button {justify-content:flex-start;text-align:left;color:var(--ink-soft);padding:.5rem .65rem;gap:.65rem;min-height:36px}
+.pa .aw-directory .aw-more>button:is(:hover:enabled,[aria-expanded=true]) {
+  border-color:var(--blue-tint);background:var(--blue-row);color:var(--blue-ink)
+}
+.pa .aw-directory .aw-more svg {width:18px;height:18px}
+.pa .aw-directory .aw-more button:focus-visible {outline:2px solid var(--blue);outline-offset:1px}
+.pa .aw-pop {
+  position:absolute;z-index:5;right:0;top:calc(100% + 6px);width:max-content;min-width:min(12rem,80cqi);max-width:min(18rem,80cqi);
+  display:grid;gap:2px;padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--panel);
+  box-shadow:0 3px 6px #1728460a,0 12px 30px #1728461f
+}
+.pa .aw-pop.above {top:auto;bottom:calc(100% + 6px)}
+.pa .aw-directory .aw-pop button {
+  justify-content:flex-start;text-align:left;color:var(--ink-soft);font-size:.875rem;
+  padding:.5rem .75rem;gap:.75rem;min-height:40px;overflow-wrap:anywhere
+}
+.pa .aw-directory .aw-pop button:not(:hover,:focus-visible,.pa-danger) svg {color:var(--console-muted)}
+.pa .aw-directory .aw-pop button:last-child {position:relative;margin-top:8px}
+.pa .aw-directory .aw-pop button:last-child::before {
+  content:"";position:absolute;top:-6px;left:6px;right:6px;height:1px;background:var(--line);pointer-events:none
+}
 .pa .aw-directory .aw-pop button.pa-danger {color:#b33143}
 .pa .aw-directory .aw-pop button.pa-danger:hover:enabled {color:#a42f3a;background:#fff1f1}
 .pa .aw-empty {padding:2rem;text-align:center}
@@ -195,7 +211,7 @@
   .pa .aw-directory table tbody tr td[data-label]:not(.aw-people,.aw-date) {grid-area:2/2;text-align:right;max-width:42cqi}
   .pa .aw-directory td[data-label]::before {content:attr(data-label) " ";font-size:.75rem;color:var(--console-muted)}
   .pa .aw-directory .aw-company {gap:.55rem}
-  .pa .aw-directory .aw-pop button {min-height:40px}
+  .pa .aw-directory .aw-more>button {width:40px;min-height:40px}
 }
 @container (max-width:34rem) {
   .pa .aw-controls .aw-local {width:100%}
