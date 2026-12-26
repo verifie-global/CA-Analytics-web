@@ -1791,7 +1791,7 @@ function App() {
   const canOpenQaWizard = showQaEditor && showQaScoring && read("qaProfile.wizard");
   const canManageQaScore = write("qaReviews.corrections");
   const canRunRecalculation = productAccess?.analytics !== false && write("qaReviews.recalculation");
-  const canManageProcessing = read("smtpSettings") || ["stt", "diarization", "redaction", "asrCorrection", "qaEvaluation", "analysis"]
+  const canManageProcessing = read("smtpSettings") || read("smsSettings") || ["stt", "diarization", "redaction", "asrCorrection", "qaEvaluation", "analysis"]
     .some((stage) => read("processingSettings." + stage));
   const canManageStudio = productAccess?.voice !== false && read("agentStudio");
   const canSeeAlerts = canSeeCalls && read("alerts");

@@ -5,7 +5,7 @@ export const channels = ["email", "sms", "push"] as const;
 export type Channel = typeof channels[number];
 export type Integrations = {
   mailReady: boolean; smsReady: boolean; pushReady: boolean; s3Ready: boolean;
-  smsProviders?: string[]; pushProviders?: string[];
+  smsProviders?: string[]; pushProviders?: string[]; defaultSmsProvider?: string | null;
 };
 export function providerNames(config: Integrations, channel: Channel) {
   if (!canDeliver(config, channel)) return [];
