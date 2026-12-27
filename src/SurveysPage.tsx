@@ -154,7 +154,7 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
   const { locale } = useI18n();
   const t = surveyMessages(locale);
   const [session] = useState(settings);
-  const [analytics, setAnalytics] = useState(false);
+  const [analytics, setAnalytics] = useState(() => new URLSearchParams(window.location.search).get("tab") === "analytics");
   const unauthorized = useRef(onUnauthorized);
   unauthorized.current = onUnauthorized;
   const [filter, setFilter] = useState<SurveyFilter>({ status: "draft", page: 1, q: "" });
@@ -199,6 +199,15 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
     setNotice(undefined);
     setFilter({ ...filter, ...next });
   }
+  function showList(status: SurveyFilter["status"]) {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("tab") === "analytics") {
+      for (const key of ["tab", "from", "to"]) url.searchParams.delete(key);
+      window.history.replaceState(window.history.state, "", url);
+    }
+    setAnalytics(false);
+    change({ status, page: 1 });
+  }
   function clearSearch() {
     setSearch("");
     change({ q: "", page: 1 });
@@ -233,7 +242,7 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
     <nav className="ac-tabs" aria-label={t("title")}>
       {(["draft", "archived"] as const).map(status =>
         <button key={status} aria-current={!analytics && status === filter.status ? "page" : undefined}
-          onClick={() => { setAnalytics(false); change({ status, page: 1 }); }}>{t(status === "draft" ? "drafts" : "archived")}</button>)}
+          onClick={() => showList(status)}>{t(status === "draft" ? "drafts" : "archived")}</button>)}
       <button aria-current={analytics ? "page" : undefined} onClick={() => {
         setData(undefined);
         setNotice(undefined);

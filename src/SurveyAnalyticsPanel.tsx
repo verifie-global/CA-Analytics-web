@@ -16,6 +16,17 @@ type Props = { settings: AppSettings; onUnauthorized: () => void };
 const defaults = (): AnalyticsFilters => ({ ...recentPeriod(30), surveyId: "", version: "", channel: "" });
 const periods = [[7, "week"], [30, "month"], [90, "quarter"], [365, "year"]] as const;
 
+function startingFilters(): AnalyticsFilters {
+  const query = new URLSearchParams(window.location.search);
+  const from = query.get("from"), to = query.get("to");
+  const validDate = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+    Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
+  if (query.get("tab") !== "analytics" || !from || !to || !validDate(from) || !validDate(to) ||
+      from < "2000-01-01" || from > to || to > recentPeriod(1).to ||
+      Date.parse(to) - Date.parse(from) >= 366 * 86400000) return defaults();
+  return { ...defaults(), from, to };
+}
+
 export default function SurveyAnalyticsPanel({ settings, onUnauthorized }: Props) {
   const { locale, intlLocale } = useI18n();
   const common = surveyMessages(locale);
@@ -23,8 +34,14 @@ export default function SurveyAnalyticsPanel({ settings, onUnauthorized }: Props
   const campaign = campaignMessages(locale);
   const channels = permits(settings, "surveyCampaigns");
   const feedback = permits(settings, "surveyFeedback") && permits(settings, "surveyResponses");
-  const [scope, setScope] = useState(defaults);
-  const [period, setPeriod] = useState("30");
+  const [scope, setScope] = useState(startingFilters);
+  const [period, setPeriod] = useState(() => {
+    const preset = periods.find(([days]) => {
+      const range = recentPeriod(days);
+      return range.from === scope.from && range.to === scope.to;
+    });
+    return preset ? String(preset[0]) : "custom";
+  });
   const [dates, setDates] = useState({ from: scope.from, to: scope.to });
   const [options, setOptions] = useState<SurveyAnalytics["options"]>([]);
   const [data, setData] = useState<SurveyAnalytics>();

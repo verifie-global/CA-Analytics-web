@@ -1,4 +1,8 @@
 const words:Record<string,[string,string,string]>={
+  surveyAnalytics:["Survey analytics","Հարցումների վերլուծություն","Аналитика опросов"],
+  surveyReport:["View report","Դիտել հաշվետվությունը","Открыть отчёт"],
+  surveyScope:["All surveys by link issue date","Բոլոր հարցումներն ըստ հղման ստեղծման ամսաթվի","Все опросы по дате создания ссылки"],
+  surveyAll:["Company-wide · Call filters do not apply","Ամբողջ ընկերություն · Զանգերի զտիչները չեն կիրառվում","Вся компания · Фильтры звонков не применяются"],
   briefing:["AI executive briefing","Ամփոփագիր ղեկավարի համար (AI)","ИИ-сводка для руководителя"],
   emerging:["Emerging topics","Աճող թեմաներ","Растущие темы"],
   anomalies:["Anomaly detection","Շեղումների հայտնաբերում","Выявление аномалий"],

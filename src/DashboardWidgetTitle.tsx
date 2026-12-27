@@ -1,4 +1,5 @@
 const icons = {
+  surveys: "M9 5H5v16h14V5h-4M9 3h6v4H9zM8 13l3 3 5-5",
   emerging: "M3 18l7-7 4 4 7-9m-7 0h7v7",
   anomalies: "M2 12h5l3-9 4 18 3-9h5",
   topics: "M5 3h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-6 4V5a2 2 0 0 1 2-2ZM7 8h10M7 13h6",
