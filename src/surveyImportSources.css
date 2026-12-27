@@ -28,3 +28,43 @@
   .sc-import .sc-question { padding: .8rem; }
   .sc-import .sv-actions button { flex: 1 1 8rem; min-height: 2.65rem; }
 }
+
+.sv-shared-sources .si-scope {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-self: start;
+  max-width: 100%;
+  gap: .2rem;
+  padding: .25rem;
+  background: var(--surface-alt);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.sv-shared-sources .si-scope button {
+  flex: 1 0 auto;
+  max-width: 100%;
+  white-space: normal;
+  padding: .55rem .9rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--console-muted, #536075);
+  font-size: .875rem;
+  font-weight: 500;
+}
+.sv-shared-sources .si-scope button:hover { color: var(--blue-ink); }
+.sv-shared-sources .si-scope button[aria-pressed="true"] {
+  background: var(--panel);
+  color: var(--blue-ink);
+  border-color: var(--line);
+  font-weight: 600;
+}
+.si-survey-picker {
+  display: grid;
+  grid-template-columns: minmax(9rem, 1fr) minmax(0, 3fr);
+  gap: .8rem 1rem;
+  align-items: end;
+}
+@container (max-width: 35rem) {
+  .si-survey-picker { grid-template-columns: minmax(0, 1fr); }
+}

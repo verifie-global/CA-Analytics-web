@@ -15,7 +15,7 @@ import "./surveys.css";
 
 const SurveyLinkManagement = lazy(() => import("./SurveyLinkManagement"));
 const SurveyDesigner = lazy(() => import("./SurveyDesigner"));
-const SharedSources = lazy(() => import("./NpsIntegrations").then(m => ({ default: m.NpsIntegrations })));
+const SurveyImportWorkspace = lazy(() => import("./SurveyImportWorkspace"));
 const SurveyImportMonitor = lazy(() => import("./SurveyImportMonitor"));
 const SurveyAnalyticsPanel = lazy(() => import("./SurveyAnalyticsPanel"));
 const SurveyCollection = lazy(() => import("./SurveyCollection").then(m => ({ default: m.SurveyCollection })));
@@ -316,7 +316,7 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
     {panel === "customers" && monitor ? <SurveyCustomers settings={session} /> :
       panel === "sources" && monitor ? <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <div className="sc-dialog sc-campaign sv-shared-sources">
-        <SharedSources settings={session} onUnauthorized={onUnauthorized} onDirty={markSource} onSaving={setSavingSource}
+        <SurveyImportWorkspace settings={session} onUnauthorized={onUnauthorized} onDirty={markSource} onSaving={setSavingSource}
           write={write && permits(session, "surveyCampaigns", "write") && !!session.userId && !session.apiToken} />
       </div>
     </Suspense> : panel === "imports" && monitor ? <Suspense fallback={<p role="status">{t("loading")}</p>}>
