@@ -1,0 +1,20 @@
+name: Link management checks
+on:
+  push:
+    branches: ['checks/manage-survey-links-label-261227']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm test -- src/SurveyLinkManagement.test.tsx src/SurveyCollection.test.tsx src/SurveysPage.test.tsx src/SurveyCampaign.test.tsx src/SurveyAnalytics.test.tsx --maxWorkers=2 --testTimeout=20000
