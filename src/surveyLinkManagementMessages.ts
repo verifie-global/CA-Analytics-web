@@ -3,6 +3,7 @@ import type { LocaleCode } from "./types";
 const messages = {
   clearSelection: ["Clear selection", "Հանել ընտրությունը", "Снять выделение"],
   title: ["Link management", "Հղումների կառավարում", "Управление ссылками"],
+  backToSurveys: ["Back to surveys", "Վերադառնալ հարցումներին", "К списку опросов"],
   back: ["Back to links", "Վերադառնալ հղումներին", "К списку ссылок"],
   total: ["All links", "Բոլոր հղումները", "Все ссылки"],
   status: ["Status", "Կարգավիճակ", "Статус"],

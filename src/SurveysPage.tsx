@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "rea
 import { useI18n } from "./i18n";
 import { permits } from "./permissions";
 import { surveyMessages, type SurveyText } from "./surveyMessages";
+import { collectionMessages } from "./surveyCollectionMessages";
 import {
   changeSurveyStatus, getSurveys, saveSurvey, surveyPageSize,
   type Survey, type SurveyDraft, type SurveyFilter, type SurveyList,
@@ -9,6 +10,7 @@ import {
 import type { AppSettings, LocaleCode } from "./types";
 import "./surveys.css";
 
+const SurveyLinkManagement = lazy(() => import("./SurveyLinkManagement"));
 const SurveyDesigner = lazy(() => import("./SurveyDesigner"));
 const SurveyAnalyticsPanel = lazy(() => import("./SurveyAnalyticsPanel"));
 const SurveyCollection = lazy(() => import("./SurveyCollection").then(m => ({ default: m.SurveyCollection })));
@@ -19,6 +21,7 @@ type Selection =
   | { mode: "edit" | "details" | "status"; item: Survey };
 
 const paths = {
+  link: "M10 14l4-4m-1-4 2-2a4.3 4.3 0 0 1 6 6l-4 4a4.3 4.3 0 0 1-6 0m2-4a4.3 4.3 0 0 0-6 0l-4 4a4.3 4.3 0 1 0 6 6l2-2",
   results: "M4 4v16h16M9 15v-4m5 4V5m5 10V8",
   design: "M4 4h16v16H4zM9 4v16M12 9h5M12 13h4",
   survey: "M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M9 3h6v4H9zM8 13l2 2 5-5M8 18h8",
@@ -153,6 +156,7 @@ export function SurveysPage(props: Props) {
 function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & { write: boolean }) {
   const { locale } = useI18n();
   const t = surveyMessages(locale);
+  const manageLinks = collectionMessages(locale)("viewAllLinks");
   const [session] = useState(settings);
   const [analytics, setAnalytics] = useState(() => new URLSearchParams(window.location.search).get("tab") === "analytics");
   const unauthorized = useRef(onUnauthorized);
@@ -166,9 +170,12 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
   const [designId, setDesignId] = useState<string>();
   const [collectionId, setCollectionId] = useState<string>();
   const [managing, setManaging] = useState(false);
+  const [linkSurvey, setLinkSurvey] = useState<Survey>();
+  const returningTo = useRef<string | null>(null);
   const drafts = filter.status === "draft";
 
   function denied(status: number) {
+    setLinkSurvey(undefined);
     setManaging(false);
     setCollectionId(undefined);
     setDesignId(undefined);
@@ -222,6 +229,13 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
       setFilter({ page: 1, status: "draft", q: "" });
     } else setFilter({ ...filter });
   }
+  // Direct entry uses the list row. Only the popup needs the design and translations.
+  if (linkSurvey) return <Suspense fallback={<p role="status">{t("loading")}</p>}>
+    <SurveyLinkManagement settings={session} id={linkSurvey.id} name={linkSurvey.name}
+      editable={write && linkSurvey.status === "draft"} onDenied={denied} backTo="surveys"
+      onBack={() => { returningTo.current = linkSurvey.id; setLinkSurvey(undefined); }} />
+  </Suspense>;
+
   const start = (filter.page - 1) * surveyPageSize;
   const loading = !data && !error;
   const create = <button className="small-button button-with-icon" style={{ color: "#fff", backgroundColor: "var(--ink)" }}
@@ -296,21 +310,34 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
             {item.description && <p>{item.description}</p>}</td>
           <td><span className="sv-language">{t(item.defaultLanguage)}</span></td>
           <td><When value={item.updatedAt} /></td>
-          <td><div className="sv-actions">
-            <button className="secondary-button small-button button-with-icon sv-design-button"
-              onClick={() => setDesignId(item.id)}>
-              <Icon name="design" />{t(write && drafts ? "design" : "questions")}
-            </button>
-            <button className="secondary-button small-button button-with-icon" onClick={() => setCollectionId(item.id)}>
-              <Icon name="results" />{t("collection")}
-            </button>
-            {write && drafts && <button className="secondary-button small-button sv-compact" aria-label={t("edit")}
-              title={t("edit")} onClick={() => setSelection({ mode: "edit", item })}><Icon name="edit" /></button>}
-            {write && <button className="secondary-button small-button sv-compact"
-              title={t(drafts ? "archive" : "restore")} aria-label={t(drafts ? "archive" : "restore")}
-              onClick={() => setSelection({ mode: "status", item })}>
-              <Icon name={drafts ? "archive" : "restore"} />
-            </button>}
+          <td><div className="sv-row-actions">
+            <div className="sv-actions">
+              <button className="secondary-button small-button button-with-icon sv-design-button"
+                onClick={() => setDesignId(item.id)}>
+                <Icon name="design" />{t(write && drafts ? "design" : "questions")}
+              </button>
+              <button className="secondary-button small-button button-with-icon" onClick={() => setCollectionId(item.id)}>
+                <Icon name="results" />{t("collection")}
+              </button>
+            </div>
+            <div className="sv-actions">
+              <button className="secondary-button small-button button-with-icon" onClick={() => setLinkSurvey(item)}
+                ref={node => {
+                  if (node && returningTo.current === item.id) {
+                    returningTo.current = null;
+                    node.focus();
+                  }
+                }}>
+                <Icon name="link" />{manageLinks}
+              </button>
+              {write && drafts && <button className="secondary-button small-button sv-compact" aria-label={t("edit")}
+                title={t("edit")} onClick={() => setSelection({ mode: "edit", item })}><Icon name="edit" /></button>}
+              {write && <button className="secondary-button small-button sv-compact"
+                title={t(drafts ? "archive" : "restore")} aria-label={t(drafts ? "archive" : "restore")}
+                onClick={() => setSelection({ mode: "status", item })}>
+                <Icon name={drafts ? "archive" : "restore"} />
+              </button>}
+            </div>
           </div></td>
         </tr>)}</tbody>
       </table>

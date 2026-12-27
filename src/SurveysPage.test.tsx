@@ -30,6 +30,68 @@ const query = () => api.mock.calls.at(-1)?.[3];
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 describe("Survey workspace", () => {
+  const activeLink = {
+    id: "01234567-aaaa-4000-bbbb-111111111111", version: 3, status: "active",
+    createdAt: survey.createdAt, expiresAt: survey.updatedAt, submittedAt: null,
+  };
+  const links = {
+    items: [activeLink], total: 1, currentVersion: 3, versions: [3],
+    summary: { total: 1, active: 1, expired: 0, submitted: 0, revoked: 0 },
+  };
+
+  it("opens the selected row directly for readers and returns to its filtered list", async () => {
+    const second = { ...survey, id: "bc8afcc0-aaaa-4000-bbbb-111111111111", name: "Counter follow-up" };
+    const list = { items: [survey, second], total: 2 };
+    api.mockResolvedValueOnce(page).mockResolvedValueOnce(list).mockResolvedValueOnce(links);
+    render(<SurveysPage {...props} settings={{ ...settings, permissions: { surveys: "read" } }} />);
+    await screen.findByText(survey.name);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Counter" } });
+    click("Search surveys");
+    const target = await screen.findByRole("row", { name: /Counter follow-up/ });
+    fireEvent.click(within(target).getByRole("button", { name: "Manage survey links" }));
+    await screen.findByRole("table", { name: "Link management" }, { timeout: 8000 });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Revoke / })).toBeNull();
+    expect(screen.getByText(second.name)).toBeTruthy();
+    expect(api.mock.calls.map(call => call[1])).toEqual([root, root, root + "/" + second.id + "/links/manage"]);
+    click("Back to surveys");
+    const restored = await screen.findByRole("row", { name: /Counter follow-up/ });
+    expect(document.activeElement).toBe(within(restored).getByRole("button", { name: "Manage survey links" }));
+    expect(screen.getByDisplayValue("Counter")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mutations()).toEqual([]);
+  });
+
+  it("keeps archived links read-only for writers and preserves the archive page", async () => {
+    const archived = { items: [{ ...survey, status: "archived" }], total: 26 };
+    api.mockResolvedValueOnce(page).mockResolvedValueOnce(archived).mockResolvedValueOnce(archived)
+      .mockResolvedValueOnce(links);
+    render(<SurveysPage {...props} />);
+    await screen.findByText(survey.name);
+    click("Archived");
+    await screen.findByRole("button", { name: "Restore" });
+    click("Next");
+    await screen.findByText("26–26 / 26");
+    click("Manage survey links");
+    await screen.findByRole("table", { name: "Link management" }, { timeout: 8000 });
+    expect(screen.queryByRole("button", { name: /^Revoke / })).toBeNull();
+    click("Back to surveys");
+    expect(await screen.findByText("26–26 / 26")).toBeTruthy();
+    expect(button("Archived").getAttribute("aria-current")).toBe("page");
+    expect(mutations()).toEqual([]);
+  });
+
+  it("shows direct controls to writers and clears the grid when access changes", async () => {
+    api.mockResolvedValueOnce(page).mockResolvedValueOnce(links).mockResolvedValueOnce(empty);
+    const { rerender } = render(<SurveysPage {...props} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Manage survey links" }));
+    await screen.findByRole("button", { name: "Revoke 01234567" }, { timeout: 8000 });
+    rerender(<SurveysPage {...props} settings={{ ...settings, companyId: "25" }} />);
+    expect(screen.queryByRole("heading", { name: "Link management" })).toBeNull();
+    await screen.findByText("No drafts yet");
+    expect(mutations()).toEqual([]);
+  });
+
   it("limits the popup to ten links, opens the grid and refreshes the popup on return", async () => {
     const items = Array.from({ length: 15 }, (_, i) => ({
       id: String(i).padStart(8, "0") + "-aaaa-4000-bbbb-111111111111",
@@ -48,7 +110,7 @@ describe("Survey workspace", () => {
     expect(recent).toHaveLength(10);
     expect(recent[9].textContent).toContain("00000009");
     expect(query()?.toString()).toBe("limit=10");
-    click("Manage survey links");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Manage survey links" }));
     await screen.findByRole("heading", { name: "Link management" }, { timeout: 8000 });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("button", { name: "Links & results" })).toBeNull();

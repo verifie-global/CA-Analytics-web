@@ -16,7 +16,7 @@ import "./surveyLinkManagement.css";
 
 type Props = {
   settings: AppSettings; id: string; name: string; editable: boolean; onBack: () => void;
-  onDenied: (status: number) => void; onChanged: () => void;
+  onDenied: (status: number) => void; onChanged?: () => void; backTo?: "links" | "surveys";
 };
 type Scope = { campaigns: boolean; responses: boolean };
 type Search = { filters: LinkFilters; page: number; size: number };
@@ -165,7 +165,7 @@ export default function SurveyLinkManagement(props: Props) {
   return <Grid key={key} {...props} campaigns={campaigns} responses={responses} editable={editable} />;
 }
 
-function Grid({ settings, id, name, editable, campaigns, responses, onDenied, onChanged, onBack }: Props & Scope) {
+function Grid({ settings, id, name, editable, campaigns, responses, onDenied, onChanged, onBack, backTo }: Props & Scope) {
   const { locale, formatNumber } = useI18n();
   const t = linkMessages(locale);
   const c = collectionMessages(locale);
@@ -269,7 +269,7 @@ function Grid({ settings, id, name, editable, campaigns, responses, onDenied, on
         open({ mode: "issued", issued });
         change({});
       } else return;
-      callbacks.current.onChanged();
+      callbacks.current.onChanged?.();
     } catch (error) {
       if (!mounted.current) return;
       open(undefined);
@@ -289,7 +289,9 @@ function Grid({ settings, id, name, editable, campaigns, responses, onDenied, on
         <div><h1>{t("title")}</h1><p>{name}</p></div>
       </div>
       <div className="sv-actions">
-        <button className={secondary + " button-with-icon"} onClick={onBack}><Icon name="back" />{t("back")}</button>
+        <button className={secondary + " button-with-icon"} onClick={onBack} autoFocus={backTo === "surveys"}>
+          <Icon name="back" />{t(backTo === "surveys" ? "backToSurveys" : "back")}
+        </button>
         <button className={secondary + " button-with-icon"} disabled={loading}
           onClick={() => change({})}><Icon name="refresh" />{common("refresh")}</button>
         {canExport && <button className="small-button button-with-icon" disabled={loading || exporting || !data?.total}
