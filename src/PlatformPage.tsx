@@ -1,6 +1,6 @@
 import { AdminNav, navigation, financeQuery, useAdminHistory, companyViews, type Route } from "./AdminNavigation";
 import { AuditTrail } from "./AuditTrail";
-import { PbxPartners, type PartnerDirectory } from "./PbxPartners";
+import { PbxPartners, type PartnerDirectory, type PartnerSubscription } from "./PbxPartners";
 import "./adminWorkspace.css";
 import { useEffect, useState, useRef, type FormEvent, type ReactNode } from "react";
 import type { AppSettings, LocaleCode } from "./types";
@@ -340,6 +340,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     companies: t("Companies","Ընկերություններ","Компании"), operators: t("Platform access","Հարթակի հասանելիություն","Доступ к платформе"),
     audit: t("Audit log","Գործողությունների մատյան","Журнал действий"),
     partners: t("PBX partners","Հեռախոսակայանների գործընկերներ","Партнёры АТС"),
+    partner_subscription: t("PBX subscription defaults changed","Փոխվել են հեռախոսակայանի բաժանորդագրության սկզբնական կարգավորումները","Изменены настройки подписки по умолчанию для АТС"),
     Owner: t("Owner","Սեփականատեր","Владелец"), Operations: t("Operations","Կառավարիչ","Оператор"), None: t("No access","Առանց մուտքի","Нет доступа"),
     create: t("New company","Նոր ընկերություն","Новая компания"), rename: t("Rename","Վերանվանել","Переименовать"),
     invite: t("Replace invitation","Փոխարինել հրավերը","Заменить приглашение"),
@@ -431,6 +432,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
         currency_locked:t("Currency is fixed once a tariff exists.","Սակագինը սահմանելուց հետո արժույթը չի փոխվում։","Валюту нельзя менять после назначения тарифа."),
         contract_required:t("Assign a subscription first.","Նախ նշանակեք բաժանորդագրություն։","Сначала назначьте подписку."),
         contract_invalid: t("Check the contract fields, dates and limits.","Ստուգեք պայմանագրի տվյալները, ժամկետները և սահմանաչափերը։","Проверьте данные договора, даты и лимиты."),
+        subscription_invalid: t("Check the trial duration and minute allowance.","Ստուգեք փորձաշրջանի տևողությունն ու րոպեների սահմանաչափը։","Проверьте срок пробного периода и лимит минут."),
         bundle_locked:t("Manage this bundle in Tariff Management. Check its parent products.","Փաթեթը կառավարեք սակագների բաժնում։ Ստուգեք հիմնական ապրանքները։","Управляйте набором в тарифах. Проверьте основные продукты."),
         service_invalid:t("Check the add-on rates and versions. Churn requires Alerts. Save the tariff again if the catalog changed.","Ստուգեք գները և տարբերակները։ Հեռացման կանխատեսումը պահանջում է ահազանգեր։ Կրկին պահպանեք սակագինը։","Проверьте ставки и версии. Прогноз оттока требует оповещений. Сохраните тариф заново после изменения каталога."),
         addon_tariff: t("Assign a tariff in the contract currency before activating paid add-ons.","Վճարովի ծառայությունները միացնելուց առաջ նշանակեք սակագին պայմանագրի արժույթով։","Перед подключением платных услуг назначьте тариф в валюте договора."),
@@ -769,6 +771,17 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
             onChange={e => show({type:"operator", member:m, role:e.target.value})}>{["None","Operations","Owner"].map(r => <option key={r} value={r}>{labels[r]}</option>)}</select></div>)}</>}
       {tab==="partners"&&owner&&access.allowed&&access.role==="Owner"&&partners&&
         <PbxPartners data={partners} t={t} locale={locale} busy={busy}
+          dirty={nav.dirty}
+          saveSubscription={async (partner,update)=>{
+            let saved=false;
+            await run(async()=>{
+              const subscription=await call<PartnerSubscription>(settings,"/partners/"+partner+"/subscription",proof,update,"PUT");
+              setPartners(current=>current===partners ? {...current,partners:current.partners.map(row=>
+                row.partner===partner ? {...row,subscription} : row)} : current);
+              saved=true;
+            });
+            return saved;
+          }}
           endpoint={settings.baseUrl.replace(/\/+$/, "")+"/api/partners/v1/activate"}
           refresh={()=>reloadPage(n=>n+1)}
           save={async (row,revoke)=>{

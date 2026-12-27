@@ -8,6 +8,7 @@ type Translate = (en:string, hy:string, ru:string) => string;
 type Company = { id:number; name:string; isActive:boolean };
 type Quota = "uploads"|"audioMinutes"|"sessions"|"concurrent"|"deployments"|"sessionSeconds";
 type Terms = Record<Quota,number|null> & {
+  pbxTrial?:{days:number;audioMinutes:number};
   options?:{tariff:number;codes:string[]};addOns?:AddOnFees|null; plan:string; number:string; legalName:string; billingEmail:string; currency:string; timeZone:string; paymentDays:number;
   start:string; end:string|null; state:string; analytics:boolean; voice:boolean; api:boolean; widget:boolean; historyDays:number;
 };
@@ -136,6 +137,8 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
   const terms=record.terms;
   const initial=terms?.state==="pending" ? undefined : terms;
   const [state,setState]=useState(initial?.state || "active");
+  const pbxTrial=!!terms?.pbxTrial && terms.state==="trial";
+  const trialMinutes=t("Total trial minutes","Փորձաշրջանի ընդհանուր րոպեներ","Всего минут за пробный период");
   const [analytics,setAnalytics]=useState(initial?.analytics??true);
   const [currency,setCurrency]=useState(initial?.currency||"AMD");
   const [review,setReview]=useState<Terms>();
@@ -171,7 +174,7 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
     <span>{p.start} → {p.end || "∞"} · {p.timeZone} · {p.currency} · Net {p.paymentDays}</span>
     <span>{products(p)} {p.voice && [p.api && "API",p.widget && "Widget"].filter(Boolean).join(" + ")}</span>
     {record.bundle&&review===p?<CustomerServices bundle={record.bundle} t={t} scope={{analytics:p.analytics,voice:p.voice}}/>:<><AddOnSummary fees={p.addOns} currency={p.currency} t={t}/>{p.addOns&&<div className="aw-disabled"><b>{t("Disabled","Անջատված","Отключены")}</b> · {keys.filter(k=>p.addOns?.[k]==null).map(k=>names(t)[k]).join(", ")||"—"}</div>}</>}
-    {[...quotas,"historyDays" as const].map(k=><div key={k} className="pa-row"><span>{l[k]}</span><b>{p[k] ?? (k==="sessionSeconds"?1800:l.unlimited)}</b></div>)}
+    {[...quotas,"historyDays" as const].map(k=><div key={k} className="pa-row"><span>{k==="audioMinutes" && p.state==="trial" && (p.pbxTrial || (p===review && pbxTrial)) ? trialMinutes : l[k]}</span><b>{p[k] ?? (k==="sessionSeconds"?1800:l.unlimited)}</b></div>)}
   </div>;
   return <div ref={editor} className="sub-editor aw-editor">
     <div className="pa-row"><div><h2>{company.name} · #{company.id}</h2><small>{l[record.status]} · v{record.version} {!company.isActive && " · "+l.suspended}</small></div>
@@ -191,10 +194,13 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
         extras:t("Add-ons","Լրացումներ","Дополнения"),limits:t("Usage limits","Օգտագործման սահմանաչափեր","Лимиты"),log:t("History","Պատմություն","История")})
         .map(([id,label])=><button key={id} type="button" onClick={()=>jump(id)}>{label}</button>)}
     </div>
+    {terms?.pbxTrial && terms.state==="pending" && <p className="pa-hint">{t(
+      "Call Analytics trial after invitation acceptance","Հրավերն ընդունելուց հետո՝ զանգերի վերլուծության փորձաշրջան","Пробный период аналитики звонков после принятия приглашения"
+    )} · {terms.pbxTrial.days} {t("days","օր","дн.")} · {terms.pbxTrial.audioMinutes} {t("minutes","րոպե","мин.")}</p>}
     <p className="sub-period">{t("Usage since assignment","Օգտագործում նշանակումից հետո","Использование с момента назначения")} · {String(u.period).slice(0,4)}-{String(u.period).slice(4)} · {zone}</p>
     <div className="sub-usage">{quotas.filter(k=>k!=="sessionSeconds").map(k=>{
       const value=usage[k] || 0, cap=terms?.[k];
-      return <div key={k}><small>{l[k]}</small><strong>{value.toLocaleString()}</strong> / {cap?.toLocaleString() ?? "∞"}
+      return <div key={k}><small>{k==="audioMinutes" && pbxTrial ? trialMinutes : l[k]}</small><strong>{value.toLocaleString()}</strong> / {cap?.toLocaleString() ?? "∞"}
         <progress max={100} value={cap==null?0:cap===0?100:Math.min(100,value*100/cap)}/></div>;
     })}</div>
     <form onChange={()=>mark(true)} onSubmit={prepare} onInvalidCapture={e=>{
@@ -230,10 +236,12 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
       <div data-part="extras" tabIndex={-1}>{record.bundle?<CustomerServices scope={{analytics,voice}} bundle={record.bundle} t={t}/>:<AddOnEditor initial={initial?.addOns} required={initial?.addOns!=null || record.status==="pending" || terms?.state==="pending"}
         parent={analytics} currency={currency} t={t}/>}</div>
       <fieldset tabIndex={-1} data-part="limits"><legend>{t("Usage limits","Օգտագործման սահմանաչափեր","Лимиты использования")}</legend>
-        <p>{t("Leave a quota empty for unlimited use. Zero blocks new admissions. Monthly counters reset on the first day in the contract time zone.",
+        <p>{pbxTrial && state==="trial" ? t("The trial has one audio allowance across all calendar months. It expires without automatic charges.",
+          "Ամբողջ փորձաշրջանի համար գործում է րոպեների մեկ ընդհանուր սահմանաչափ։ Փորձաշրջանն ավարտվում է առանց ինքնաշխատ գանձումների։",
+          "Лимит минут действует на весь пробный период и не обновляется каждый месяц. По окончании списаний не будет.") : t("Leave a quota empty for unlimited use. Zero blocks new admissions. Monthly counters reset on the first day in the contract time zone.",
           "Դատարկ դաշտը նշանակում է անսահմանափակ, զրոն արգելում է նոր մուտքերը։ Ամսական հաշվիչները զրոյացվում են ամսի 1-ին։",
           "Пустое поле означает отсутствие лимита, ноль блокирует новые операции. Сброс первого числа по часовому поясу договора.")}</p>
-        <div className="sub-grid">{quotas.map(k=><label key={k}>{l[k]}<input type="number" min={k==="sessionSeconds"?1:0} max={caps[k]} name={k} defaultValue={terms?.[k]??""} placeholder={k==="sessionSeconds"?"1800":l.unlimited}/></label>)}
+        <div className="sub-grid">{quotas.map(k=><label key={k}>{k==="audioMinutes" && pbxTrial && state==="trial" ? trialMinutes : l[k]}<input type="number" min={k==="sessionSeconds"?1:0} max={caps[k]} name={k} defaultValue={terms?.[k]??""} placeholder={k==="sessionSeconds"?"1800":l.unlimited}/></label>)}
           <label>{l.historyDays}<input type="number" min={1} max={30} required name="historyDays" defaultValue={terms?.historyDays??30}/></label>
         </div>
         <small>{t("Submissions include uploaded transcripts and recordings. Minutes use measured audio after trimming. Live sessions cover the API and widget. History visibility is 1–30 days. Data deletion rules stay unchanged.",

@@ -4,7 +4,24 @@ import { afterEach, expect, it, vi } from "vitest";
 import { AddOnEditor, AddOnSummary } from "./AddOns";
 import { permits } from "./permissions";
 import { PlatformPage } from "./PlatformPage";
+import { ContractEditor, type Contract } from "./Subscriptions";
 import { enrollmentUri } from "./AuthenticatorSetup";
+
+it("distinguishes the PBX trial allowance from monthly paid limits",()=>{
+  const record:Contract={companyId:6,version:2,status:"trial",history:[],
+    usage:{period:202701,audioMs:5400000,uploads:1,sessions:0,deployments:0,concurrent:0},
+    terms:{plan:"Ucom Call Analytics Trial",number:"PBX-TRIAL-6",legalName:"Pilot",billingEmail:"test@example.org",
+      timeZone:"Asia/Yerevan",paymentDays:30,currency:"AMD",start:"2026-12-27",end:"2027-01-09",state:"trial",
+      pbxTrial:{days:14,audioMinutes:100},analytics:true,voice:false,api:false,widget:false,historyDays:30,
+      audioMinutes:100,uploads:null,sessions:null,concurrent:null,deployments:null,sessionSeconds:null}};
+  render(<ContractEditor record={record} company={{id:6,name:"Pilot",isActive:true}} t={en=>en}
+    close={vi.fn()} onSave={vi.fn()} busy={false} error=""/>);
+  expect(screen.getByLabelText("Total trial minutes")).toHaveProperty("value","100");
+  expect(screen.getByText("90")).toBeTruthy();
+  expect(screen.queryByLabelText("Monthly audio minutes")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Subscription status"),{target:{value:"active"}});
+  expect(screen.getByLabelText("Monthly audio minutes")).toBeTruthy();
+});
 
 const settings = { companyId:"1",baseUrl:"https://example.test",accessToken:"sample",apiToken:"",userId:7,userRole:"Admin" };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });

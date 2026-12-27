@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { Translate } from "./AdminNavigation";
+import "./pbxPartners.css";
 
-type Partner = { partner: "ucom" | "viva"; configured: boolean; revision: string; updatedAt: string | null };
+type Carrier = "ucom" | "viva";
+export type PartnerSubscription = { enabled: boolean; trialDays: number; audioMinutes: number; revision: string };
+type SubscriptionUpdate = Omit<PartnerSubscription, "revision"> & { expectedRevision: string };
+type Draft = { enabled: boolean; days: string; minutes: string };
+type Partner = { partner: Carrier; configured: boolean; revision: string; updatedAt: string | null; subscription?: PartnerSubscription };
 export type PartnerDirectory = { partners: Partner[]; smtpConfigured: boolean };
 type Props = {
   data: PartnerDirectory;
@@ -9,13 +14,29 @@ type Props = {
   locale: string;
   endpoint: string;
   t: Translate;
+  dirty: { current: boolean };
+  saveSubscription: (partner: Carrier, update: SubscriptionUpdate) => Promise<boolean>;
   save: (row: Partner, revoke: boolean) => Promise<string | undefined>;
   refresh: () => void;
 };
 const carriers = { ucom: "Ucom", viva: "Viva" };
+const draftOf = (s: PartnerSubscription): Draft => ({
+  enabled: s.enabled, days: String(s.trialDays), minutes: String(s.audioMinutes)
+});
 
-export function PbxPartners({ data, t, locale, busy, endpoint, save, refresh }: Props) {
+export function PbxPartners({ data, t, locale, busy, endpoint, save, refresh, dirty, saveSubscription }: Props) {
   const [selected, select] = useState<{ row: Partner; revoke: boolean }>();
+  const [drafts, setDrafts] = useState<Partial<Record<Carrier,Draft>>>({});
+  const [saved, setSaved] = useState<Carrier>();
+  const editing = Object.keys(drafts).length > 0;
+  function edit(partner: Carrier, draft?: Draft) {
+    const next = { ...drafts };
+    if (draft) next[partner] = draft;
+    else delete next[partner];
+    dirty.current = Object.keys(next).length > 0;
+    setDrafts(next);
+    setSaved(undefined);
+  }
   const issue = t("Generate token", "Ստեղծել բանալի", "Создать токен");
   const rotate = t("Rotate token", "Փոխարինել բանալին", "Заменить токен");
   const revoke = t("Revoke token", "Չեղարկել բանալին", "Отозвать токен");
@@ -24,32 +45,50 @@ export function PbxPartners({ data, t, locale, busy, endpoint, save, refresh }: 
       <h2>{t("PBX activation", "Ակտիվացում հեռախոսակայանից", "Активация через АТС")}</h2>
       {data.smtpConfigured && <span className="pa-badge active">{t("SMTP configured","SMTP-ն կարգավորված է","SMTP настроен")}</span>}
     </div>
-    <p>{t("Each carrier uses its own token to request a company invitation from its PBX.",
-      "Յուրաքանչյուր օպերատոր իր բանալիով կարող է հեռախոսակայանից ընկերության հրավեր խնդրել։",
-      "Каждый оператор использует свой токен для запроса приглашений через АТС.")}</p>
+    <p>{t("Defaults apply only to new companies. Trials start when the first administrator accepts the invitation and count calendar days in Yerevan. They never convert to paid subscriptions automatically.",
+      "Կարգավորումները վերաբերում են միայն նոր ընկերություններին։ Փորձաշրջանը սկսվում է, երբ առաջին ադմինիստրատորն ընդունում է հրավերը։ Օրերը հաշվվում են Երևանի ժամանակով՝ օրացուցային օրերով։ Վճարովի բաժանորդագրությունն ինքնաշխատ չի միանում։",
+      "Настройки действуют только для новых компаний. Пробный период начинается, когда первый администратор принимает приглашение. Срок считается в календарных днях по ереванскому времени. Автоматического перехода на платную подписку нет.")}</p>
     {!data.smtpConfigured && <p role="alert">{t("Configure SMTP for Company 1 to send invitations.",
       "Հրավերներ ուղարկելու համար կարգավորեք առաջին ընկերության SMTP-ն։",
       "Для отправки приглашений настройте SMTP компании 1.")}</p>}
-    <div>
-      {data.partners.map(row => <div className="pa-row pa-entry" role="group" aria-label={carriers[row.partner]} key={row.partner}>
-        <div>
-          <div className="pa-actions"><b>{carriers[row.partner]}</b>
-            <span className={"pa-badge "+(row.configured ? "active" : "pending")}>
-              {row.configured ? t("Active","Ակտիվ","Активен") : t("No token","Բանալի չկա","Нет токена")}
-            </span>
+    <div className="pbx-carriers">
+      {data.partners.map(row => <section className="pbx-carrier" role="group" aria-label={carriers[row.partner]} key={row.partner}>
+        <h3>{carriers[row.partner]}</h3>
+        {row.subscription ? <DefaultSubscription t={t} busy={busy} value={row.subscription}
+          draft={drafts[row.partner]} saved={saved===row.partner}
+          change={draft=>edit(row.partner,draft)}
+          submit={async update=>{
+            if (await saveSubscription(row.partner,update)) {
+              edit(row.partner);
+              setSaved(row.partner);
+            }
+          }}/> : <p role="alert">{t("Refresh to load subscription defaults.",
+            "Թարմացրեք էջը՝ բաժանորդագրության կարգավորումները բեռնելու համար։",
+            "Обновите страницу для загрузки настроек подписки.")}</p>}
+        <div className="pa-row pbx-key">
+          <div>
+            <div className="pa-actions">
+              <b>{t("API token","API բանալի","Токен API")}</b>
+              <span className={"pa-badge "+(row.configured ? "active" : "pending")}>
+                {row.configured ? t("Active","Ակտիվ","Активен") : t("No token","Բանալի չկա","Нет токена")}
+              </span>
+            </div>
+            {row.updatedAt && <small>{t("Last changed","Վերջին փոփոխությունը","Изменено")} · <time dateTime={row.updatedAt}>
+              {new Date(row.updatedAt).toLocaleString(locale,{ dateStyle: "medium", timeStyle: "short" })}
+            </time></small>}
           </div>
-          {row.updatedAt && <small>{t("Last changed","Վերջին փոփոխությունը","Изменено")} · <time dateTime={row.updatedAt}>
-            {new Date(row.updatedAt).toLocaleString(locale,{ dateStyle: "medium", timeStyle: "short" })}
-          </time></small>}
+          <div className="pa-actions">
+            <button type="button" disabled={busy || editing}
+              onClick={() => select({ row, revoke:false })}>{row.configured ? rotate : issue}</button>
+            {row.configured && <button type="button" className="pa-danger" disabled={busy || editing}
+              onClick={() => select({ row, revoke:true })}>{revoke}</button>}
+          </div>
         </div>
-        <div className="pa-actions">
-          <button type="button" className={row.configured ? "" : "pa-primary"} disabled={busy}
-            onClick={() => select({ row, revoke:false })}>{row.configured ? rotate : issue}</button>
-          {row.configured && <button type="button" className="pa-danger" disabled={busy}
-            onClick={() => select({ row, revoke:true })}>{revoke}</button>}
-        </div>
-      </div>)}
+      </section>)}
     </div>
+    {editing && <small>{t("Save or discard your changes before managing tokens.",
+      "Բանալիները կառավարելուց առաջ պահպանեք կամ չեղարկեք փոփոխությունները։",
+      "Сохраните или отмените изменения, прежде чем управлять токенами.")}</small>}
     <div className="pbx-guide">
       <b>{t("Partner API","Գործընկերների API","API партнёра")}</b>
       <code dir="ltr">POST {endpoint}</code>
@@ -64,6 +103,65 @@ export function PbxPartners({ data, t, locale, busy, endpoint, save, refresh }: 
       action={selected.revoke ? revoke : selected.row.configured ? rotate : issue}
       close={changed => { select(undefined); if (changed) refresh(); }}/>}
   </div>;
+}
+
+function DefaultSubscription({ t, busy, value, draft, saved, change, submit }: Pick<Props, "t" | "busy"> & {
+  value: PartnerSubscription; draft?: Draft; saved: boolean;
+  change: (draft?: Draft) => void; submit: (update: SubscriptionUpdate) => Promise<void>;
+}) {
+  const initial = draftOf(value);
+  const fields = draft ?? initial;
+  const days = Number(fields.days);
+  const minutes = Number(fields.minutes);
+  const invalidDays = !Number.isInteger(days) || days < 1 || days > 365;
+  const invalidMinutes = !Number.isInteger(minutes) || minutes < 1 || minutes > 100000;
+  const invalid = fields.enabled && (invalidDays || invalidMinutes);
+  function update(patch: Partial<Draft>) {
+    const next = { ...fields, ...patch };
+    change(next.enabled===initial.enabled && next.days===initial.days && next.minutes===initial.minutes ? undefined : next);
+  }
+  return <form className="pbx-defaults" onSubmit={e=>{
+    e.preventDefault();
+    if (!draft || busy || invalid) return;
+    void submit({
+      enabled: fields.enabled,
+      trialDays: fields.enabled ? days : value.trialDays,
+      audioMinutes: fields.enabled ? minutes : value.audioMinutes,
+      expectedRevision: value.revision
+    });
+  }}>
+    <label>{t("Default subscription","Սկզբնական բաժանորդագրություն","Подписка по умолчанию")}
+      <select value={fields.enabled ? "trial" : "none"} disabled={busy}
+        onChange={e=>update({enabled:e.target.value==="trial"})}>
+        <option value="trial">{t("Call Analytics free trial","Զանգերի վերլուծության անվճար փորձաշրջան","Бесплатный пробный период аналитики звонков")}</option>
+        <option value="none">{t("No automatic subscription","Առանց ինքնաշխատ բաժանորդագրության","Без автоматической подписки")}</option>
+      </select>
+    </label>
+    {fields.enabled ? <div className="pbx-limits">
+      <label>{t("Trial days","Փորձաշրջան (օր)","Срок в днях")}
+        <input type="number" min={1} max={365} required disabled={busy} value={fields.days}
+          aria-invalid={invalidDays} onChange={e=>update({days:e.target.value})}/>
+      </label>
+      <label>{t("Total trial minutes","Ընդհանուր րոպեներ","Всего минут")}
+        <input type="number" min={1} max={100000} required disabled={busy} value={fields.minutes}
+          aria-invalid={invalidMinutes} onChange={e=>update({minutes:e.target.value})}/>
+      </label>
+    </div> : <p>{t("New companies receive an invitation. An owner assigns a subscription manually.",
+      "Նոր ընկերությունները ստանում են հրավեր։ Բաժանորդագրությունը նշանակում է հարթակի սեփականատերը։",
+      "Новые компании получают приглашение. Владелец назначает подписку вручную.")}</p>}
+    {invalid && <p role="alert">{t("Enter whole numbers from 1 to 365 days and 1 to 100,000 minutes.",
+      "Մուտքագրեք ամբողջ թվեր՝ 1–365 օր և 1–100 000 րոպե։",
+      "Введите целые числа от 1 до 365 дней и от 1 до 100 000 минут.")}</p>}
+    <div className="pa-actions">
+      <button type="submit" className="pa-primary" disabled={busy || !draft || invalid}>
+        {t("Save defaults","Պահպանել կարգավորումները","Сохранить настройки")}
+      </button>
+      {draft && <button type="button" disabled={busy} onClick={()=>change()}>
+        {t("Discard changes","Չեղարկել փոփոխությունները","Отменить изменения")}
+      </button>}
+      {saved && <span role="status">{t("Saved","Պահպանված է","Сохранено")}</span>}
+    </div>
+  </form>;
 }
 
 // The generated secret lives only in this mounted dialog. Closing, locking or navigating drops it.
