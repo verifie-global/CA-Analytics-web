@@ -1,0 +1,95 @@
+.sim {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .9rem;
+  color: var(--ink);
+  font: 400 var(--console-copy, .875rem)/1.45 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.sim h3 { margin: 0; font: 600 1rem/1.4 var(--font-sans); }
+.sim-heading { min-width: 0; flex: 1 1 12rem; }
+.sim-heading small { display: block; margin-top: .25rem; }
+.sim .sim-toggle { display: inline-flex; gap: .45rem; align-items: center; cursor: pointer; }
+.sim .sim-toggle input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
+.sim .sv-actions label:has(select) { flex: 1 1 9rem; max-width: 17rem; }
+.sim .slm-filters select { width: 100%; text-overflow: ellipsis; }
+.sim .sim-primary, .sim .sim-export { color: white; background: var(--ink); }
+.sim .slm-totals [data-status="processing"] span::before { background: var(--blue); }
+.sim .slm-totals [data-status="completed"] span::before { background: #299661; }
+.sim .slm-totals [data-status="partial"] span::before { background: #cf8c30; }
+.sim .slm-totals [data-status="failed"] span::before { background: #bd5463; }
+
+.sim-sources, .sim-card, .sim-alert-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem; }
+.sim-sources details, .sim-card {
+  border: 1px solid var(--line);
+  padding: .75rem 1rem;
+  border-radius: var(--radius-md);
+  background: var(--panel);
+}
+.sim-sources summary { cursor: pointer; font-weight: 600; }
+.sim-sources .sim-alerts { color: #932436; border-color: #f5c4cb; background: var(--pink-row); }
+.sim-alert-body { max-height: 15rem; overflow: auto; }
+.sim-alert-body section { margin-top: .55rem; }
+.sim-alert-body p { margin-top: .25rem; }
+.sim .sim-file {
+  padding: .25rem 0;
+  text-align: left;
+  font: 600 .875rem/1.4 var(--font-sans);
+  color: var(--blue-ink);
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  white-space: normal;
+}
+.sim .sim-file:hover { text-decoration: underline; }
+.sim .slm-scroll :is(th, td):first-child { padding-inline-start: .85rem; }
+.sim .slm-scroll :is(th, td):last-child { padding-inline-end: .85rem; }
+.sim .slm-scroll small { display: block; margin-top: .12rem; font-size: .75rem; }
+.sim-grid :is(th, td):first-child { width: 23%; }
+.sim-grid :is(th, td):nth-child(2) { width: 15%; }
+.sim-grid :is(th, td):nth-child(3) { width: 13%; }
+.sim-grid :is(th, td):nth-child(n+4) { text-align: right; }
+.sim-grid :is(th, td):nth-child(7) { border-inline-start: 1px solid var(--line); }
+.sim-records bdi { display: inline-block; max-width: 13rem; }
+.sim .sim-danger { color: #a32843; font-weight: 600; }
+.sim-progress { display: grid; justify-items: start; gap: .15rem; }
+.sim-progress progress { max-width: 100%; width: 7rem; height: .5rem; accent-color: var(--blue); }
+.sim .sc-badge { white-space: normal; color: var(--console-muted, #536075); background: var(--surface-alt); }
+.sim .sc-badge[data-status="processing"] { color: var(--blue-ink); background: var(--blue-soft); }
+.sim .sc-badge:is([data-status="completed"], [data-status="created"]) { color: #216139; background: #ebf8f1; }
+.sim .sc-badge:is([data-status="partial"], [data-status="quarantined"]) { color: #875200; background: #fff3dc; }
+.sim .sc-badge:is([data-status="failed"], [data-status="rejected"]) { color: #932436; background: var(--pink-row); }
+.sim-stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .55rem; }
+.sim-stats div { background: var(--surface-alt); border-radius: var(--radius-sm); padding: .65rem .8rem; }
+.sim-stats dd { font-size: 1.12rem; font-weight: 600; }
+.sim-card dt { font-size: .8rem; }
+.sim-times { display: flex; flex-wrap: wrap; gap: .4rem 1.5rem; }
+.sim-times time { color: var(--ink); }
+.sim .studio-confirm p { white-space: pre-line; }
+@container (max-width: 52rem) {
+  .sim .slm-scroll tr td:is(:first-child, :last-child) { padding-inline: 0; }
+  .sim .sim-grid td { width: auto; }
+  .sim-grid td:first-child { flex-basis: 100%; }
+  .sim .slm-scroll time { max-width: 100%; }
+  .sim .slm-scroll .sim-progress { justify-items: end; }
+  .sim .slm-scroll .slm-action button { min-width: 0; white-space: normal; }
+  .sim-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (max-width: 36rem) {
+  .sim .sv-actions label:has(select) { flex-basis: 100%; max-width: none; }
+  .sim .sv-actions .sim-toggle { flex-basis: 100%; }
+  .sim .sv-actions button { flex: 1 1 auto; }
+  .sim-sources details, .sim-card { padding: .7rem; }
+  .sim-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sim .slm-scroll tr td[data-label] > :is(span, bdi, time) { max-width: 65%; }
+  .sim .slm-scroll tr td[data-label] > time { min-width: 0; }
+  .sim .slm-scroll td[data-label] > span .sc-badge { text-align: center; }
+  .sim .slm-scroll :is(td[data-label] > time, td[data-label] > span time) span { white-space: normal; }
+}

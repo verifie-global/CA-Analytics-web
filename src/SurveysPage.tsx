@@ -13,6 +13,7 @@ import "./surveys.css";
 
 const SurveyLinkManagement = lazy(() => import("./SurveyLinkManagement"));
 const SurveyDesigner = lazy(() => import("./SurveyDesigner"));
+const SurveyImportMonitor = lazy(() => import("./SurveyImportMonitor"));
 const SurveyAnalyticsPanel = lazy(() => import("./SurveyAnalyticsPanel"));
 const SurveyCollection = lazy(() => import("./SurveyCollection").then(m => ({ default: m.SurveyCollection })));
 
@@ -164,7 +165,11 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
   const t = surveyMessages(locale);
   const manageLinks = collectionMessages(locale)("viewAllLinks");
   const [session] = useState(settings);
-  const [analytics, setAnalytics] = useState(() => new URLSearchParams(window.location.search).get("tab") === "analytics");
+  const monitor = permits(session, "surveyCampaigns");
+  const [panel, setPanel] = useState<"list" | "analytics" | "imports">(() => {
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    return tab === "analytics" || (monitor && tab === "imports") ? tab : "list";
+  });
   const unauthorized = useRef(onUnauthorized);
   unauthorized.current = onUnauthorized;
   const [filter, setFilter] = useState<SurveyFilter>({ status: "draft", page: 1, q: "" });
@@ -192,7 +197,7 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
   }
 
   useEffect(() => {
-    if (analytics) return;
+    if (panel !== "list") return;
     const controller = new AbortController();
     const { signal } = controller;
     setData(undefined);
@@ -208,20 +213,27 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
       else setError("error");
     });
     return () => controller.abort();
-  }, [session, filter, analytics]);
+  }, [session, filter, panel]);
 
   function change(next: Partial<SurveyFilter>) {
     setNotice(undefined);
     setFilter({ ...filter, ...next });
   }
-  function showList(status: SurveyFilter["status"]) {
+  function showPanel(next: typeof panel) {
     const url = new URL(window.location.href);
-    if (url.searchParams.get("tab") === "analytics") {
-      for (const key of ["tab", "from", "to"]) url.searchParams.delete(key);
-      window.history.replaceState(window.history.state, "", url);
+    if (url.searchParams.get("tab") === "analytics" && next !== "analytics") {
+      for (const key of ["from", "to"]) url.searchParams.delete(key);
     }
-    setAnalytics(false);
-    change({ status, page: 1 });
+    if (next === "imports") url.searchParams.set("tab", next);
+    else if (url.searchParams.get("tab") !== next) url.searchParams.delete("tab");
+    window.history.replaceState(window.history.state, "", url);
+    setData(undefined);
+    setNotice(undefined);
+    setPanel(next);
+  }
+  function showList(status: SurveyFilter["status"]) {
+    showPanel("list");
+    change({ status, page: panel !== "list" && filter.status === status ? filter.page : 1 });
   }
   function clearSearch() {
     setSearch("");
@@ -258,7 +270,7 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
         <span className="dashboard-head-icon"><Icon name="survey" /></span>
         <h1>{t("title")}</h1>
       </div>
-      {!analytics && <div className="sv-actions">
+      {panel === "list" && <div className="sv-actions">
         <button className="secondary-button small-button button-with-icon" disabled={loading}
           onClick={() => change({})}><Icon name="refresh" />{t("refresh")}</button>
         {write && data && !emptyActive && create}
@@ -266,15 +278,16 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
     </header>
     <nav className="ac-tabs" aria-label={t("title")}>
       {(["draft", "archived"] as const).map(status =>
-        <button key={status} aria-current={!analytics && status === filter.status ? "page" : undefined}
+        <button key={status} aria-current={panel === "list" && status === filter.status ? "page" : undefined}
           onClick={() => showList(status)}>{t(status === "draft" ? "active" : "archived")}</button>)}
-      <button aria-current={analytics ? "page" : undefined} onClick={() => {
-        setData(undefined);
-        setNotice(undefined);
-        setAnalytics(true);
-      }}>{t("analytics")}</button>
+      <button aria-current={panel === "analytics" ? "page" : undefined}
+        onClick={() => showPanel("analytics")}>{t("analytics")}</button>
+      {monitor && <button aria-current={panel === "imports" ? "page" : undefined}
+        onClick={() => showPanel("imports")}>{t("imports")}</button>}
     </nav>
-    {analytics ? <Suspense fallback={<p role="status">{t("loading")}</p>}>
+    {panel === "imports" && monitor ? <Suspense fallback={<p role="status">{t("loading")}</p>}>
+      <SurveyImportMonitor settings={session} onUnauthorized={onUnauthorized} />
+    </Suspense> : panel === "analytics" ? <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <SurveyAnalyticsPanel settings={session} onUnauthorized={onUnauthorized} />
     </Suspense> : <>
     {error !== "denied" && <form className="sv-search" role="search"
