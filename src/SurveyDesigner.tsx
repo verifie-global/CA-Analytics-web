@@ -10,6 +10,9 @@ import { designerMessages } from "./designerMessages";
 import { DesignIcon, KindPicker, QuestionEditor, Tool } from "./SurveyQuestionEditor";
 import { SurveyTemplates } from "./SurveyTemplates";
 import { SurveyPreview } from "./SurveyPreview";
+import { SurveyAppearanceEditor } from "./SurveyAppearanceEditor";
+import { appearanceMessages } from "./surveyAppearanceMessages";
+import { duplicateAppearance, imageIds, reconcileAppearance, usedUploads, type SurveyAppearance, type SurveyImages, type SurveyUploads } from "./surveyAppearance";
 import "./surveyDesigner.css";
 
 type Props = {
@@ -17,15 +20,25 @@ type Props = {
   onDirtyChange?: (dirty: boolean) => void; onDenied: (status: number) => void;
 };
 
+type Revision = { questions: Question[]; appearance: SurveyAppearance; index: number };
+
 export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, onDenied }: Props) {
   const { locale } = useI18n();
   const t = designerMessages(locale);
+  const art = appearanceMessages(locale);
   const common = surveyMessages(locale);
   const modal = useRef<HTMLDialogElement>(null);
   const editor = useRef<HTMLElement>(null);
   const { dialog, ask, discard } = useStudioConfirm();
   const [snapshot, setSnapshot] = useState<SurveyDesign>();
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [visual, setVisual] = useState(false);
+  const [appearance, setAppearance] = useState<SurveyAppearance>({});
+  const [images, setImages] = useState<SurveyImages>({});
+  const [uploads, setUploads] = useState<SurveyUploads>({});
+  const [past, setPast] = useState<Revision[]>([]);
+  const [future, setFuture] = useState<Revision[]>([]);
+  const [processingImage, setProcessingImage] = useState(false);
   const [index, setIndex] = useState(0);
   const [type, setType] = useState<QuestionType>("nps");
   const [preview, setPreview] = useState(false);
@@ -39,7 +52,10 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
   const [over, setOver] = useState<number>();
   const survey = snapshot?.survey;
   const editable = permits(settings, "surveys", "write") && survey?.status === "draft";
-  const dirty = !!snapshot && JSON.stringify(questions) !== JSON.stringify(snapshot.questions);
+  const styleChanged = JSON.stringify(appearance) !== JSON.stringify(snapshot?.appearance ?? {});
+  const dirty = !!snapshot && (styleChanged || JSON.stringify(questions) !== JSON.stringify(snapshot.questions));
+  const missingImage = appearance.blocks?.find(b => b.kind === "image" && !b.image);
+  const locked = busy || processingImage;
   const readOnly = !editable || !!problem;
   const invalid = issues(questions);
   const selected = questions[index];
@@ -51,7 +67,17 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
     if (editor.current) editor.current.scrollTop = 0;
     const active = modal.current?.querySelector<HTMLElement>('.sd-index[aria-current="step"]');
     if (active) active.scrollIntoView?.({ block: "nearest" });
-  }, [index, selected?.id, showTemplates]);
+  }, [index, selected?.id, showTemplates, visual]);
+
+  function loadDesign(result: SurveyDesign) {
+    setSnapshot(result);
+    setQuestions(result.questions);
+    setAppearance(result.appearance ?? {});
+    setImages(result.images ?? {});
+    setUploads({});
+    setPast([]);
+    setFuture([]);
+  }
 
   useLayoutEffect(() => {
     const el = modal.current!;
@@ -73,8 +99,7 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
     const controller = new AbortController();
     getDesign(settings, id, controller.signal).then(result => {
       if (controller.signal.aborted) return;
-      setSnapshot(result);
-      setQuestions(result.questions);
+      loadDesign(result);
     }).catch(error => {
       if (controller.signal.aborted) return;
       if (error?.status === 401 || error?.status === 403) onDenied(error.status);
@@ -88,6 +113,7 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
       setProblem(undefined);
       setSnapshot(undefined);
       setQuestions([]);
+      setVisual(false);
       setIndex(0);
       setCatalog(false);
       setSaved(false);
@@ -95,14 +121,31 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
       setRevision(revision + 1);
     });
   }
-  function close() { if (!busy) discard(dirty, onClose); }
+  function close() { if (!locked) discard(dirty, onClose); }
   function select(to: number) {
     setIndex(to);
     setWarning("");
     setCatalog(false);
   }
-  function update(next: Question[], to = index) {
-    if (readOnly || busy) return;
+  const current = { questions, appearance, index };
+  function restore(previous: boolean) {
+    if (readOnly || locked) return;
+    const list = previous ? past : future;
+    const target = list.at(-1);
+    if (!target) return;
+    (previous ? setPast : setFuture)(list.slice(0, -1));
+    (previous ? setFuture : setPast)(stack => [...stack, current]);
+    setQuestions(target.questions);
+    setAppearance(target.appearance);
+    setSaved(false);
+    select(target.index);
+  }
+  function update(next: Question[], to = index, design = reconcileAppearance(appearance, next)) {
+    if (readOnly || locked) return;
+    if ((design.blocks?.length ?? 0) > 80) return setWarning(art("many"));
+    setPast(items => [...items.slice(-39), current]);
+    setFuture([]);
+    setAppearance(design);
     setQuestions(next);
     setSaved(false);
     select(to);
@@ -116,14 +159,16 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
   }
   function add() {
     if (questions.length >= 60) return;
+    setVisual(false);
     update([...questions, newQuestion(type)], questions.length);
     requestAnimationFrame(() => editor.current?.querySelector("textarea")?.focus());
   }
   function duplicate() {
     if (questions.length >= 60) return;
     const next = [...questions];
-    next.splice(index + 1, 0, duplicateQuestion(selected));
-    update(next, index + 1);
+    const copy = duplicateQuestion(selected);
+    next.splice(index + 1, 0, copy);
+    update(next, index + 1, duplicateAppearance(appearance, selected, copy));
   }
   function remove() {
     if (questions.some(q => q.next === selected.id || q.rules.some(r => r.target === selected.id)))
@@ -139,14 +184,15 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
     else use();
   }
   async function save() {
-    if (!survey || !dirty || busy || readOnly || invalid.length) return;
+    if (!survey || !dirty || locked || readOnly || invalid.length || missingImage) return;
     setBusy(true);
     setWarning("");
     try {
-      const result = await saveDesign(settings, survey, normalizeQuestions(questions));
+      const pending = usedUploads(appearance, uploads);
+      const result = await saveDesign(settings, survey, normalizeQuestions(questions),
+        styleChanged ? appearance : undefined, Object.keys(pending).length ? pending : undefined);
       if (!modal.current) return;
-      setSnapshot(result);
-      setQuestions(result.questions);
+      loadDesign(result);
       setSaved(true);
     } catch (error) {
       if (!modal.current) return;
@@ -159,7 +205,8 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
     } finally { setBusy(false); }
   }
 
-  return <dialog ref={modal} className="modal-card sd-dialog" aria-labelledby="sd-heading" data-i18n-skip
+  return <dialog ref={modal} className="modal-card sd-dialog" data-visual={visual && !showTemplates || undefined}
+    aria-labelledby="sd-heading" data-i18n-skip
     onCancel={event => {
       if (event.target !== event.currentTarget) return;
       event.preventDefault();
@@ -173,13 +220,22 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
       <div className="sv-actions">
         {survey && <>
           <span role="status" className="sd-state">{!editable ? t("readOnly") : dirty ? t("unsaved") : saved ? common("saved") : null}</span>
-          <button className="secondary-button small-button" disabled={busy || !questions.length || !!invalid.length}
+          {!readOnly && <>
+            <button className="secondary-button small-button" aria-label={art("undo")} title={art("undo")}
+              disabled={locked || !past.length} onClick={() => restore(true)}>↶</button>
+            <button className="secondary-button small-button" aria-label={art("redo")} title={art("redo")}
+              disabled={locked || !future.length} onClick={() => restore(false)}>↷</button>
+          </>}
+          {questions.length > 0 && <button className="secondary-button small-button" disabled={locked} aria-pressed={visual && !showTemplates}
+            onClick={() => { setCatalog(false); setVisual(showTemplates || !visual); }}>
+            {art(visual && !showTemplates ? "edit" : "visual")}</button>}
+          <button className="secondary-button small-button" disabled={locked || !questions.length || !!invalid.length || !!missingImage}
             onClick={() => setPreview(true)}><DesignIcon name="preview" />{t("preview")}</button>
-          {editable && !problem && <button className="small-button" onClick={save} disabled={busy || !dirty || !!invalid.length}>
+          {editable && !problem && <button className="small-button" onClick={save} disabled={locked || !dirty || !!invalid.length || !!missingImage}>
             {common(busy ? "saving" : "saveChanges")}
           </button>}
         </>}
-        <Tool icon="remove" run={close} label={common("close")} disabled={busy} />
+        <Tool icon="remove" run={close} label={common("close")} disabled={locked} />
       </div>
     </header>
     {problem && <div className="sd-notice" role="alert">
@@ -189,7 +245,12 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
       </button>}
     </div>}
     {!snapshot && !problem && <p className="sd-loading" role="status">{common("loading")}</p>}
-    {survey && <fieldset disabled={busy} className="sd-body">
+    {missingImage && <p className="sd-notice" role="alert">
+      <strong>{missingImage.anchor === "welcome" || missingImage.anchor === "done" ? art(missingImage.anchor)
+        : t("questionNumber") + " " + (questions.findIndex(q => q.id === missingImage.anchor) + 1)}</strong>
+      {art("missing")}
+    </p>}
+    {survey && <fieldset disabled={locked} className="sd-body">
       <aside className="sd-sidebar">
         <div className="sd-row">
           <h3>{t("questions")} <small>{questions.length} / 60</small></h3>
@@ -203,10 +264,10 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
           </button>
         </div>}
         {questions.length > 0 && <ol aria-label={t("questions")}>
-          {questions.map((q, i) => <li key={q.id} draggable={!readOnly && !busy}
+          {questions.map((q, i) => <li key={q.id} draggable={!readOnly && !locked}
             data-drop={over === i && drag !== i ? "true" : undefined}
             onDragStart={e => {
-              if (readOnly || busy) return e.preventDefault();
+              if (readOnly || locked) return e.preventDefault();
               e.dataTransfer.effectAllowed = "move";
               e.dataTransfer.setData("text/plain", q.id);
               setDrag(i);
@@ -238,7 +299,22 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
         {showTemplates ? <>
           {!questions.length && <p>{t("choose")}</p>}
           <SurveyTemplates settings={settings} survey={survey} apply={apply} onDenied={onDenied} />
-        </> : !selected ? <p>{t("empty")}</p> : <>
+        </> : !selected ? <p>{t("empty")}</p> : visual ? <>
+          {!!invalid.length && <div className="sd-notice" role="alert">
+            <button className="secondary-button small-button" onClick={() => { setVisual(false); select(invalid[0].index); }}>
+              {t("questionNumber")} {invalid[0].index + 1}
+            </button>{t(invalid[0].code)}
+          </div>}
+          <SurveyAppearanceEditor {...{ survey, questions, index, appearance, images, readOnly }}
+            change={next => update(questions, index, next)} lock={setProcessingImage}
+            addAsset={(id, preview, upload) => {
+              // This edit discards redo and retains 40 revisions. Release any older pixels.
+              const retained = new Set([...past.slice(-39), current].flatMap(item => [...imageIds(item.appearance)]));
+              const keep = ([key]: [string, unknown]) => retained.has(key);
+              setImages(existing => ({ ...Object.fromEntries(Object.entries(existing).filter(keep)), [id]: preview }));
+              setUploads(existing => ({ ...Object.fromEntries(Object.entries(existing).filter(keep)), [id]: upload }));
+            }}/>
+        </> : <>
           <div className="sd-row">
             <h3>{t("questionNumber")} {index + 1}</h3>
             {!readOnly && <div className="sd-tools">
@@ -259,6 +335,7 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
       </section>
     </fieldset>}
     {dialog}
-    {preview && survey && <SurveyPreview survey={survey} questions={normalizeQuestions(questions)} onClose={() => setPreview(false)} />}
+    {preview && survey && <SurveyPreview survey={survey} questions={normalizeQuestions(questions)}
+      appearance={Object.keys(appearance).length ? appearance : undefined} images={images} onClose={() => setPreview(false)} />}
   </dialog>;
 }

@@ -163,6 +163,158 @@ describe("Survey designer", () => {
     expect(button("Preview").hasAttribute("disabled")).toBe(false);
     for (const name of ["Add question", "Save changes", "Add rule", "Templates", "Delete question"])
       expect(screen.queryByRole("button", { name })).toBeNull();
+    fireEvent.click(button("Visual design"));
+    expect(screen.getByLabelText("Show progress").matches(":disabled")).toBe(true);
+    expect(button("Jade").matches(":disabled")).toBe(true);
+    expect(screen.queryByLabelText("Brand logo")).toBeNull();
+    fireEvent.click(button("Welcome"));
+    for (const name of ["Undo", "Redo", "Add heading", "Save changes"])
+      expect(screen.queryByRole("button", { name })).toBeNull();
     expect(writes()).toEqual([]);
+  });
+});
+
+describe("Visual survey editor", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function acceptDesign() {
+    api.mockImplementationOnce(async (_, __, init) => {
+      const { questions, appearance } = JSON.parse(String(init?.body));
+      return { survey: { ...draft, version: 5 }, questions, appearance };
+    });
+  }
+
+  it("shares a versioned draft and undo history across visual and question edits", async () => {
+    await open([first]);
+    change("Question text", "Rate the service");
+    fireEvent.click(button("Visual design"));
+    fireEvent.click(button("Jade"));
+    const progress = screen.getByLabelText<HTMLInputElement>("Show progress");
+    fireEvent.click(progress);
+    expect(screen.getByRole("progressbar")).toBeTruthy();
+    fireEvent.click(button("Undo"));
+    expect(progress.checked).toBe(false);
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    fireEvent.click(button("Redo"));
+    expect(progress.checked).toBe(true);
+    fireEvent.click(button("Edit questions"));
+    expect(screen.getByDisplayValue("Rate the service")).toBeTruthy();
+    expect(writes()).toHaveLength(0);
+    acceptDesign();
+    fireEvent.click(button("Save changes"));
+    await screen.findByText("Draft saved.");
+    expect(writes()[0]).toMatchObject({
+      version: 4, questions: [{ id: first.id, prompt: "Rate the service" }],
+      appearance: { accent: "#047857", progress: true },
+    });
+    expect(button("Undo").matches(":disabled")).toBe(true);
+  });
+
+  it("formats selected text and reorders welcome blocks without moving the completion message", async () => {
+    await open([first]);
+    fireEvent.click(button("Visual design"));
+    fireEvent.click(button("Welcome"));
+    fireEvent.click(button("Add heading"));
+    change("Heading", "Our service");
+    const heading = screen.getByLabelText<HTMLTextAreaElement>("Heading");
+    heading.setSelectionRange(4, 11);
+    fireEvent.click(button("Bold"));
+    expect(heading.value).toBe("Our **service**");
+    expect(screen.getByText("service", { selector: "strong" })).toBeTruthy();
+    fireEvent.click(button("Align center"));
+    fireEvent.click(button("Thank you"));
+    fireEvent.click(button("Add paragraph"));
+    change("Paragraph", "Thanks for visiting");
+    fireEvent.click(button("Welcome"));
+    fireEvent.click(button("Add paragraph"));
+    change("Paragraph", "Please take a minute");
+    const before = screen.getByRole("group", { name: "Heading 1" });
+    const after = screen.getByRole("group", { name: "Paragraph 2" });
+    const dataTransfer = { setData: vi.fn() };
+    fireEvent.dragStart(within(after).getByTitle("Drag to reorder"), { dataTransfer });
+    fireEvent.dragOver(before, { dataTransfer });
+    fireEvent.drop(before, { dataTransfer });
+    expect(screen.getByRole("group", { name: "Paragraph 1" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Heading 2" })).toBeTruthy();
+    expect(writes()).toHaveLength(0);
+    acceptDesign();
+    fireEvent.click(button("Save changes"));
+    await screen.findByText("Draft saved.");
+    expect(writes()[0].appearance.blocks).toMatchObject([
+      { anchor: "welcome", kind: "paragraph", text: "Please take a minute" },
+      { anchor: "done", kind: "paragraph", text: "Thanks for visiting" },
+      { anchor: "welcome", kind: "heading", align: "center", text: "Our **service**" },
+    ]);
+  });
+
+  it("opens the prompt editor when adding a question from the visual pane", async () => {
+    await open([first]);
+    fireEvent.click(button("Visual design"));
+    fireEvent.click(button("Welcome"));
+    fireEvent.click(button("Add question"));
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Question text").value).toBe("");
+  });
+
+  it("can edit a blank heading when the API returns null for optional text and alignment", async () => {
+    await open([first]);
+    fireEvent.click(button("Visual design"));
+    fireEvent.click(button("Welcome"));
+    fireEvent.click(button("Add heading"));
+    api.mockResolvedValueOnce({ survey: { ...draft, version: 5 }, questions: [first],
+      appearance: { blocks: [{ id: crypto.randomUUID(), anchor: "welcome", kind: "heading", text: null, align: null }] } });
+    fireEvent.click(button("Save changes"));
+    await screen.findByText("Draft saved.");
+    change("Heading", "Welcome back");
+    expect(screen.getByRole("heading", { name: "Welcome back" })).toBeTruthy();
+  });
+
+  it("prevents an incomplete image block from being saved or previewed", async () => {
+    await open([first]);
+    fireEvent.click(button("Visual design"));
+    fireEvent.click(button("Welcome"));
+    fireEvent.click(button("Add image"));
+    expect(screen.getByRole("alert").textContent).toContain("Upload an image");
+    expect(screen.getByRole("alert").textContent).toContain("Welcome");
+    expect(button("Preview").matches(":disabled")).toBe(true);
+    expect(button("Save changes").matches(":disabled")).toBe(true);
+    fireEvent.click(button("Remove block"));
+    expect(button("Preview").matches(":disabled")).toBe(false);
+    expect(writes()).toEqual([]);
+  });
+
+  it("uploads only image pixels on save, with no filename or re-upload on later edits", async () => {
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+Z4GLJwAAAABJRU5ErkJggg==";
+    vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ width: 1, height: 1, close: vi.fn() }));
+    const context = { drawImage: vi.fn(), getImageData: () => ({ data: Uint8ClampedArray.of(255, 0, 0, 255) }) };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(png);
+    await open([first]);
+    fireEvent.click(button("Visual design"));
+    const file = new File(["synthetic"], "private-name.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("Brand logo"), { target: { files: [file] } });
+    await screen.findByLabelText("Alternative text");
+    change("Alternative text", "Our logo");
+    expect(writes()).toHaveLength(0);
+    api.mockImplementationOnce(async (_, __, init) => {
+      const { appearance, questions } = JSON.parse(String(init?.body));
+      return { survey: { ...draft, version: 5 }, appearance, questions, images: { [appearance.logo.id]: png } };
+    });
+    fireEvent.click(button("Save changes"));
+    await screen.findByText("Draft saved.");
+    const sent = writes()[0];
+    expect(sent.appearance.logo.alt).toBe("Our logo");
+    expect(sent.uploads).toEqual({ [sent.appearance.logo.id]: { width: 1, height: 1, rgba: "/wAA/w==" } });
+    expect(JSON.stringify(sent)).not.toContain("private-name");
+    expect(JSON.stringify(sent)).not.toContain("data:image");
+    fireEvent.click(button("Edit questions"));
+    change("Question text", "New question");
+    api.mockResolvedValueOnce({ survey: { ...draft, version: 6 }, questions: [first], appearance: sent.appearance });
+    fireEvent.click(button("Save changes"));
+    await screen.findByText("Draft saved.");
+    expect(writes()[1].version).toBe(5);
+    expect(writes()[1].uploads).toBeUndefined();
   });
 });

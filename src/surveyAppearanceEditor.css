@@ -1,0 +1,81 @@
+.sv-page .sd-dialog[data-visual] {
+  width: min(92rem, calc(100vw - 2rem));
+  height: min(58rem, calc(100dvh - 2rem));
+}
+.sd-dialog[data-visual] .sd-body { grid-template-columns: minmax(15.5rem, 21%) minmax(0, 1fr); }
+.sd-dialog[data-visual] .sd-work { padding: 0; gap: 0; display: flex; flex-direction: column; }
+.sd-top button[aria-pressed="true"] { background: var(--blue-soft); color: var(--blue-ink); border-color: var(--blue-tint); }
+.va-editor {
+  display: grid;
+  grid-template-columns: minmax(21rem, 44%) minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.va-inspector, .va-preview { overflow: auto; overscroll-behavior: contain; min-width: 0; }
+.va-inspector { padding: 0 1.15rem 1.5rem; }
+.va-preview { background: var(--surface-alt); border-inline-start: 1px solid var(--line); padding: 0 1.15rem 1.5rem; }
+.va-tabs, .va-row, .va-progress, .va-drop { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
+.va-row { justify-content: space-between; }
+.va-inspector > .va-tabs, .va-preview > .va-row {
+  position: sticky; top: 0; z-index: 2; background: inherit; padding-block: 1rem;
+  border-bottom: 1px solid var(--line); margin-bottom: 1.1rem;
+}
+.va-inspector > .va-tabs { background: var(--panel); }
+.va-tabs button.small-button { padding: .5rem .65rem; border: 1px solid transparent; background: transparent; box-shadow: none; }
+.va-tabs button.small-button:is([aria-pressed="true"],:hover) {
+  color: var(--blue-ink); background: var(--blue-soft); border-color: var(--blue-tint);
+}
+.va-inspector > .va-tabs button { flex: 1 1 auto; }
+.va-controls, .va-image, .va-controls > label:not(.va-progress) {
+  min-width: 0; display: grid; align-content: start; grid-template-columns: minmax(0, 1fr);
+  gap: .9rem; margin: 0; padding: 0; border: 0;
+}
+.va-controls label, .va-image > strong { font: 600 .82rem/1.5 var(--font-sans); color: var(--ink-soft); }
+.va-controls small { color: var(--console-muted); font-size: .78rem; }
+.va-palettes, .va-colors, .va-pair, .va-image-properties {
+  display: grid; gap: .55rem; grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.va-colors { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.va-palettes .secondary-button {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; padding: .7rem;
+  justify-content: flex-start; font-size: .82rem; white-space: normal;
+}
+.va-palettes button[aria-pressed="true"] { border-color: var(--blue); background: var(--blue-row); color: var(--blue-ink); }
+.va-palettes button span { display: flex; padding-left: .25rem; }
+.va-palettes button i { display: block; width: 1.2rem; height: 1.2rem; margin-left: -.25rem; border: 1px solid var(--line); border-radius: 50%; }
+.sd-dialog .va-colors input[type=color] { min-height: 2.6rem; padding: .2rem .4rem; cursor: pointer; }
+.va-controls :is(input, select) { margin-top: .3rem; }
+.sd-dialog .va-progress { gap: .55rem; }
+.sd-dialog .va-progress input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--blue); }
+.va-image { gap: .5rem; }
+.va-drop {
+  border: 1px dashed var(--line-strong); background: var(--surface-alt);
+  border-radius: .8rem; padding: .8rem; justify-content: center;
+}
+.va-drop[data-over] { border-color: var(--blue); background: var(--blue-soft); }
+.va-drop img { display: block; object-fit: contain; width: 100%; height: 7rem; }
+.va-drop small { flex-basis: 100%; text-align: center; }
+.va-drop small, .va-controls details, .va-controls summary { overflow-wrap: anywhere; }
+.va-image-properties { grid-template-columns: minmax(0, 1fr) 7rem; }
+.va-controls details { border: 1px solid var(--line); border-radius: .75rem; padding: .75rem; }
+.va-controls summary { cursor: pointer; font-weight: 600; }
+.va-controls details[open] summary { margin-bottom: .75rem; }
+.va-stage { max-width: 100%; margin-inline: auto; }
+.va-preview[data-phone] .va-stage {
+  max-width: 23.5rem; border: 5px solid var(--ink); border-radius: 1.7rem;
+  overflow: hidden; background: var(--panel);
+}
+@container (max-width: 46rem) {
+  .va-editor { grid-template-columns: minmax(0,1fr); overflow: auto; display: flex; flex-direction: column; }
+  .va-inspector, .va-preview { flex: none; overflow: visible; padding-inline: .85rem; }
+  .va-preview { border-inline: none; border-top: 1px solid var(--line); }
+}
+@media (max-width: 780px), (max-height: 520px) {
+  .sv-page .sd-dialog[data-visual] { width: 100vw; height: 100dvh; }
+  .sd-dialog[data-visual] .sd-work, .va-editor { display: block; overflow: visible; }
+  .va-inspector, .va-preview { overflow: visible; }
+  .sd-dialog .sd-top .sv-actions { flex-wrap: wrap; gap: .4rem; }
+  .sd-dialog .sd-top .sd-tool { margin-left: 0; }
+  .va-inspector > .va-tabs, .va-preview > .va-row { position: static; }
+}

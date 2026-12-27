@@ -111,6 +111,16 @@ it("supports retry after temporary failures and discards the form if the link is
   expect(request).toHaveBeenCalledTimes(4);
 });
 
+it("keeps the original public layout for publications with an empty design", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({
+    defaultLanguage: "en", versions: { en: { name: "Service", questions: [question("Original", "text")] } },
+    appearance: {}, images: {},
+  })));
+  const { container } = render(<PublicSurvey token={token} />);
+  await screen.findByText("Original");
+  expect(container.querySelector(".public-survey.sp-themed")).toBeNull();
+});
+
 it("rejects a malformed link without sending it or opening a login page", async () => {
   const request = vi.fn();
   vi.stubGlobal("fetch", request);
@@ -118,6 +128,76 @@ it("rejects a malformed link without sending it or opening a login page", async 
   await screen.findByText("This link is unavailable.");
   expect(request).not.toHaveBeenCalled();
   expect(screen.queryByText("Sign in")).toBeNull();
+});
+
+it("keeps IDs with frozen image choices and waits for confirmed submission to show completion", async () => {
+  const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const form = (label: string) => ({ name: "Survey", questions: [
+    question("channels", "single", { options: [{ id: "office", label }, { id: "phone", label: "Mobile" }] }),
+  ] });
+  const request = vi.fn().mockResolvedValueOnce(Response.json({
+    defaultLanguage: "en", versions: { en: form("Branch"), ru: form("Отделение") }, images: { png },
+    appearance: {
+      logo: { id: "png", alt: "Bank" }, questions: {
+        channels: { layout: "cards", choices: { office: { id: "png", alt: "Shopfront", fit: "cover" } } },
+      },
+      blocks: [
+        { id: "welcome", anchor: "welcome", kind: "paragraph", text: "Welcome\n- First\n- Second" },
+        { id: "divider", anchor: "channels", kind: "divider" },
+        { id: "receipt", anchor: "done", kind: "image", image: { id: "png", alt: "Receipt" } },
+      ],
+    },
+  })).mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValueOnce(new Response());
+  vi.stubGlobal("fetch", request);
+  render(<PublicSurvey token={token} />);
+  await screen.findByText("Welcome");
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  expect(screen.getByRole("separator")).toBeTruthy();
+  expect(screen.getByAltText("Bank").getAttribute("src")).toBe(png);
+  expect(screen.getByAltText("Shopfront").getAttribute("data-fit")).toBe("cover");
+  expect(screen.getByAltText("Shopfront").closest('[data-layout="cards"]')).toBeTruthy();
+  choose("Branch");
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "ru" } });
+  expect(screen.getByRole("radio", { name: "Отделение", checked: true })).toBeTruthy();
+  expect(screen.getByAltText("Shopfront")).toBeTruthy();
+  click("Проверить ответы");
+  expect(screen.queryByAltText("Receipt")).toBeNull();
+  click("Отправить ответы");
+  await screen.findByRole("alert");
+  expect(screen.queryByAltText("Receipt")).toBeNull();
+  click("Отправить ответы");
+  await screen.findByAltText("Receipt");
+  expect(screen.queryByText("Отделение")).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({
+    token, language: "ru", answers: [{ questionId: "channels", value: "office" }],
+  });
+});
+
+it("keeps HTML literal and ignores remote, SVG, missing and invalid snapshot artwork", async () => {
+  const literal = '<img src=x onerror="alert(1)"><script>bad()</script>';
+  const remote = "https://outside.invalid/track";
+  const request = vi.fn().mockResolvedValueOnce(Response.json({
+    defaultLanguage: "en", versions: { en: { name: "Help", questions: [question("q", "text")] } },
+    images: { external: remote, vector: "data:image/svg+xml;base64,PHN2Zz4=", bad: "data:image/png;base64,bad" },
+    appearance: {
+      accent: "url(" + remote + ")", background: "red", logo: { id: "external", alt: "Bad" },
+      questions: { q: { image: { id: "vector", alt: "Unsafe" } } },
+      blocks: [
+        { id: "literal", anchor: "welcome", kind: "paragraph", text: literal },
+        { id: "malformed", anchor: "welcome", kind: "image", image: { id: "bad", alt: "Invalid" } },
+        { id: "missing", anchor: "q", kind: "image", image: { id: "absent", alt: "Lost" } },
+      ],
+    },
+  }));
+  vi.stubGlobal("fetch", request);
+  const { container } = render(<PublicSurvey token={token} />);
+  await screen.findByText(literal);
+  expect(container.querySelector("img, script, iframe, object, [onerror]")).toBeNull();
+  expect(container.innerHTML).not.toContain(remote);
+  expect(screen.getByRole("main").style.getPropertyValue("--sp-background")).toBe("");
+  expect(screen.getByRole("textbox")).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(1);
 });
 
 it("consumes a fragment without mounting the staff console or leaving the token in the address bar", async () => {

@@ -2,6 +2,8 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { SurveyPreview } from "./SurveyPreview";
+import { SurveyCanvas } from "./SurveyVisuals";
+import type { SurveyAppearance } from "./surveyAppearance";
 import type { Survey } from "./surveysApi";
 import type { Question } from "./surveyDesign";
 
@@ -80,4 +82,74 @@ it("shows respondent controls in the draft language and provides both close acti
   expect(onClose).toHaveBeenCalledTimes(1);
   click("Close preview");
   expect(onClose).toHaveBeenCalledTimes(2);
+});
+
+const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+it("renders the theme, welcome, static question and completion on the canvas without interactive inputs", () => {
+  const appearance: SurveyAppearance = {
+    accent: "#2563eb", background: "#f4f7fc", corners: "round", font: "serif",
+    logo: { id: "png", alt: "Bank logo" },
+    blocks: [
+      { id: "one", kind: "heading", anchor: "welcome", align: "center", text: "Welcome **back**" },
+      { id: "two", kind: "section", anchor: "choice", text: "Visit" },
+      { id: "three", kind: "paragraph", anchor: "done", text: "See you again" },
+    ],
+  };
+  const canvas = (index: number) => <SurveyCanvas surveyName="Bank" language="en"
+    questions={[question("choice", "yesNo")]} appearance={appearance} images={{ png }} index={index} />;
+  const { container, rerender } = render(canvas(-1));
+  expect(screen.getByRole("img", { name: "Bank logo" }).getAttribute("src")).toBe(png);
+  expect(screen.getByText("back").tagName).toBe("STRONG");
+  expect(screen.getByRole("heading", { name: "Welcome back" }).getAttribute("data-align")).toBe("center");
+  const theme = container.querySelector<HTMLElement>(".sp-themed")!.style;
+  expect(theme.getPropertyValue("--sp-accent")).toBe("#2563eb");
+  expect(theme.getPropertyValue("--sp-background")).toBe("#f4f7fc");
+  expect(theme.getPropertyValue("--font-sans")).toContain("Georgia");
+  expect(screen.queryByText("Visit")).toBeNull();
+  rerender(canvas(0));
+  expect(screen.getByText("Visit")).toBeTruthy();
+  expect(container.querySelector("fieldset[disabled][inert] input")).toBeTruthy();
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(screen.queryByText("See you again")).toBeNull();
+  rerender(canvas(1));
+  expect(screen.getByText("See you again")).toBeTruthy();
+  expect(screen.queryByText("Visit")).toBeNull();
+  expect(screen.queryByText("back")).toBeNull();
+});
+
+it("keeps numeric values and branching for both score skins, including zero", () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const { container } = render(<SurveyPreview survey={survey} questions={[
+    question("rating", "nps", { rules: [{ op: "eq", value: "0", target: "ease" }] }),
+    question("omitted", "text"), question("ease", "ces"),
+  ]} onClose={vi.fn()} images={{ png }} appearance={{
+    progress: true,
+    questions: { rating: { scale: "stars" }, ease: { scale: "faces", image: { id: "png", alt: "Channel" } } },
+    blocks: [
+      { id: "intro", anchor: "welcome", kind: "list", text: "* Easy\n* __Fast__" },
+      { id: "skip", anchor: "omitted", kind: "heading", text: "Unvisited" },
+      { id: "done", anchor: "done", kind: "paragraph", text: "Much *appreciated*" },
+    ],
+  }} />);
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  expect(screen.getByText("Fast").tagName).toBe("U");
+  expect(container.querySelectorAll('[data-skin="stars"] svg')).toHaveLength(11);
+  expect(screen.getByRole("progressbar").getAttribute("value")).toBe("1");
+  select("0");
+  click("Next");
+  expect(screen.queryByText("Fast")).toBeNull();
+  expect(screen.queryByText("Unvisited")).toBeNull();
+  expect(screen.getByAltText("Channel")).toBeTruthy();
+  expect(container.querySelectorAll('[data-skin="faces"] svg')).toHaveLength(7);
+  expect(screen.getByRole("progressbar").getAttribute("value")).toBe("2");
+  expect(screen.queryByText("appreciated")).toBeNull();
+  select("7");
+  click("Finish");
+  expect(screen.getByText("appreciated").tagName).toBe("EM");
+  click("Start over");
+  expect(screen.queryByText("appreciated")).toBeNull();
+  expect(screen.getByText("Fast")).toBeTruthy();
+  expect(fetch).not.toHaveBeenCalled();
 });

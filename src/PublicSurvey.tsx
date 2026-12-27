@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { AnswerField, labels, useSurveySteps } from "./SurveySteps";
+import { AnswerField, labels, SurveyPicture, useSurveySteps } from "./SurveySteps";
+import { QuestionLead, SurveyBlocks, surveyTheme, type SurveyArtwork } from "./SurveyVisuals";
 import { openSurvey, submitSurvey, type SurveySnapshot } from "./publicSurveyApi";
 import type { Answer, Question } from "./surveyDesign";
 import type { LocaleCode } from "./types";
@@ -45,7 +46,7 @@ function displayAnswer(question: Question, value: Answer, lang: LocaleCode) {
   return values.map(id => question.options.find(o => o.id === id)?.label).join(", ");
 }
 
-type FormProps = {
+type FormProps = SurveyArtwork & {
   token: string;
   language: LocaleCode;
   questions: Question[];
@@ -54,7 +55,7 @@ type FormProps = {
   setSending: (value: boolean) => void;
 };
 
-function Questionnaire({ token, language, questions, finish, sending, setSending }: FormProps) {
+function Questionnaire({ token, language, questions, finish, sending, setSending, appearance, images }: FormProps) {
   const t = labels(language);
   const text = translate(language);
   const promptId = useId();
@@ -67,9 +68,11 @@ function Questionnaire({ token, language, questions, finish, sending, setSending
   }));
 
   useEffect(() => {
-    heading.current?.focus();
+    // Keep the introduction and images above each prompt visible on forward and back.
+    heading.current?.focus({ preventScroll: !!appearance });
+    if (appearance) document.scrollingElement?.scrollTo?.(0, 0);
     setFailure(undefined);
-  }, [cursor]);
+  }, [cursor, appearance]);
 
   async function submit() {
     if (sending || question) return;
@@ -88,11 +91,13 @@ function Questionnaire({ token, language, questions, finish, sending, setSending
   }
 
   return <div className="sp-content">
-    {question && <div className="sp-step">{t("question")} {cursor + 1} · {t(question.required ? "required" : "optional")}</div>}
+    {question && <QuestionLead appearance={appearance} images={images} questions={questions}
+      index={index} cursor={cursor} language={language} />}
     <h2 id={promptId} ref={heading} tabIndex={-1}>{question ? question.prompt : text("review")}</h2>
     {question ? <fieldset key={index} aria-labelledby={promptId} aria-invalid={missing}>
       {question.type === "text" && <p className="ps-hint">{text("privacy")}</p>}
-      <AnswerField question={question} answer={answer} change={change} promptId={promptId} t={t}/>
+      <AnswerField question={question} answer={answer} change={change} promptId={promptId} t={t}
+        visual={appearance?.questions?.[question.id]} images={images} />
       {question.type === "text" && <small className="ps-length">{answer.length} / 2000</small>}
       {missing && <p role="alert">{t("missing")}</p>}
     </fieldset> : <ol className="ps-review">
@@ -115,7 +120,7 @@ function Questionnaire({ token, language, questions, finish, sending, setSending
   </div>;
 }
 
-type State = "loading" | "failed" | "unavailable" | "done" | SurveySnapshot;
+type State = "loading" | "failed" | "unavailable" | SurveySnapshot | (SurveyArtwork & { submitted: true });
 
 export default function PublicSurvey({ token }: { token: string }) {
   const [state, setState] = useState<State>("loading");
@@ -124,9 +129,12 @@ export default function PublicSurvey({ token }: { token: string }) {
   const [language, setLanguage] = useState<LocaleCode>(() =>
     navigator.language.startsWith("hy") ? "hy" : navigator.language.startsWith("ru") ? "ru" : "en");
   const text = translate(language);
-  const form = typeof state === "object" ? state.versions[language] : undefined;
+  const snapshot = typeof state === "object" && "versions" in state ? state : undefined;
+  const done = typeof state === "object" && "submitted" in state;
+  const { appearance, images } = typeof state === "object" ? state : {};
+  const form = snapshot?.versions[language];
   const available = (Object.keys(languages) as LocaleCode[]).filter(code =>
-    typeof state === "object" ? state.versions[code] : true);
+    snapshot ? snapshot.versions[code] : true);
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -150,11 +158,12 @@ export default function PublicSurvey({ token }: { token: string }) {
     return () => controller.abort();
   }, [token, attempt]);
 
-  return <main className="public-survey" lang={language} data-i18n-skip>
+  return <main className={appearance ? "public-survey sp-themed" : "public-survey"}
+    style={surveyTheme(appearance)} lang={language} data-i18n-skip>
     <section className="ps-card">
       <header>
-        <strong>SatisfAI</strong>
-        {state !== "done" && state !== "loading" && available.length > 1 &&
+        <SurveyPicture image={appearance?.logo} images={images} className="sp-logo" fallback={<strong>SatisfAI</strong>} />
+        {!done && state !== "loading" && available.length > 1 &&
           <select aria-label={text("language")} disabled={sending} value={language}
             onChange={event => setLanguage(event.target.value as LocaleCode)}>
             {available.map(code => <option key={code} value={code} lang={code}>{languages[code]}</option>)}
@@ -163,17 +172,21 @@ export default function PublicSurvey({ token }: { token: string }) {
       {form ? <>
         <h1>{form.name}</h1>
         <Questionnaire key={token} token={token} language={language} questions={form.questions}
-          finish={setState} sending={sending} setSending={setSending} />
+          appearance={appearance} images={images}
+          finish={status => setState(status === "done" ? { submitted: true, appearance, images } : "unavailable")}
+          sending={sending} setSending={setSending} />
       </> : <div className="ps-message" role="status">
         {state === "loading" && <p>{text("loading")}</p>}
         {state === "unavailable" && <><h1>{text("unavailable")}</h1><p>{text("reason")}</p></>}
         {state === "failed" && <><h1>{text("failed")}</h1><button onClick={() => retry(attempt + 1)}>{text("retry")}</button></>}
-        {state === "done" && <>
+        {done && <>
           <svg aria-hidden="true" width="44" height="44" viewBox="0 0 44 44">
             <circle cx="22" cy="22" r="22" fill="var(--green-soft)" />
             <path d="M12 22l7 7 13-14" stroke="var(--green-ink)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" fill="none"/>
           </svg>
-          <h1>{labels(language)("done")}</h1><p>{text("close")}</p>
+          <h1>{labels(language)("done")}</h1>
+          <SurveyBlocks anchor="done" appearance={appearance} images={images} />
+          <p>{text("close")}</p>
         </>}
       </div>}
     </section>
