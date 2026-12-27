@@ -17,6 +17,9 @@ import type {
   CallsListResult,
   CallScoreSummary,
   CallSummary,
+  VoiceCallLeg,
+  VoiceCallSummary,
+  VoiceCallMetadata,
   CallSummaryReport,
   DiarizationSegment,
   EmotionInfo,
@@ -1014,6 +1017,68 @@ const normalizeCallFilterOptions = (payload: unknown): CallFilterOptions => {
   };
 };
 
+const voiceTimestamp = (record: Record<string, unknown>, key: string) => {
+  const value = readString(record, key)?.trim();
+  return value && Number.isFinite(Date.parse(value)) ? value : undefined;
+};
+
+const voiceNumber = (record: Record<string, unknown>, key: string) => {
+  const value = readNumber(record, key);
+  return value != null && Number.isFinite(value) && value >= 0 ? value : undefined;
+};
+
+const normalizeVoiceMetadata = (record: Record<string, unknown>, detail: boolean): VoiceCallMetadata | null => {
+  const data = asOptionalRecord(record.voiceMetadata);
+  const modality = readString(record, "modality")?.trim().toLowerCase();
+  if (!data || modality === "text" || (!modality && readString(record, "source")?.toLowerCase() === "transcript")) return null;
+
+  const provider = readString(data, "provider")?.trim().toLowerCase();
+  const count = voiceNumber(data, "legCount");
+  const summary: VoiceCallSummary = {
+    provider: provider === "genesys" || provider === "asterisk" || provider === "oktell" ? provider : undefined,
+    agentName: readString(data, "agentName")?.trim(),
+    customerName: readString(data, "customerName")?.trim(),
+    queueName: readString(data, "queueName")?.trim(),
+    department: readString(data, "department")?.trim(),
+    isInbound: readBoolean(data, "isInbound"),
+    startedAt: voiceTimestamp(data, "startedAt"),
+    endedAt: voiceTimestamp(data, "endedAt"),
+    durationSeconds: voiceNumber(data, "durationSeconds"),
+    waitSeconds: voiceNumber(data, "waitSeconds"),
+    talkSeconds: voiceNumber(data, "talkSeconds"),
+    legCount: Number.isSafeInteger(count) ? count : undefined,
+  };
+  if (!detail) return Object.values(summary).some(value => value !== undefined && value !== "") ? summary : null;
+
+  // The server filters legs to those the current user can see. Preserve that order and scope.
+  const legs = asArray(data.legs).flatMap(value => {
+    const leg = asOptionalRecord(value);
+    if (!leg) return [];
+    const item: VoiceCallLeg = {
+      agentId: readStringLike(leg, "agentId")?.trim(),
+      agentName: readString(leg, "agentName")?.trim(),
+      agentPhone: readStringLike(leg, "agentPhone")?.trim(),
+      queueId: readStringLike(leg, "queueId")?.trim(),
+      queueName: readString(leg, "queueName")?.trim(),
+      department: readString(leg, "department")?.trim(),
+      startedAt: voiceTimestamp(leg, "startedAt"),
+      endedAt: voiceTimestamp(leg, "endedAt"),
+    };
+    return Object.values(item).some(Boolean) ? [item] : [];
+  });
+  return {
+    ...summary,
+    conversationId: readStringLike(data, "conversationId")?.trim(),
+    recordingId: readStringLike(data, "recordingId")?.trim(),
+    agentId: readStringLike(data, "agentId")?.trim(),
+    agentPhone: readStringLike(data, "agentPhone")?.trim(),
+    customerId: readStringLike(data, "customerId")?.trim(),
+    customerPhone: readStringLike(data, "customerPhone")?.trim(),
+    queueId: readStringLike(data, "queueId")?.trim(),
+    legs,
+  };
+};
+
 const normalizeCallSummary = (item: unknown): CallSummary => {
   const record = asRecord(item);
   const rawAnalysis = asRecord(record.analysis);
@@ -1024,8 +1089,11 @@ const normalizeCallSummary = (item: unknown): CallSummary => {
     readBoolean(qa, "isApplicable") ??
     (qaStatus?.toLowerCase() === "not_applicable" ? false : null);
   const error = readCallError(record);
+  const voiceMetadata = normalizeVoiceMetadata(record, false);
 
   return {
+    voiceMetadata,
+    isInbound: readBoolean(record, "isInbound") ?? voiceMetadata?.isInbound ?? null,
     conversationId: readString(record, "conversationId", "id") ?? "unknown",
     conversationName: readString(record, "conversationName"),
     originalAudioFileName: readString(record, "originalAudioFileName"),
@@ -1052,12 +1120,12 @@ const normalizeCallSummary = (item: unknown): CallSummary => {
       "text_finalization_reason",
     ),
     agentInfo: normalizePartyInfo(record.agentInfo ?? record.agent, {
-      name: readString(record, "agentName"),
+      name: readString(record, "agentName") ?? voiceMetadata?.agentName,
       externalId: readString(record, "agentExternalId"),
       phone: readString(record, "agentPhone"),
     }),
     customerInfo: normalizePartyInfo(record.customerInfo ?? record.customer, {
-      name: readString(record, "customerName"),
+      name: readString(record, "customerName") ?? voiceMetadata?.customerName,
       externalId: readString(record, "customerExternalId"),
       phone: readString(record, "customerPhone"),
     }),
@@ -1081,7 +1149,7 @@ const normalizeCallSummary = (item: unknown): CallSummary => {
     completedUtc: readString(record, "completedUtc", "completedAtUtc", "completedAt"),
     hasError: readBoolean(record, "hasError") ?? Boolean(error),
     error,
-    raw: item,
+    raw: record.voiceMetadata == null ? item : { ...record, voiceMetadata },
   };
 };
 
@@ -1092,6 +1160,7 @@ const audioFillerToken = /(?:^|[^\p{L}\p{M}\p{N}_])[Ee]{3,}(?:$|[^\p{L}\p{M}\p{N
 
 const normalizeCallDetail = (item: unknown): CallDetail => {
   const record = asRecord(item);
+  const voiceMetadata = normalizeVoiceMetadata(record, true);
   const rawAnalysis = asRecord(record.analysis ?? record.rawAnalysis);
   const demoCall = firstOptionalRecord(record.demoCall, rawAnalysis.demoCall);
   const entities = asRecord(record.entities ?? rawAnalysis.entities);
@@ -1146,9 +1215,18 @@ const normalizeCallDetail = (item: unknown): CallDetail => {
       "text_finalization_reason",
     ),
     companyId: readNumber(record, "companyId") ?? null,
-    agentInfo: normalizePartyInfo(record.agentInfo),
-    customerInfo: normalizePartyInfo(record.customerInfo),
-    isInbound: readBoolean(record, "isInbound") ?? null,
+    voiceMetadata,
+    agentInfo: normalizePartyInfo(record.agentInfo, voiceMetadata ? {
+      name: readString(record, "agentName") ?? voiceMetadata?.agentName,
+      externalId: readString(record, "agentExternalId") ?? voiceMetadata?.agentId,
+      phone: readString(record, "agentPhone") ?? voiceMetadata?.agentPhone,
+    } : undefined),
+    customerInfo: normalizePartyInfo(record.customerInfo, voiceMetadata ? {
+      name: readString(record, "customerName") ?? voiceMetadata?.customerName,
+      externalId: readString(record, "customerExternalId") ?? voiceMetadata?.customerId,
+      phone: readString(record, "customerPhone") ?? voiceMetadata?.customerPhone,
+    } : undefined),
+    isInbound: readBoolean(record, "isInbound") ?? voiceMetadata?.isInbound ?? null,
     transcript: fullText ?? segments.map((segment) => segment.text).join("\n"),
     redactedTranscript,
     summary: readString(rawAnalysis, "summary"),

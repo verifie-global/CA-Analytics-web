@@ -48,6 +48,7 @@ function WorkerSetup() {
         <li>{t("workerRoot")} <code>SATISFAI_RECORDING_ROOT</code></li>
         <li>{t("workerState")} <code>SATISFAI_RECORDING_STATE</code></li>
         <li>{t("workerSchedule")} <code>BACKGROUND.md</code></li>
+        <li>{t("workerMetadata")} <code>METADATA.md</code></li>
       </ol>
     </details>
   );

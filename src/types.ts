@@ -410,7 +410,47 @@ export type UpdateCompanyUserRequest = Pick<
   "name" | "role" | "preferredLocale"
 >;
 
+// A list response deliberately excludes provider identifiers, private contacts and transfer details.
+export type VoiceCallSummary = {
+  provider?: "genesys" | "oktell" | "asterisk";
+  agentName?: string;
+  customerName?: string;
+  queueName?: string;
+  department?: string;
+  isInbound?: boolean;
+  startedAt?: string;
+  endedAt?: string;
+  durationSeconds?: number;
+  waitSeconds?: number;
+  talkSeconds?: number;
+  legCount?: number;
+};
+
+export type VoiceCallLeg = {
+  agentId?: string;
+  agentName?: string;
+  agentPhone?: string;
+  queueId?: string;
+  queueName?: string;
+  department?: string;
+  startedAt?: string;
+  endedAt?: string;
+};
+
+export type VoiceCallMetadata = VoiceCallSummary & {
+  conversationId?: string;
+  recordingId?: string;
+  agentId?: string;
+  agentPhone?: string;
+  customerId?: string;
+  customerPhone?: string;
+  queueId?: string;
+  legs?: VoiceCallLeg[];
+};
+
 export type CallSummary = {
+  voiceMetadata?: VoiceCallSummary | null;
+  isInbound?: boolean | null;
   knowledgeContradictionCount?: number | null;
   conversationId: string;
   conversationName?: string;
@@ -489,6 +529,7 @@ export type PartyInfo = {
 };
 
 export type CallDetail = {
+  voiceMetadata?: VoiceCallMetadata | null;
   conversationId: string;
   conversationName?: string;
   originalAudioFileName?: string;

@@ -76,6 +76,7 @@ import {
   useI18n,
 } from "./i18n";
 import { getConversationDisplayName } from "./conversationDisplay";
+import { VoiceCallDetails, voiceCallLabels, voiceDuration, voiceProviderName } from "./VoiceCallDetails";
 import {
   type CallUploadDraft,
   MAX_TRANSCRIPT_LENGTH,
@@ -3539,7 +3540,9 @@ function App() {
   const summary = detail?.summary?.trim();
   const detailIsText = isTextConversation(detail);
   const detailConversationSegments = getTextConversationSegments(detail);
-  const detailProviderChannel = getProviderChannelLabel(detail);
+  const voiceLabels = voiceCallLabels(locale);
+  const detailVoice = !detailIsText && detail?.conversationId === selectedId ? detail?.voiceMetadata : null;
+  const detailProviderChannel = voiceProviderName(detailVoice?.provider) || getProviderChannelLabel(detail);
   const exportableCalls = useMemo(
     () => calls.filter((call) => isCompletedStatus(call.status)),
     [calls],
@@ -4332,6 +4335,7 @@ function App() {
                 updateCallFilters({ conversationId: event.target.value })
               }
               placeholder="Conversation ID"
+              title={voiceLabels.search}
             />
             <input
               type="date"
@@ -4472,7 +4476,10 @@ function App() {
                     </div>
 
                     {calls.map((call) => {
-                      const gridDate = formatGridDate(call.createdUtc);
+                      const voice = !isTextConversation(call) ? call.voiceMetadata : null;
+                      const provider = voiceProviderName(voice?.provider);
+                      const customer = call.customerInfo?.name?.trim() || voice?.customerName;
+                      const gridDate = formatGridDate(voice?.startedAt ?? call.createdUtc);
                       const displayName = getConversationDisplayName(call);
 
                       return (
@@ -4487,6 +4494,9 @@ function App() {
                           >
                             <span className="call-row-primary">
                               <span className="call-row-id" data-i18n-skip>{displayName}</span>
+                              {voice && customer && (
+                                <span className="voice-grid-line" data-i18n-skip>{voiceLabels.customer} · {customer}</span>
+                              )}
                               <span className="conversation-source-line">
                                 <span className={`source-badge ${isTextConversation(call) ? "source-badge-text" : "source-badge-voice"}`}>
                                   {getConversationSourceLabel(call)}
@@ -4499,14 +4509,26 @@ function App() {
                                     {t("Knowledge issues")} · {call.knowledgeContradictionCount}
                                   </span>
                                 )}
+                                {provider && <span className="source-provider-channel" data-i18n-skip>{provider}</span>}
+                                {voice && call.isInbound != null && (
+                                  <span className="source-provider-channel" data-i18n-skip>{enumLabel("direction", call.isInbound)}</span>
+                                )}
                                 {isTextConversation(call) && getProviderChannelLabel(call) ? (
                                   <span className="source-provider-channel" data-i18n-skip>{getProviderChannelLabel(call)}</span>
                                 ) : null}
                               </span>
                             </span>
-                            <span className="call-row-agent" data-i18n-skip>
-                              {getPartySummary(call.agentInfo).primary}
-                            </span>
+                            {voice ? (
+                              <span data-i18n-skip>
+                                <span className="call-row-agent">{call.agentInfo?.name?.trim() || voice.agentName || "—"}</span>
+                                {(voice.queueName || voice.department) && (
+                                  <span className="voice-grid-line">{[voice.queueName, voice.department].filter(Boolean).join(" · ")}</span>
+                                )}
+                                {(voice.legCount ?? 0) > 1 && <span className="voice-grid-line">{voiceLabels.legs} · {voice.legCount}</span>}
+                              </span>
+                            ) : (
+                              <span className="call-row-agent" data-i18n-skip>{getPartySummary(call.agentInfo).primary}</span>
+                            )}
                             <span className={`tag ${isInProgressStatus(call.status) ? "tag-progress" : ""}`}>
                               {isInProgressStatus(call.status) ? (
                                 <span className="status-inline">
@@ -4544,6 +4566,9 @@ function App() {
                             <span className="call-row-date">
                               <span>{gridDate.date}</span>
                               {gridDate.time ? <span>{gridDate.time}</span> : null}
+                              {voice?.durationSeconds != null && (
+                                <span className="voice-grid-line" data-i18n-skip>{voiceLabels.call} · {voiceDuration(voice.durationSeconds)}</span>
+                              )}
                             </span>
                             {call.error ? <span className="error-text call-row-error">{call.error}</span> : null}
                           </div>
@@ -4706,6 +4731,8 @@ function App() {
                       {summary ? <p data-i18n-skip>{summary}</p> : <p>No conversation summary available yet.</p>}
                     </div>
                   </section>
+
+                  {detailVoice && <VoiceCallDetails detail={detail} metadata={detailVoice} />}
 
                   {read("audio") && !detailIsText &&
                   !(

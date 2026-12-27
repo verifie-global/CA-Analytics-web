@@ -38,6 +38,69 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("synchronized voice metadata", () => {
+  const voiceMetadata = {
+    provider: "genesys", conversationId: "provider-id", recordingId: "file-id", isInbound: false,
+    agentId: "agent-1", agentName: "Aram", agentPhone: "101", queueId: "queue-8", queueName: "Purchases",
+    customerId: "client-1", customerName: "Zara", customerPhone: "202", department: "Service",
+    startedAt: "2026-12-01T08:00:00Z", endedAt: "2026-12-01T08:05:00Z",
+    durationSeconds: 300, waitSeconds: 0, talkSeconds: 245, legCount: 2,
+    legs: [{ agentName: "First handler", agentPhone: "901", queueName: "Intake" }, { agentName: "Aram" }],
+  };
+  const item = { conversationId: "internal-id", modality: "voice", durationSeconds: 246, voiceMetadata };
+
+  it("only keeps summary fields in the grid even if an API sends full detail", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ items: [item] })));
+    const [row] = (await fetchCalls(settings, filters)).items;
+    expect(row.conversationId).toBe("internal-id");
+    expect(row.voiceMetadata).toMatchObject({
+      provider: "genesys", queueName: "Purchases", durationSeconds: 300, legCount: 2, waitSeconds: 0,
+    });
+    expect(row.isInbound).toBe(false);
+    expect(row.agentInfo?.name).toBe("Aram");
+    expect(row.customerInfo?.name).toBe("Zara");
+    expect(row.voiceMetadata).not.toHaveProperty("legs");
+    expect(row.voiceMetadata).not.toHaveProperty("customerId");
+    expect(row.voiceMetadata).not.toHaveProperty("agentPhone");
+    expect(JSON.stringify(row)).not.toMatch(/provider-id|file-id|First handler/);
+  });
+
+  it("keeps provider time separate from playback and preserves the order of visible legs", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(item)));
+    const detail = await fetchCallDetail(settings, item.conversationId);
+    expect(detail.conversationId).toBe("internal-id");
+    expect(detail.durationSeconds).toBe(246);
+    expect(detail.isInbound).toBe(false);
+    expect(detail.voiceMetadata).toMatchObject(voiceMetadata);
+    expect(detail.agentInfo).toEqual({ name: "Aram", phone: "101", externalId: "agent-1" });
+    expect(detail.customerInfo).toEqual({ name: "Zara", phone: "202", externalId: "client-1" });
+  });
+
+  it("rejects invalid times and empty legs while keeping zero values and explicit party fields", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      ...item, agentInfo: { name: "Display name" }, isInbound: true,
+      voiceMetadata: { ...voiceMetadata, durationSeconds: -5, startedAt: "bad-time", talkSeconds: 0,
+        legs: [null, {}, { unsupported: "hidden" }, { queueId: 7 }] },
+    })));
+    const detail = await fetchCallDetail(settings, item.conversationId);
+    expect(detail.voiceMetadata?.durationSeconds).toBeUndefined();
+    expect(detail.voiceMetadata?.startedAt).toBeUndefined();
+    expect(detail.voiceMetadata?.talkSeconds).toBe(0);
+    expect(detail.voiceMetadata?.legs).toMatchObject([{ queueId: "7" }]);
+    expect(detail.agentInfo?.name).toBe("Display name");
+    expect(detail.isInbound).toBe(true);
+  });
+
+  it.each([{ modality: "text", voiceMetadata }, { source: "transcript", voiceMetadata }, { source: "audio" }])(
+    "does not add provider details to text or legacy records", async data => {
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ conversationId: "legacy", ...data })));
+      const detail = await fetchCallDetail(settings, "legacy");
+      expect(detail.voiceMetadata).toBeNull();
+      expect(detail.agentInfo).toBeNull();
+      expect(detail.isInbound).toBeNull();
+    });
+});
+
 describe("voice turns in call details", () => {
   const load = (fields: Record<string, unknown>) => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ conversationId: "voice-1", ...fields })));
