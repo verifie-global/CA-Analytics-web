@@ -40,21 +40,32 @@ const root = "/api/v1/admin/connectors/";
 const options = { timeout: 10000 };
 
 type Mock = (url: string, init: RequestInit) => Response | Promise<Response>;
-function mount(accounts: VoiceConnectorAccount[] = [], handle?: Mock, session: AppSettings = settings) {
+const off = {
+  enabled: false, started_at: null, last_checked_at: null, last_imported_at: null,
+  imported_count: 0, pending_count: 0, status: "off", revision: 8,
+};
+function mount(accounts: VoiceConnectorAccount[] = [], handle?: Mock, session: AppSettings = settings,
+  backgroundHandler: Mock = () => json(off)) {
   const calls: { path: string; method: string; body?: BodyInit | null }[] = [];
+  const background: typeof calls = [];
   const request = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const url = new URL(String(input));
     if (url.pathname === root + "catalog") return json(catalog);
     if (url.pathname === root) return json(accounts);
     const path = url.pathname + url.search;
-    calls.push({ path, method: init.method || "GET", body: init.body });
+    const call = { path, method: init.method || "GET", body: init.body };
+    if (path.endsWith("/recordings/background")) {
+      background.push(call);
+      return backgroundHandler(path, init);
+    }
+    calls.push(call);
     if (handle) return handle(path, init);
     return json({}, 404);
   });
   vi.stubGlobal("fetch", request);
   const onUnauthorized = vi.fn();
   const view = render(<VoiceConnectorsPage settings={session} onUnauthorized={onUnauthorized} />);
-  return { ...view, calls, request, onUnauthorized };
+  return { ...view, calls, background, request, onUnauthorized };
 }
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -255,6 +266,7 @@ describe("Recording sources", () => {
     expect(screen.queryByRole("button", { name: "Enable lookup" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Check connection" })).toBeNull();
     expect(screen.queryByText(/Check passed/)).toBeNull();
+    expect(screen.queryByText("Start background imports")).toBeNull();
   });
 
   it("blocks stale checks and conflicts without resubmitting or clearing saved secrets", async () => {
@@ -288,6 +300,103 @@ describe("Recording sources", () => {
     file(new File(["audio"], "call.wav"));
     click("Upload for analysis");
     await waitFor(() => expect(onUnauthorized).toHaveBeenCalledOnce(), options);
+  });
+});
+
+describe("Background recording imports", () => {
+  const start = "Start background imports";
+  const stop = "Stop background imports";
+  const running = {
+    ...off, enabled: true, status: "running", revision: 9,
+    started_at: "2026-03-04T10:30:00Z", last_checked_at: "2026-03-04T11:30:00Z",
+    last_imported_at: "2026-03-04T11:26:00Z", imported_count: 27, pending_count: 5,
+  };
+
+  it("leaves manual imports available without a connection and never queries background state for a missing account", async () => {
+    const { background } = mount();
+    await screen.findByText("Background imports", {}, options);
+    expect(screen.getByLabelText("Recording file")).toBeTruthy();
+    expect(button(start).disabled).toBe(true);
+    expect(background).toHaveLength(0);
+  });
+
+  it.each(["genesys", "asterisk", "oktell"])("requires confirmation and both revisions to start and stop %s", async provider => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    const { background, calls } = mount([account(provider, true)], undefined, settings, (_path, init) => {
+      if (init.method !== "PUT") return json(off);
+      return json(JSON.parse(String(init.body)).enabled ? running : { ...off, revision: 10 });
+    });
+    await screen.findByText("Background imports", {}, options);
+    if (provider !== "genesys") {
+      click(provider === "asterisk" ? /Asterisk/ : /Oktell/);
+      expect(screen.getByText("recording_worker.py")).toBeTruthy();
+      expect(screen.getByText("SATISFAI_RECORDING_TOKEN")).toBeTruthy();
+      expect(screen.getByText(/No call forwarding/)).toBeTruthy();
+    } else {
+      expect(screen.getByText("analytics:conversationDetail:view")).toBeTruthy();
+      expect(screen.getByText(/start after activation/)).toBeTruthy();
+    }
+    await waitFor(() => expect(button(start).disabled).toBe(false), options);
+    click(start);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("analysis minutes"));
+    expect(background).toHaveLength(1);
+    click(start);
+    await screen.findByText("Import in progress", {}, options);
+    expect(screen.getByText("27")).toBeTruthy();
+    expect(screen.getByText("5")).toBeTruthy();
+    expect(JSON.parse(String(background[1].body))).toEqual({ enabled: true, expected_version: 3, revision: 8 });
+    click(stop);
+    await waitFor(() => expect(button(start).disabled).toBe(false), options);
+    expect(background.map(item => item.method)).toEqual(["GET", "PUT", "PUT"]);
+    expect(background.every(item => item.path === root + provider + "/recordings/background")).toBe(true);
+    expect(JSON.parse(String(background[2].body))).toEqual({ enabled: false, expected_version: 3, revision: 9 });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("requires an enabled, active connection and never starts background work during setup", async () => {
+    const { background } = mount([{ ...account("genesys", true), runtime_active: false }]);
+    await screen.findByText("Check the connection and enable lookup first.", {}, options);
+    await waitFor(() => expect(button("Refresh status").disabled).toBe(false), options);
+    expect(button(start).disabled).toBe(true);
+    expect(background.map(call => call.method)).toEqual(["GET"]);
+  });
+
+  it("shows current server metrics and manual refresh to readers without mutation controls", async () => {
+    const { background } = mount([account("genesys", true)], undefined,
+      { ...settings, permissions: { voiceConnectors: "read", "calls.upload": "write" } },
+      () => json({ ...running, status: "waiting" }));
+    await screen.findByText("Waiting for the next check", {}, options);
+    expect(screen.queryByText(start)).toBeNull();
+    expect(screen.queryByText(stop)).toBeNull();
+    click("Refresh status");
+    await screen.findByText("Waiting for the next check", {}, options);
+    expect(background.map(call => call.method)).toEqual(["GET", "GET"]);
+  });
+
+  it("requires a settings reload after a version conflict without replaying the request", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { background } = mount([account("genesys", true)], undefined, settings,
+      (_path, init) => init.method === "PUT" ? json({}, 409) : json(off));
+    await waitFor(() => expect(button(start).disabled).toBe(false), options);
+    click(start);
+    await screen.findByRole("button", { name: "Reload settings" }, options);
+    expect(button(start).disabled).toBe(true);
+    expect(background.map(call => call.method)).toEqual(["GET", "PUT"]);
+  });
+
+  it("never assumes background imports are off after a failed request", async () => {
+    let first = true;
+    const { background } = mount([account("genesys", true)], undefined, settings, () => {
+      if (first) { first = false; return json({ detail: token }, 503); }
+      return json({ ...running, status: "attention" });
+    });
+    await screen.findByText("Status unknown", {}, options);
+    expect(button(start).disabled).toBe(true);
+    expect(screen.queryByText(token)).toBeNull();
+    click("Refresh status");
+    await screen.findByText(/Needs attention/, {}, options);
+    expect(button(stop).disabled).toBe(false);
+    expect(background.map(call => call.method)).toEqual(["GET", "GET"]);
   });
 });
 
