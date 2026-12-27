@@ -4,17 +4,17 @@ import { designerMessages } from "./designerMessages";
 import { collectionMessages } from "./surveyCollectionMessages";
 import { surveyMessages } from "./surveyMessages";
 import { publicSurveyApiOrigin } from "./publicSurveyApi";
-import { CollectionData, PageControls, SurveyTime } from "./SurveyCollectionData";
+import { CollectionData, SurveyTime } from "./SurveyCollectionData";
 import type { CollectionApi, IssuedLink } from "./surveyCollectionApi";
 
 type Props = {
   api: CollectionApi; baseUrl: string; editable: boolean; review: boolean; empty: boolean;
   issued?: IssuedLink; revision: number;
   onDenied: (status: number) => void; issue: (days: number) => void; hide: () => void;
-  revoke: (id: string) => void; languages: () => void;
+  revoke: (id: string) => void; languages: () => void; viewAll: () => void;
 };
 
-function PrivateLink({ issued, hide }: { issued: IssuedLink; hide: () => void }) {
+export function PrivateLink({ issued, hide }: { issued: IssuedLink; hide: () => void }) {
   const t = collectionMessages(useI18n().locale);
   const [state, setState] = useState<"copied" | "manual">();
   const url = window.location.origin + "/#survey=" + issued.token;
@@ -43,7 +43,6 @@ export function SurveyLinksPanel(props: Props) {
   const t = collectionMessages(locale);
   const common = surveyMessages(locale);
   const designer = designerMessages(locale);
-  const [page, setPage] = useState(1);
   const [refresh, reload] = useState(0);
   const [days, setDays] = useState("7");
   const valid = Number.isInteger(+days) && +days >= 1 && +days <= 90;
@@ -57,7 +56,7 @@ export function SurveyLinksPanel(props: Props) {
         <p>{t("linkHelp")}</p>
         {!props.issued && <form className="sv-actions sc-create" onSubmit={event => {
           event.preventDefault();
-          if (valid) { setPage(1); props.issue(+days); }
+          if (valid) props.issue(+days);
         }}>
           <label>{t("lifetime")}
             <input type="number" min="1" max="90" required value={days} onChange={event => setDays(event.target.value)} />
@@ -67,14 +66,17 @@ export function SurveyLinksPanel(props: Props) {
       </>)}
     <div className="sc-row">
       <h3>{t("history")}</h3>
-      <button className="secondary-button small-button" onClick={() => reload(refresh + 1)}>{common("refresh")}</button>
+      <div className="sv-actions">
+        <button className="secondary-button small-button" onClick={() => reload(refresh + 1)}>{common("refresh")}</button>
+        <button className="small-button" onClick={props.viewAll}>{t("viewAllLinks")}</button>
+      </div>
     </div>
-    <CollectionData key={`${props.revision}-${page}-${refresh}`}
-      load={signal => props.api.links(signal, page)} onDenied={props.onDenied}>
+    <CollectionData key={`${props.revision}-${refresh}`}
+      load={signal => props.api.links(signal)} onDenied={props.onDenied}>
       {data => <>
         {!data.total && <p className="sv-empty">{t("none")}</p>}
         {!!data.total && <ul className="sc-links">
-          {data.items.map(link => <li key={link.id}>
+          {data.items.slice(0, 10).map(link => <li key={link.id}>
             <div>
               <strong>{link.id.slice(0, 8)} · v{link.version}</strong>
               <span className="sc-badge" data-status={link.status}>{t(link.status)}</span>
@@ -89,7 +91,6 @@ export function SurveyLinksPanel(props: Props) {
               onClick={() => props.revoke(link.id)}>{t("revoke")}</button>}
           </li>)}
         </ul>}
-        <PageControls page={page} total={data.total} change={setPage} />
       </>}
     </CollectionData>
   </>;

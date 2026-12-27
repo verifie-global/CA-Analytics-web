@@ -30,6 +30,37 @@ const query = () => api.mock.calls.at(-1)?.[3];
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 describe("Survey workspace", () => {
+  it("limits the popup to ten links, opens the grid and refreshes the popup on return", async () => {
+    const items = Array.from({ length: 15 }, (_, i) => ({
+      id: String(i).padStart(8, "0") + "-aaaa-4000-bbbb-111111111111",
+      version: 3, createdAt: survey.createdAt, expiresAt: survey.updatedAt, submittedAt: null, status: "expired",
+    }));
+    const result = { items, total: items.length };
+    api.mockResolvedValueOnce(page).mockResolvedValueOnce({ survey, questions: [] })
+      .mockResolvedValueOnce({ version: survey.version, translations: {}, stale: false })
+      .mockResolvedValueOnce(result)
+      .mockResolvedValueOnce({ ...result, currentVersion: 3, versions: [3],
+        summary: { total: 15, active: 0, expired: 15, submitted: 0, revoked: 0 } })
+      .mockResolvedValueOnce(empty);
+    render(<SurveysPage {...props} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Links & results" }));
+    const recent = await screen.findAllByRole("listitem", {}, { timeout: 8000 });
+    expect(recent).toHaveLength(10);
+    expect(recent[9].textContent).toContain("00000009");
+    expect(query()?.toString()).toBe("limit=10");
+    click("View all links");
+    await screen.findByRole("heading", { name: "Link management" }, { timeout: 8000 });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Links & results" })).toBeNull();
+    expect(api.mock.calls.at(-1)?.[1]).toBe(root + "/" + survey.id + "/links/manage");
+    expect(query()?.get("size")).toBe("25");
+    click("Back to links");
+    await screen.findByText("No links yet");
+    expect(screen.getByRole("dialog").textContent).toContain(survey.name);
+    expect(query()?.toString()).toBe("limit=10");
+    expect(mutations()).toEqual([]);
+  });
+
   it("closes collection and drops its state if individual response access changes", async () => {
     api.mockResolvedValueOnce(page).mockResolvedValueOnce({ survey, questions: [] })
       .mockResolvedValueOnce({ version: survey.version, translations: {}, stale: false })
