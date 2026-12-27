@@ -129,11 +129,11 @@ export function SurveyCampaignDraft({ api, version, languages, integrations, onS
       </label>
       {canDeliver(integrations, channel)
         ? <span className="sc-badge" data-status="sent">
-          {providers.length === 1 ? providerLabel(providers[0]) + " · " : ""}{t("configured")}
+          {providers.length === 1 ? providerLabel(providers[0], integrations, locale) + " · " : ""}{t("configured")}
         </span>
         : <small role="status">{t(setupMessage[channel])}</small>}
     </div>
-    {providers.length > 1 && <small>{t("providerHelp")} {providers.map(providerLabel).join(", ")}</small>}
+          {providers.length > 1 && <small>{t("providerHelp")} {providers.map(name => providerLabel(name, integrations, locale)).join(", ")}</small>}
     {channel === "push" && <small>{t("pushIdentity")}</small>}
     <div className="sc-campaign-fields">
       <label>{t("campaignName")}

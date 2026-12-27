@@ -53,6 +53,10 @@ function mockApi(userRole: string, userId: string, adminProbeStatus: number, per
       providers: [{ name: "Dexatel", configured: false, enabled: false, source: "none", fields: [], values: {}, storedSecrets: [] }],
     });
     if (url.includes("/sms-providers/logs")) return json({ page: 1, total: 0, items: [] });
+    if (url.endsWith("/notification-apis")) return json({
+      version: 0, profiles: [], smsEnabled: false, pushEnabled: false, canStoreSecrets: true,
+      pushDeliveryEnabled: false, infobipConfigured: false,
+    });
     if (url.endsWith("/users")) return json({ items: [] }, adminProbeStatus);
     if (url.endsWith("/localization/options")) {
       return json({
@@ -130,6 +134,21 @@ describe("Processing settings navigation and access", () => {
     expect(screen.queryByRole("button", { name: "Save provider" })).toBeNull();
     expect(api.mock.calls.some(([url]) => /\/(smtp-settings|processing-settings)\b/.test(String(url)))).toBe(false);
   }, 10000);
+
+  it("offers the push and custom API tabs to a notification-only administrator", async () => {
+    saveSession("User", "", "18");
+    const api = mockApi("User", "18", 403, { smsSettings: "write" });
+    window.history.replaceState({}, "", route + "#push");
+    const user = userEvent.setup();
+    render(<I18nProvider><App /></I18nProvider>);
+    await screen.findByText("Push delivery is disabled.", {}, { timeout: 5000 });
+    await user.click(screen.getByRole("button", { name: /Add push API/ }));
+    expect(window.location.hash).toBe("#custom-apis");
+    await screen.findByLabelText("Integration name");
+    expect(screen.getByLabelText<HTMLSelectElement>("Channel").value).toBe("push");
+    expect(screen.getByLabelText<HTMLInputElement>("Enable delivery").disabled).toBe(true);
+    expect(api.mock.calls.some(([url]) => /\/(smtp-settings|processing-settings)\b/.test(String(url)))).toBe(false);
+  }, 15000);
 
   it.each([
     { credential: "staff member", role: "User", apiToken: "", userId: "18", probeStatus: 403 },

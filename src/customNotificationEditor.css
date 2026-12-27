@@ -1,0 +1,107 @@
+.cn-editor {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--ink);
+  font: .88rem/1.45 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+.cn-editor .processing-stage-heading { align-items: center; }
+.cn-editor .processing-stage-help, .cn-editor .cn-line small {
+  color: #596476;
+  font-size: .82rem;
+  font-weight: 400;
+}
+.cn-editor :is(input, select, textarea) { min-width: 0; width: 100%; font: 400 .89rem/1.5 var(--font-sans); }
+.cn-editor input::placeholder { color: #657187; font-size: .81rem; }
+.cn-editor :is(input, textarea)[aria-invalid="true"] { border-color: var(--pink-ink); }
+.cn-editor button { white-space: normal; }
+.cn-pair, .cn-panes, .cn-fields, .cn-header, .cn-test-options {
+  display: grid;
+  min-width: 0;
+  gap: .9rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.cn-pair { gap: 1rem; }
+.cn-fields, .cn-header { align-items: end; }
+.cn-fields .processing-stage-help { margin-top: -.35rem; }
+.cn-wide { grid-column: 1 / -1; }
+.cn-header { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr) auto; gap: .6rem; }
+.cn-editor .cn-header:not(:has(button)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cn-editor .cn-remove {
+  color: #a33545;
+  font: 400 1.25rem/1 var(--font-sans);
+  padding: 0;
+  height: 2.8rem;
+  width: 2.8rem;
+  background: var(--panel);
+}
+.cn-editor .cn-remove:enabled:hover { color: #a33545; background: var(--pink-row); }
+.cn-add { align-self: flex-start; }
+.cn-editor .cn-warning { color: #805015; }
+.cn-variables, .cn-line { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+.cn-variables > span { color: var(--ink-soft); font-weight: 550; font-size: .84rem; margin-inline-end: .3rem; }
+.cn-editor .cn-variables button {
+  padding: .29rem .48rem;
+  font: 500 .78rem/1.4 var(--font-mono);
+  color: var(--blue-ink);
+  border: 1px solid var(--blue-tint);
+  background: var(--panel);
+  border-radius: .5rem;
+}
+.cn-editor .cn-variables button:enabled:hover { background: var(--blue-soft); border-color: var(--blue); transform: none; }
+.cn-pane { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: .5rem; min-width: 0; font-weight: 600; }
+.cn-line { justify-content: space-between; min-height: 2.1rem; }
+.cn-editor .cn-line select {
+  width: auto;
+  max-width: 100%;
+  font-size: .8rem;
+  padding: .3rem .6rem;
+  border-radius: .55rem;
+}
+.cn-editor textarea, .cn-editor pre {
+  font: 400 .83rem/1.55 var(--font-mono);
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cn-editor pre {
+  min-width: 0;
+  margin: 0;
+  max-height: 29rem;
+  padding: .7rem .9rem;
+  overflow: auto;
+  color: var(--ink-soft);
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: .75rem;
+}
+.cn-editor pre:focus-visible { outline: 2px solid var(--blue); }
+.cn-mapping { grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); }
+.cn-test summary { cursor: pointer; color: var(--blue-ink); font-weight: 600; }
+.cn-test[open] summary { margin-bottom: .75rem; }
+.cn-test-options { grid-template-columns: minmax(0, 1fr); justify-items: start; align-content: start; gap: .65rem; }
+.cn-test-options label { width: min(100%, 12rem); }
+.cn-editor .cn-issue, .cn-editor .cn-ok { font: 550 .84rem/1.5 var(--font-sans); }
+.cn-editor .cn-issue { color: #a33545; }
+.cn-editor .cn-ok { color: #236447; }
+
+@container (max-width: 870px) {
+  .cn-pair { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 680px) {
+  .cn-panes { grid-template-columns: minmax(0, 1fr); }
+  .cn-editor pre { max-height: 18rem; }
+}
+@container (max-width: 460px) {
+  .cn-editor .processing-stage { padding: 1rem; }
+  .cn-fields, .cn-editor .cn-header:not(:has(button)), .cn-header { grid-template-columns: minmax(0, 1fr); }
+  .cn-header { border-top: 1px solid var(--line-strong); padding-top: .75rem; }
+  .cn-editor .cn-remove { justify-self: end; width: 2.35rem; height: 2.35rem; }
+  .cn-editor .cn-variables button { padding-block: .52rem; }
+}

@@ -41,7 +41,9 @@ function Controls({ campaign, canStart, integrations, ask, transition }: {
   const paused = campaign.status === "paused";
   const providers = providerNames(integrations, channel);
   const [choice, choose] = useState("");
-  const preferred = channel === "sms" ? integrations.defaultSmsProvider : null;
+  const preferred = channel === "sms" ? integrations.defaultSmsProvider :
+    channel === "push" ? integrations.defaultPushProvider : null;
+  const display = (key: string) => providerLabel(key, integrations, locale);
   const selected = choice || (preferred && providers.includes(preferred) ? preferred : "");
   const provider = draft ? (providers.length === 1 ? providers[0] : selected) : campaign.deliveryProvider;
   const routeMissing = !!campaign.deliveryProvider && !providers.includes(campaign.deliveryProvider);
@@ -54,7 +56,7 @@ function Controls({ campaign, canStart, integrations, ask, transition }: {
     if (!deliveryReady || needsChoice || (draft && !canStart)) return;
     if (scheduled && !validTime(time)) { setInvalidTime(true); return; }
     const date = when ? new Date(when) : null;
-    const via = provider ? " · " + providerLabel(provider) : "";
+    const via = provider ? " · " + display(provider) : "";
     const summary = [campaign.name, t(channelLabel[channel]) + via, t("recipients") + " " + campaign.total,
       date?.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" }) ?? t("now")].join(" · ");
     ask(summary + ". " + t("consent"), label, () => {
@@ -72,9 +74,9 @@ function Controls({ campaign, canStart, integrations, ask, transition }: {
       {providers.length > 1 ? <label className="sv-actions">{t("provider")}
         <select value={selected} required onChange={e => choose(e.target.value)}>
           <option value="" disabled>{t("chooseProvider")}</option>
-          {providers.map(name => <option key={name} value={name}>{providerLabel(name)}</option>)}
+          {providers.map(name => <option key={name} value={name}>{display(name)}</option>)}
         </select>
-      </label> : provider && <small>{t("provider")} · <strong>{providerLabel(provider)}</strong></small>}
+      </label> : provider && <small>{t("provider")} · <strong>{display(provider)}</strong></small>}
       <div className="sv-actions">
         <label className="sv-actions sc-check">
           <input type="checkbox" checked={scheduled} onChange={e => {
@@ -200,15 +202,17 @@ export function SurveyCampaignPanel(props: Props) {
         {!data.total && <p className="sv-empty">{t("emptyList")}</p>}
         {editable && ready && <button type="button" className="small-button"
           onClick={() => {
-      const { mailReady, smsReady, pushReady, s3Ready, smsProviders, pushProviders, defaultSmsProvider } = data;
-      setIntegrations({ mailReady, smsReady, pushReady, s3Ready, smsProviders, pushProviders, defaultSmsProvider });
+            const { mailReady, smsReady, pushReady, s3Ready, smsProviders, pushProviders, defaultSmsProvider,
+              defaultPushProvider, providerLabels } = data;
+            setIntegrations({ mailReady, smsReady, pushReady, s3Ready, smsProviders, pushProviders, defaultSmsProvider,
+              defaultPushProvider, providerLabels });
             open("create");
           }}>{t("newCampaign")}</button>}
         <ul className="sc-campaign-rows">
           {data.items.map(c => <li key={c.id}>
             <div>
               <button type="button" className="sc-campaign-name" onClick={() => open("detail", c.id)}>{c.name}</button>
-              <small>{t(channelLabel[c.channel ?? "email"])}{c.deliveryProvider && " · " + providerLabel(c.deliveryProvider)} · v{c.surveyVersion} · <SurveyTime value={c.startsAt ?? c.createdAt} /></small>
+              <small>{t(channelLabel[c.channel ?? "email"])}{c.deliveryProvider && " · " + providerLabel(c.deliveryProvider, data, locale)} · v{c.surveyVersion} · <SurveyTime value={c.startsAt ?? c.createdAt} /></small>
             </div>
             <div><small>{t("recipients")} · {c.total}</small><small>{t("submitted")} · {c.submitted}</small></div>
             <span className="sc-badge" data-status={c.status}>{t(c.status)}</span>
@@ -227,7 +231,7 @@ export function SurveyCampaignPanel(props: Props) {
           </div>
           <div className="sv-actions">
             <strong>{t(channelLabel[c.channel ?? "email"])}</strong>
-            {c.deliveryProvider && <span className="sc-badge">{providerLabel(c.deliveryProvider)}</span>}
+            {c.deliveryProvider && <span className="sc-badge">{providerLabel(c.deliveryProvider, data, locale)}</span>}
             {c.startsAt && <small>{t("time")} · <SurveyTime value={c.startsAt} /></small>}
             <small>{t("expiry")} · {c.expiresInDays}</small>
             <small>{c.reminderAfterDays ? t("afterDays") + " · " + c.reminderAfterDays : t("noReminder")}</small>
