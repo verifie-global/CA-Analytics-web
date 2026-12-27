@@ -18,7 +18,7 @@ export function navigation(d:Permissions){
   return [
     ["companies",...(owner?["subscriptions",...companyViews]:[])],
     ...(owner?[["catalog"],["monitoring","ledger"],["finance","costs"]]:[]),
-    [...(owner&&d.operators?["operators"]:[]),"audit"]
+    [...(owner&&d.operators?["operators"]:[]),...(owner?["partners"]:[]),"audit"]
   ];
 }
 
@@ -145,7 +145,7 @@ export function AdminNav({d,route,go,t,labels,busy,period,children}:{
   const group=groups.find(g=>g.includes(route.view))||groups[0];
   const titles:Record<string,string>={companies:labels.companies,catalog:t("Pricing","Գնագոյացում","Цены"),
     monitoring:t("Usage","Օգտագործում","Использование"),finance:t("Finance","Ֆինանսներ","Финансы"),
-    operators:t("Access & audit","Մուտք և աուդիտ","Доступ и аудит"),audit:labels.audit};
+    operators:t("Access & audit","Մուտք և աուդիտ","Доступ и аудит"),partners:labels.partners,audit:labels.audit};
   const title=t("Administration sections","Կառավարման բաժիններ","Разделы администрирования");
   const company=companyViews.includes(route.view)?d.companies.find(c=>c.id===route.id):undefined;
   const tabs=company?companyViews:group[0]==="companies"?group.slice(0,2):group;

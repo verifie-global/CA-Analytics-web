@@ -25,6 +25,16 @@
 .pa .aw-nav button[aria-current],.pa .aw-nav button[aria-current]:hover:enabled {color:var(--blue-ink);border-bottom-color:var(--blue)}
 .pa .aw-picker {display:none}
 .pa .aw-controls {gap:1rem;justify-content:space-between}
+.pa .pbx-partners {display:grid;gap:1rem}
+.pa .pbx-partners .pa-entry {padding:1rem 0}
+.pa .pbx-partners .pa-entry:first-child {border-top:1px solid var(--line)}
+.pa .pbx-partners .pa-danger {color:#a63041;border-color:#f2d3d9}
+.pa .pbx-partners .pa-danger:enabled:hover {color:#8d2232;background:#fff1f3;border-color:#edb9c0}
+.pa .pbx-partners .pbx-guide {padding:1rem;background:var(--panel-soft,#f5f7fb);border-radius:12px}
+.pa .pbx-partners code {letter-spacing:normal;font-size:.82rem;overflow-wrap:anywhere;word-break:normal}
+.pa .pbx-partners .pbx-guide p {margin-top:.75rem}
+.pa .pbx-partners .pbx-token {padding:1rem;background:var(--panel-soft,#f5f7fb);margin:0;word-break:break-all;border-radius:10px}
+.pa .pbx-partners dialog .pa-actions {justify-content:flex-end}
 .pa .aw-local {padding:3px;border-radius:10px;background:#f1f3f7;gap:2px;max-width:100%}
 .pa .aw-local button,.pa .aw-jump button {
   font:500 .84375rem/1.4 var(--aw-ui);color:var(--console-muted);padding:.4rem .9rem;min-height:34px;

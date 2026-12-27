@@ -1,5 +1,6 @@
 import { AdminNav, navigation, financeQuery, useAdminHistory, companyViews, type Route } from "./AdminNavigation";
 import { AuditTrail } from "./AuditTrail";
+import { PbxPartners, type PartnerDirectory } from "./PbxPartners";
 import "./adminWorkspace.css";
 import { useEffect, useState, useRef, type FormEvent, type ReactNode } from "react";
 import type { AppSettings, LocaleCode } from "./types";
@@ -82,9 +83,9 @@ export const platformHeading = (locale: string) => tr(locale)("Platform Administ
 export const platformTitle = (locale: string) => tr(locale)("Administration", "Կառավարում", "Администрирование");
 const root = (base: string) => base.replace(/\/+$/, "") + "/api/platform";
 class Failure extends Error { constructor(readonly status: number, code: string) { super(code); } }
-async function call<T>(settings: AppSettings, path: string, proof?: string, data?: unknown, method = "POST", signal?:AbortSignal): Promise<T> {
+async function call<T>(settings: AppSettings, path: string, proof?: string, data?: unknown, method = data === undefined ? "GET" : "POST", signal?:AbortSignal): Promise<T> {
   const res = await fetch(root(settings.baseUrl) + path, {
-    signal, method: data === undefined ? "GET" : method, cache: "no-store", redirect: "error",
+    signal, method, cache: "no-store", redirect: "error",
     ...(path === "/session" ? { credentials: "include" as const, keepalive: method === "DELETE" } : {}),
     headers: { Authorization: "Bearer " + settings.accessToken, ...(proof ? { "X-Platform-Proof": proof } : {}),
       ...(data === undefined ? {} : { "Content-Type": "application/json" }) },
@@ -144,7 +145,8 @@ export function InvitationPage({ token, baseUrl }: { token: string; baseUrl: str
     setBusy(true); setError("");
     try {
       const res = await fetch(root(baseUrl) + "/accept-invitation", { method: "POST", redirect: "error",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, password: form.get("password") }) });
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, password: form.get("password"),
+          fullName: String(form.get("fullName") ?? "").trim() || undefined }) });
       if (!res.ok) throw new Error();
       setResult(await res.json());
     } catch { setError(t("Unable to activate. Check the link or request a new invitation.", "Ստուգեք հղումը կամ խնդրեք նոր հրավեր։", "Проверьте ссылку или запросите новое приглашение.")); }
@@ -155,7 +157,9 @@ export function InvitationPage({ token, baseUrl }: { token: string; baseUrl: str
     <h1>{t("Company invitation","Ընկերության հրավեր","Приглашение в компанию")}</h1>
     {result ? <><p>{t("Your account is ready.","Ձեր հաշիվը պատրաստ է։","Аккаунт готов.")}</p>
       <p>Company ID <b>{result.companyId}</b> · {result.email}</p><a href="/">{t("Sign in","Մուտք","Войти")}</a></> :
-      <form onSubmit={submit}><label>{t("New password · 12+ characters","Նոր գաղտնաբառ · առնվազն 12 նիշ","Новый пароль · от 12 символов")}<input type="password" name="password" required minLength={12} maxLength={256} autoComplete="new-password"/></label>
+      <form onSubmit={submit}>
+        <label>{t("Full name (optional)","Անուն և ազգանուն (ըստ ցանկության)","Имя и фамилия (необязательно)")}<input name="fullName" maxLength={200} autoComplete="name"/></label>
+        <label>{t("New password · 12+ characters","Նոր գաղտնաբառ · առնվազն 12 նիշ","Новый пароль · от 12 символов")}<input type="password" name="password" required minLength={12} maxLength={256} autoComplete="new-password"/></label>
         <label>{t("Confirm password","Հաստատել գաղտնաբառը","Повторите пароль")}<input name="confirm" type="password" required autoComplete="new-password"/></label>
         {error && <p role="alert">{error}</p>}<button className="pa-primary" disabled={busy}>{t("Activate account","Ակտիվացնել","Активировать")}</button></form>}
   </section></main>;
@@ -177,6 +181,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const [restoring, setRestoring] = useState(() => !!access.canResume && hasDeadline());
   const [directory, setDirectory] = useState<Directory>();
   const [audit, setAudit] = useState<Audit>();
+  const [partners, setPartners] = useState<PartnerDirectory>();
 
   const [enrolled, setEnrolled] = useState(access.enrolled);
   const [setup, setSetup] = useState<{ key: string; enrollment: string }>();
@@ -218,6 +223,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     const get=<T,>(path:string)=>call<T>(settings,path,session.proof,undefined,"GET",abort.signal);
     setAction(undefined);setError("");setPanel(undefined);setContract(undefined);setLedger(undefined);
     setMonitoring(undefined);setFinance(undefined);setAudit(undefined);setCatalog(undefined);
+    setPartners(undefined);
     setInvoiceMonth(route.period);
     setBillingSaved(false);setBudgetSaved(false);setPriced(false);setCatalogSaved(false);
     if(tab!=="subscriptions")setSaved(false);
@@ -261,6 +267,12 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
           const data=tab==="costs"?{cost:await get<CostView>("/finance/costs"+financeParams(q)+"&companyId="+q.companyId+"&kind="+q.kind)}
             :{report:await get<FinanceReport>("/finance"+financeParams(q))};
           if(!abort.signal.aborted)setFinance({query:q,...data});
+          break;
+        }
+        case "partners":{
+          if(!access.allowed || access.role!=="Owner" || directory!.role!=="Owner") break;
+          const data=await get<PartnerDirectory>("/partners");
+          if(!abort.signal.aborted)setPartners(data);
           break;
         }
         case "audit":{
@@ -327,6 +339,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
     member_accepted:t("User activated","Օգտատերն ակտիվացվեց","Пользователь активирован"), tariff:t("Tariff","Սակագին","Тариф"),
     companies: t("Companies","Ընկերություններ","Компании"), operators: t("Platform access","Հարթակի հասանելիություն","Доступ к платформе"),
     audit: t("Audit log","Գործողությունների մատյան","Журнал действий"),
+    partners: t("PBX partners","Հեռախոսակայանների գործընկերներ","Партнёры АТС"),
     Owner: t("Owner","Սեփականատեր","Владелец"), Operations: t("Operations","Կառավարիչ","Оператор"), None: t("No access","Առանց մուտքի","Нет доступа"),
     create: t("New company","Նոր ընկերություն","Новая компания"), rename: t("Rename","Վերանվանել","Переименовать"),
     invite: t("Replace invitation","Փոխարինել հրավերը","Заменить приглашение"),
@@ -754,6 +767,23 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
         {directory?.operators?.map(m => <div className="pa-row pa-entry" key={m.id}><div><b>{m.fullName || m.email}</b><small>#{m.id} · {m.email}{m.role && (m.enrolled ? " · MFA ✓" : " · MFA —")}</small></div>
           <select aria-label={m.email} value={m.role || "None"} disabled={busy || m.id === directory.actorId}
             onChange={e => show({type:"operator", member:m, role:e.target.value})}>{["None","Operations","Owner"].map(r => <option key={r} value={r}>{labels[r]}</option>)}</select></div>)}</>}
+      {tab==="partners"&&owner&&access.allowed&&access.role==="Owner"&&partners&&
+        <PbxPartners data={partners} t={t} locale={locale} busy={busy}
+          endpoint={settings.baseUrl.replace(/\/+$/, "")+"/api/partners/v1/activate"}
+          refresh={()=>reloadPage(n=>n+1)}
+          save={async (row,revoke)=>{
+            const path="/partners/"+row.partner+"/token";
+            let issued:string|undefined;
+            await run(async()=>{
+              if(revoke){
+                await call(settings,path+"?expectedRevision="+encodeURIComponent(row.revision),proof,undefined,"DELETE");
+                reloadPage(n=>n+1);
+              }else{
+                issued=(await call<{token:string;revision:string}>(settings,path,proof,{expectedRevision:row.revision})).token;
+              }
+            });
+            return issued;
+          }}/>}
       {tab==="audit"&&audit&&<AuditTrail key={revision} first={audit} older={older} companies={directory.companies} actors={directory.operators||[]} labels={labels} t={t} locale={locale}/>}
     </div>}
     {action && <Modal busy={busy} title={actionTitle!} close={() => show()}>
