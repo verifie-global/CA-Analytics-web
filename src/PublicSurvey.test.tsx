@@ -21,6 +21,30 @@ afterEach(() => {
   localStorage.clear();
 });
 
+it("shows no loading card, placeholder brand or language selector until the survey is ready", async () => {
+  let release!: (response: Response) => void;
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { release = resolve; })));
+  const { container } = render(<PublicSurvey token={token} />);
+  expect(screen.getByRole("main").getAttribute("aria-busy")).toBe("true");
+  expect(container.textContent).toBe("");
+  expect(container.querySelector("header, .ps-card, img, select, [role=status]")).toBeNull();
+  release(opened(question("How was your visit?", "csat")));
+  await screen.findByText("How was your visit?");
+  expect(screen.getByRole("main").hasAttribute("aria-busy")).toBe(false);
+  expect(screen.getAllByRole("radio")).toHaveLength(5);
+});
+
+it("keeps a silent retry while waiting and brings back the error when the link is unavailable", async () => {
+  let release!: (response: Response) => void;
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new Error("Offline"))
+    .mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve; })));
+  const { container } = render(<PublicSurvey token={token} />);
+  fireEvent.click(await screen.findByText("Try again"));
+  expect(container.textContent).toBe("");
+  release(new Response(null, { status: 410 }));
+  await screen.findByText("This link is unavailable.");
+});
+
 it("uses anonymous POSTs, submits the reviewed path only, and clears the answers after success", async () => {
   const request = vi.fn().mockResolvedValueOnce(opened(
     question("Recommend?", "nps", { rules: [{ op: "gte", value: "9", target: "Comment" }] }),
@@ -206,16 +230,26 @@ it("consumes a fragment without mounting the staff console or leaving the token 
   container.id = "root";
   document.body.appendChild(container);
   const create = vi.spyOn(ReactDOM, "createRoot");
+  const loaders: Node[] = [];
+  const observer = new MutationObserver(records => {
+    for (const record of records) for (const node of record.addedNodes) {
+      if (node instanceof Element && (node.matches(".satisfai-loader") ||
+          node.querySelector(".satisfai-loader"))) loaders.push(node);
+    }
+  });
+  observer.observe(container, { childList: true, subtree: true });
   const request = vi.fn(() => Promise.resolve(opened(question("Resolved?", "yesNo"))));
   vi.stubGlobal("fetch", request);
   try {
     await act(async () => { await import("./main"); });
     await screen.findByText("Resolved?", undefined, { timeout: 5000 });
     expect(location.hash).toBe("");
+    expect(loaders).toHaveLength(0);
     expect(request.mock.calls.length).toBeGreaterThan(0);
     expect(localStorage.length).toBe(0);
     expect(screen.queryByText("Sign in")).toBeNull();
   } finally {
+    observer.disconnect();
     const root = create.mock.results[0]?.value;
     act(() => root?.unmount());
     create.mockRestore();

@@ -10,7 +10,6 @@ const languages = { en: "English", hy: "Հայերեն", ru: "Русский" };
 const messages = {
   title: ["Customer survey", "Հաճախորդի հարցում", "Опрос клиента"],
   language: ["Language", "Լեզու", "Язык"],
-  loading: ["Opening survey…", "Հարցումը բացվում է…", "Открываем опрос…"],
   unavailable: ["This link is unavailable.", "Հղումն անհասանելի է։", "Ссылка недоступна."],
   reason: ["The link may have expired or already been used. Please ask the sender for a new link.",
     "Հղումը կարող է ժամկետանց կամ արդեն օգտագործված լինել։ Խնդրեք ուղարկողին նոր հղում տրամադրել։",
@@ -69,10 +68,10 @@ function Questionnaire({ token, language, questions, finish, sending, setSending
 
   useEffect(() => {
     // Keep the introduction and images above each prompt visible on forward and back.
-    heading.current?.focus({ preventScroll: !!appearance });
-    if (appearance) document.scrollingElement?.scrollTo?.(0, 0);
+    heading.current?.focus({ preventScroll: true });
+    document.scrollingElement?.scrollTo?.(0, 0);
     setFailure(undefined);
-  }, [cursor, appearance]);
+  }, [cursor]);
 
   async function submit() {
     if (sending || question) return;
@@ -158,12 +157,15 @@ export default function PublicSurvey({ token }: { token: string }) {
     return () => controller.abort();
   }, [token, attempt]);
 
+  // The first visible content belongs to this survey, including its own branding.
+  if (state === "loading") return <main className="public-survey" aria-busy="true" />;
+
   return <main className={appearance ? "public-survey sp-themed" : "public-survey"}
     style={surveyTheme(appearance)} lang={language} data-i18n-skip>
     <section className="ps-card">
       <header>
         <SurveyPicture image={appearance?.logo} images={images} className="sp-logo" fallback={<strong>SatisfAI</strong>} />
-        {!done && state !== "loading" && available.length > 1 &&
+        {!done && available.length > 1 &&
           <select aria-label={text("language")} disabled={sending} value={language}
             onChange={event => setLanguage(event.target.value as LocaleCode)}>
             {available.map(code => <option key={code} value={code} lang={code}>{languages[code]}</option>)}
@@ -176,7 +178,6 @@ export default function PublicSurvey({ token }: { token: string }) {
           finish={status => setState(status === "done" ? { submitted: true, appearance, images } : "unavailable")}
           sending={sending} setSending={setSending} />
       </> : <div className="ps-message" role="status">
-        {state === "loading" && <p>{text("loading")}</p>}
         {state === "unavailable" && <><h1>{text("unavailable")}</h1><p>{text("reason")}</p></>}
         {state === "failed" && <><h1>{text("failed")}</h1><button onClick={() => retry(attempt + 1)}>{text("retry")}</button></>}
         {done && <>
