@@ -15,7 +15,9 @@ const catalog = ["sip", "whatsapp", "asterisk-live", "telegram", "teams", "aster
     required_test_status: "ready", fields: provider === "genesys" ? [
       { name: "region", type: "select", allowed_values: ["mypurecloud.de", "mypurecloud.com"] },
       { name: "organization_id" }, { name: "oauth_client_id" }, { name: "oauth_client_secret", secret: true },
-    ] : [{ name: "recording_token", secret: true }],
+    ] : provider === "oktell" ? [{ name: "mode", type: "select", allowed_values: ["direct", "worker"] },
+      { name: "recording_token", secret: true }, { name: "password", secret: true }] :
+      [{ name: "recording_token", secret: true }],
   }));
 const id = "61313af3-c99d-4ae9-b645-bf7ddd3643f5";
 const org = "ebd115c6-23cb-4438-9bf7-57b38198c8b7";
@@ -125,6 +127,7 @@ describe("Recording sources", () => {
     });
     await screen.findByText("Genesys Cloud", {}, options);
     click(provider === "asterisk" ? /Asterisk/ : /Oktell/);
+    if (provider === "oktell") change("Connection method", "worker");
     change("Recording upload token", token);
     expect(button("Validate token").disabled).toBe(true);
     click("Save settings");
@@ -133,7 +136,8 @@ describe("Recording sources", () => {
     expect(container.textContent).not.toContain(token);
     expect(screen.getByLabelText("Recording upload token")).toHaveProperty("value", "");
     expect(JSON.parse(String(calls[0].body))).toMatchObject({
-      enabled: false, expected_version: 0, secrets: { recording_token: token }, configuration: {},
+      enabled: false, expected_version: 0, secrets: { recording_token: token },
+      configuration: provider === "oktell" ? { mode: "worker" } : {},
     });
     expect(button("Enable delivery").disabled).toBe(true);
     click("Validate token");
@@ -300,6 +304,157 @@ describe("Recording sources", () => {
     file(new File(["audio"], "call.wav"));
     click("Upload for analysis");
     await waitFor(() => expect(onUnauthorized).toHaveBeenCalledOnce(), options);
+  });
+});
+
+describe("Direct Oktell", () => {
+  const journal = root + "oktell/recordings";
+  const direct = {
+    mode: "direct", wss_url: "wss://office.example.test/stream", recording_origin: "https://office.example.test:4055",
+    username: "reports", time_zone: "Asia/Yerevan", sync_interval_seconds: "60",
+    min_duration_seconds: "0", direction: "all",
+  };
+  const synced = (enabled = false) => ({
+    ...account("oktell", enabled), configuration: direct, secret_fields: { password: true },
+  });
+  const item = { id: "opaque-1", created_at: "2025-01-01T12:00:00Z", ended_at: "2025-01-01T12:21:00Z", imported: false };
+  async function selectOktell() {
+    await screen.findByText("Oktell", {}, options);
+    click(/Oktell/);
+  }
+
+  it("defaults to direct, sends separate passwords only as secrets and leaves both switches off", async () => {
+    const { calls, background, container } = mount([], (_, init) => {
+      const body = JSON.parse(String(init.body));
+      return json({ ...synced(), configuration: body.configuration, secret_fields: { password: true, download_password: true },
+        last_test_status: null });
+    });
+    await selectOktell();
+    expect(screen.getByLabelText("Connection method")).toHaveProperty("value", "direct");
+    expect(screen.queryByLabelText("Recording upload token")).toBeNull();
+    expect(screen.queryByText("recording_worker.py")).toBeNull();
+    expect(screen.getByLabelText("Oktell time zone")).toHaveProperty("value", direct.time_zone);
+    change("WebSocket URL", direct.wss_url);
+    change("Recording server URL", direct.recording_origin);
+    change("Oktell username", direct.username);
+    change("Oktell password", " synthetic only ");
+    fireEvent.click(screen.getByLabelText("Use separate credentials for recording downloads"));
+    change("Download username", "archive");
+    change("Download password", "test password");
+    change("Check every", "300");
+    change("Minimum duration (seconds)", "15");
+    change("Call direction", "incoming");
+    click("Save settings");
+    await screen.findByText(/Settings saved/, {}, options);
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(String(calls[0].body))).toEqual({
+      enabled: false, display_name: "Oktell", expected_version: 0, clear_secrets: [],
+      configuration: { ...direct, download_username: "archive", sync_interval_seconds: "300", min_duration_seconds: "15",
+        direction: "incoming" },
+      secrets: { password: " synthetic only ", download_password: "test password" },
+    });
+    expect(container.innerHTML).not.toContain("synthetic only");
+    expect(screen.getByLabelText("Download password")).toHaveProperty("value", "");
+    expect(button("Check connection").disabled).toBe(false);
+    expect(button("Enable manual imports").disabled).toBe(true);
+    expect(button("Start background imports").disabled).toBe(true);
+    expect(background.every(r => r.method === "GET")).toBe(true);
+  });
+
+  it("keeps legacy accounts in worker mode and discards unsaved secrets on mode change", async () => {
+    const { calls } = mount([account("oktell")], () => json(synced()));
+    await selectOktell();
+    expect(screen.getByLabelText("Connection method")).toHaveProperty("value", "worker");
+    expect(screen.getByText("recording_worker.py")).toBeTruthy();
+    change("Recording upload token", token);
+    change("Connection method", "direct");
+    expect(screen.queryByText("recording_worker.py")).toBeNull();
+    expect(screen.getByLabelText("Oktell password")).toHaveProperty("value", "");
+    expect(screen.queryByText("Upload address")).toBeNull();
+    change("WebSocket URL", direct.wss_url);
+    change("Recording server URL", direct.recording_origin);
+    change("Oktell username", direct.username);
+    click("Save settings");
+    expect(calls).toHaveLength(0);
+    change("Oktell password", "fixture");
+    click("Save settings");
+    await screen.findByText(/Settings saved/, {}, options);
+    expect(JSON.parse(String(calls[0].body)).secrets).toEqual({ password: "fixture" });
+  });
+
+  it("requires a new credential on an address change and rejects URLs with insecure schemes or credentials", async () => {
+    const { calls } = mount([synced()]);
+    await selectOktell();
+    for (const url of ["ws://office.example.test", "wss://name:password@office.example.test", "wss://office.example.test/?token=bad"]) {
+      change("WebSocket URL", url);
+      click("Save settings");
+      expect(screen.getByRole("alert").textContent).toMatch(/secure/);
+    }
+    change("WebSocket URL", "wss://new.example.test/stream");
+    click("Save settings");
+    expect(screen.getByRole("alert").textContent).toMatch(/required passwords/);
+    expect(button("Check connection").disabled).toBe(true);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("checks the saved direct settings, previews before activation and requires a separate opt-in for sync", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { calls, background } = mount([{ ...synced(), last_test_status: null }], path => {
+      if (path.endsWith("/test")) return json({ status: "ready", tested_at: new Date().toISOString() });
+      if (path === root + "oktell") return json({ ...synced(true), configuration_version: 4 });
+      return json([item]);
+    });
+    await selectOktell();
+    expect(screen.queryByLabelText("From")).toBeNull();
+    click("Check connection");
+    await screen.findByLabelText("From", {}, options);
+    click("Find recordings");
+    await screen.findByText(/Enable manual imports to analyze/, {}, options);
+    expect(button("Import selected recording").disabled).toBe(true);
+    click("Enable manual imports");
+    await screen.findByRole("button", { name: "Disable" }, options);
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.getByLabelText("Connection method")).toHaveProperty("disabled", true);
+    expect(calls[0].path).toBe(root + "oktell/test");
+    expect(JSON.parse(String(calls[2].body))).toMatchObject({ enabled: true, configuration: direct, secrets: {} });
+    expect(background.every(r => r.method === "GET")).toBe(true);
+  });
+
+  it("submits only the selected journal ID, original UTC window and saved version", async () => {
+    const { calls } = mount([synced(true)], path => path === journal + "/import"
+      ? json({ conversationId: "imported-oktell-1" }, 202)
+      : json([item, { ...item, id: "opaque-2", imported: true }]));
+    await selectOktell();
+    change("From", "2025-01-01T10:00");
+    change("To", "2025-01-03T10:01");
+    click("Find recordings");
+    expect(screen.getByRole("alert").textContent).toMatch(/24 hours/);
+    expect(calls).toHaveLength(0);
+    change("To", "2025-01-02T10:00");
+    click("Find recordings");
+    await screen.findByText("Imported", {}, options);
+    const range = { from: new Date("2025-01-01T10:00").toISOString(), to: new Date("2025-01-02T10:00").toISOString() };
+    expect(calls[0].path).toBe(journal + "?" + new URLSearchParams(range));
+    const radios = screen.getAllByRole("radio");
+    expect(radios[1]).toHaveProperty("disabled", true);
+    fireEvent.click(radios[0]);
+    click("Import selected recording");
+    await screen.findByText(/imported-oktell-1/, {}, options);
+    expect(calls[1].path).toBe(journal + "/import");
+    expect(JSON.parse(String(calls[1].body))).toEqual({ ...range, id: item.id, expected_version: 3 });
+    expect(button("Import selected recording").disabled).toBe(true);
+  });
+
+  it("shows background history without exposing worker instructions or requesting audio", async () => {
+    const { calls } = mount([synced(true)], undefined, settings, () => json({
+      ...off, enabled: true, status: "retrying", pending_count: 1, started_at: item.created_at,
+      recent_sync: [{ state: "failed", attempts: 3, ended_at: item.ended_at }],
+    }));
+    await selectOktell();
+    await screen.findByText(/Failed · Attempts 3/, {}, options);
+    expect(screen.getByText("Recent synchronization")).toBeTruthy();
+    expect(screen.queryByText("recording_worker.py")).toBeNull();
+    expect(calls).toHaveLength(0);
   });
 });
 

@@ -188,3 +188,28 @@
 @container (max-width: 43rem) {
   .vs-background-header .vs-actions { width: 100%; }
 }
+
+.vs-fields label.vs-separate {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  font-family: var(--font-sans);
+}
+.vs-fields .vs-separate input[type="checkbox"] {
+  width: 1rem;
+  min-height: 1rem;
+  height: 1rem;
+  margin: 0;
+  flex: none;
+  accent-color: var(--blue-ink);
+}
+.vs-fields .vs-subhead {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+  font-size: .9rem;
+}
+.vs-journal { display: grid; gap: .75rem; min-width: 0; }
+.vs-journal .vs-results { max-height: 18rem; overflow-y: auto; padding: .2rem; }
+.vs-journal button { justify-self: start; font-size: .83rem; padding: .65rem .95rem; }
+.vs-journal label { min-width: 0; }
+.vs-journal input[type="datetime-local"] { max-width: 100%; }

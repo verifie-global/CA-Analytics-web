@@ -23,12 +23,14 @@ type Background = {
   imported_count: number;
   pending_count: number;
   revision: number;
+  recent_sync?: Array<{ ended_at: string; state: "done" | "pending" | "failed"; attempts: number }>;
 };
 
 type Props = {
   settings: AppSettings;
   source: RecordingSource;
   account?: VoiceConnectorAccount;
+  direct?: boolean;
   active: boolean;
   canImport: boolean;
   locked: boolean;
@@ -54,7 +56,7 @@ function WorkerSetup() {
   );
 }
 
-export function VoiceBackgroundImport({ settings, source, account, active, canImport, locked,
+export function VoiceBackgroundImport({ settings, source, account, direct, active, canImport, locked,
   setBusy, onUnauthorized, onConflict }: Props) {
   const t = useSourceText();
   const { formatDate } = useI18n();
@@ -140,9 +142,9 @@ export function VoiceBackgroundImport({ settings, source, account, active, canIm
             onClick={() => void toggle()}>{t(enabled ? "backgroundStop" : "backgroundStart")}</button>}
         </div>
       </div>
-      <p>{t(genesys ? "backgroundGenesys" : "backgroundPbx")}</p>
-      {genesys ? <p>{t("backgroundPermission")} <code>analytics:conversationDetail:view</code></p> : <WorkerSetup />}
-      {!active && <p>{t(genesys ? "backgroundLookupFirst" : "backgroundDeliveryFirst")}</p>}
+      <p>{t(genesys ? "backgroundGenesys" : direct ? "backgroundDirect" : "backgroundPbx")}</p>
+      {genesys ? <p>{t("backgroundPermission")} <code>analytics:conversationDetail:view</code></p> : !direct && <WorkerSetup />}
+      {!active && <p>{t(genesys ? "backgroundLookupFirst" : direct ? "directFirst" : "backgroundDeliveryFirst")}</p>}
       {state && (enabled || state.started_at) && (
         <>
           <p className={status === "backgroundAttention" ? "vs-error" : undefined}>{t(status)}</p>
@@ -154,6 +156,17 @@ export function VoiceBackgroundImport({ settings, source, account, active, canIm
             <div><dt>{t("backgroundPending")}</dt><dd>{state.pending_count}</dd></div>
           </dl>
         </>
+      )}
+      {direct && !!state?.recent_sync?.length && (
+        <details className="vs-history">
+          <summary>{t("recent")}</summary>
+          {state.recent_sync.map((row, index) => (
+            <p key={index} className={row.state === "failed" ? "vs-error" : undefined}>
+              {timestamp(row.ended_at)} · {t(row.state === "done" ? "done" : row.state === "pending"
+                ? "backgroundPending" : "syncFailed")} · {t("attempts")} {row.attempts}
+            </p>
+          ))}
+        </details>
       )}
       {error && <p role="alert" className="vs-error">{t(error)}</p>}
     </section>

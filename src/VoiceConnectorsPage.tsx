@@ -16,6 +16,7 @@ import type {
   VoiceConnectorCatalogItem,
   VoiceConnectorTestResult,
 } from "./types";
+import { directConfig, directOktell, oktellDraft, OktellSetup, validateDirect } from "./OktellSetup";
 import { VoiceBackgroundImport } from "./VoiceBackgroundImport";
 import { VoiceRecordingImport, isUuid, type RecordingSource } from "./VoiceRecordingImport";
 import { useSourceText, type SourceText } from "./voiceSourceMessages";
@@ -120,6 +121,7 @@ function uploadUrl(baseUrl: string, source: RecordingSource, id?: string) {
 function draftFor(source: Source, account?: VoiceConnectorAccount) {
   const config = account?.configuration;
   return {
+    ...oktellDraft(account),
     name: account?.display_name || source.name,
     region: String(config?.region ?? ""),
     organization: String(config?.organization_id ?? ""),
@@ -197,13 +199,15 @@ function Workspace({ settings, onUnauthorized }: Props) {
           <div className="vs-sources" role="group" aria-label={t("sources")}>
             {available.map(({ id, name, icon }) => {
               const enabled = accountFor(id)?.enabled;
+              const direct = id === "oktell" && directOktell(accountFor(id)) &&
+                catalog.some(entry => entry.provider === id && entry.fields.some(field => field.name === "mode"));
               return (
                 <button type="button" key={id} disabled={busy} aria-pressed={source.id === id}
                   onClick={() => { if (source.id !== id && leave()) setSelected(id); }}>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon} /></svg>
                   <span><strong>{name}</strong>
                     <small className={enabled ? "vs-active" : ""}>
-                      {id === "genesys" ? t("lookup") : t("pbx")} · {enabled ? t("on") : t("off")}
+                      {t(id === "genesys" ? "lookup" : direct ? "direct" : "pbx")} · {enabled ? t("on") : t("off")}
                     </small>
                   </span>
                 </button>
@@ -248,8 +252,11 @@ function SourcePanel({ settings, source, account, catalog, update, busy, setBusy
   const canTest = permits(settings, "voiceConnectors.test", "write");
   const showResult = permits(settings, "voiceConnectors.test");
   const genesys = source.id === "genesys";
-  const key = genesys ? "oauth_client_secret" : "recording_token";
-  const hasSecret = !!account?.secret_fields?.[key];
+  const oktell = source.id === "oktell" && catalog.fields.some(field => field.name === "mode");
+  const direct = oktell && draft.mode === "direct";
+  const modeChange = oktell && !!account && directOktell(account) !== direct;
+  const key = genesys ? "oauth_client_secret" : direct ? "password" : "recording_token";
+  const hasSecret = !modeChange && !!account?.secret_fields?.[key];
   const regions = catalog.fields.find(field => field.name === "region")?.allowed_values ?? [];
   const endpoint = uploadUrl(settings.baseUrl, source.id, account?.id);
   const enabled = !!account?.enabled;
@@ -262,6 +269,15 @@ function SourcePanel({ settings, source, account, catalog, update, busy, setBusy
 
   function edit(field: keyof typeof draft, value: string) {
     const next = { ...draft, [field]: value };
+    if (field === "mode") {
+      next.credential = "";
+      next.password = "";
+      next.downloadPass = "";
+    }
+    if (field === "separate" && value === "no") {
+      next.downloadUser = "";
+      next.downloadPass = "";
+    }
     const initial = draftFor(source, account);
     setDraft(next);
     setDirty((Object.keys(initial) as (keyof typeof initial)[]).some(key => initial[key] !== next[key]));
@@ -276,7 +292,7 @@ function SourcePanel({ settings, source, account, catalog, update, busy, setBusy
     if (action === "save" && (locked || !dirty)) return;
     if (action === "clear" && (locked || !hasSecret || dirty || !window.confirm(t("clearConfirm")))) return;
     if (action === "disable" && (!canEdit || !enabled || !window.confirm(t("confirmOff")))) return;
-    if (action === "enable" && (!canEnable || !window.confirm(t(genesys ? "confirmLookup" : "confirmPush")))) return;
+    if (action === "enable" && (!canEnable || !window.confirm(t(genesys ? "confirmLookup" : direct ? "confirmDirect" : "confirmPush")))) return;
     if (action === "audit" && !permits(settings, "voiceConnectors.audit")) return;
     setError(undefined);
     setSaved(false);
@@ -298,18 +314,36 @@ function SourcePanel({ settings, source, account, catalog, update, busy, setBusy
       const client = draft.client.trim();
       const organization = draft.organization.trim();
       const credential = draft.credential.trim();
-      if (action === "save") {
+      if (action === "save" && direct) {
+        const issue = validateDirect(draft, account);
+        if (issue || !draft.name.trim()) { setError(issue ?? "invalidDirect"); return; }
+      } else if (action === "save") {
         const valid = genesys
           ? regions.includes(draft.region) && isUuid(client) && isUuid(organization) && (credential || hasSecret)
           : credential ? /^[A-Za-z0-9_-]{32,96}$/.test(credential) : hasSecret;
         if (!valid || !draft.name.trim()) { setError(genesys ? "missing" : "missingToken"); return; }
       }
+      const secrets: Record<string, string> = {};
+      const clear: string[] = [];
+      if (action === "save") {
+        if (direct) {
+          if (draft.password) secrets.password = draft.password;
+          if (draft.separate === "yes" && draft.downloadPass) secrets.download_password = draft.downloadPass;
+          if (draft.separate !== "yes" && account?.secret_fields?.download_password) clear.push("download_password");
+        } else if (credential) secrets[key] = credential;
+      }
+      if (action === "clear") {
+        clear.push(key);
+        if (direct && account?.secret_fields?.download_password) clear.push("download_password");
+      }
       const next = await updateVoiceConnector(settings, source.id, {
         display_name: draft.name.trim(),
         enabled: action === "enable",
-        configuration: genesys ? { region: draft.region, organization_id: organization, oauth_client_id: client } : {},
-        secrets: action === "save" && credential ? { [key]: credential } : {},
-        clear_secrets: action === "clear" ? [key] : [],
+        configuration: genesys ? { region: draft.region, organization_id: organization, oauth_client_id: client }
+          : direct ? directConfig(action === "clear" ? { ...draft, separate: "no" } : draft)
+          : oktell ? { mode: "worker" } : {},
+        secrets,
+        clear_secrets: clear,
         expected_version: account?.configuration_version ?? 0,
       });
       update(next);
@@ -320,7 +354,8 @@ function SourcePanel({ settings, source, account, catalog, update, busy, setBusy
       const status = (reason as RequestError)?.status;
       if (status === 401) return onUnauthorized();
       if (status === 409 || status === 412) setConflict(true);
-      else setError(status === 403 ? "denied" : status === 503 && action === "save" ? "storage" : "failed");
+      else setError(status === 403 ? "denied" : status === 503 && action === "save" ? "storage"
+        : direct && action === "save" && status === 400 ? "invalidEndpoints" : "failed");
       if (action === "test" && account) update({ ...account, runtime_active: false, last_test: null, last_test_status: null });
     } finally {
       setBusy(false);
@@ -330,15 +365,22 @@ function SourcePanel({ settings, source, account, catalog, update, busy, setBusy
   return (
     <div className="vs-columns">
       {canImport ? (
-        <VoiceRecordingImport settings={settings} source={source.id}
+        <VoiceRecordingImport settings={settings} source={source.id} direct={direct}
+          previewAllowed={direct && !dirty && (enabled ? account?.runtime_active === true : result?.status === "ready")}
           account={conflict || !catalog.runtime_activation_supported ? undefined : account}
           busy={busy} setBusy={setBusy} setFilePending={setFilePending}
           onUnauthorized={onUnauthorized} onConflict={() => setConflict(true)} />
       ) : <p className="vs-card">{t("importDenied")}</p>}
       <section className="vs-card" aria-labelledby="vs-setup-heading">
-        <h3 id="vs-setup-heading">{genesys ? t("lookup") : t("pbx")}</h3>
-        <p>{genesys ? t("lookupHelp") : t("pushHint")}</p>
+        <h3 id="vs-setup-heading">{t(genesys ? "lookup" : direct ? "direct" : "pbx")}</h3>
+        <p>{t(genesys ? "lookupHelp" : direct ? "directHint" : "pushHint")}</p>
         <div className="vs-fields">
+          {oktell && <label>{t("mode")}
+            <select value={draft.mode} disabled={locked} onChange={event => edit("mode", event.target.value)}>
+              <option value="direct">{t("direct")}</option>
+              <option value="worker">{t("worker")}</option>
+            </select>
+          </label>}
           <label>{t("name")}
             <input value={draft.name} required disabled={locked} onChange={event => edit("name", event.target.value)} />
           </label>
@@ -359,12 +401,14 @@ function SourcePanel({ settings, source, account, catalog, update, busy, setBusy
               </label>
             </>
           )}
+          {modeChange && <p className="vs-full vs-error">{t("modeWarning")}</p>}
+          {direct ? <OktellSetup account={account} draft={draft} locked={locked} edit={edit} /> :
           <label className="vs-full">{genesys ? t("secret") : t("token")}
             <input type="password" autoComplete="new-password" required={!hasSecret} disabled={locked} value={draft.credential}
               placeholder={hasSecret ? t("keep") : ""} onChange={event => edit("credential", event.target.value)} />
-          </label>
+          </label>}
         </div>
-        {!genesys && !enabled && <p>{t("tokenHelp")}</p>}
+        {!genesys && !direct && !enabled && <p>{t("tokenHelp")}</p>}
         {enabled && canEdit && <p>{t("disabled")}</p>}
         {canEdit && !enabled && (
           <div className="vs-actions">
@@ -374,7 +418,7 @@ function SourcePanel({ settings, source, account, catalog, update, busy, setBusy
           </div>
         )}
         {saved && <p role="status" className="vs-ok">{t("saved")}</p>}
-        {!genesys && (endpoint ? (
+        {!genesys && !direct && (endpoint ? (
           <div className="vs-endpoint">
             <strong>{t("address")}</strong>
             <code>{endpoint}</code>
@@ -385,7 +429,7 @@ function SourcePanel({ settings, source, account, catalog, update, busy, setBusy
         <div className="vs-check">
           {showResult && (
             <>
-              <p>{genesys ? t("testScope") : t("validateScope")}</p>
+              <p>{t(genesys ? "testScope" : direct ? "directScope" : "validateScope")}</p>
               {dirty ? <p>{t("dirty")}</p> : result ? (
                 <p role="status" className={result.status === "ready" ? "vs-ok" : "vs-error"}>
                   {t(statusText(result.status))}
@@ -398,13 +442,13 @@ function SourcePanel({ settings, source, account, catalog, update, busy, setBusy
             <p>{t(result?.status === "ready" && !recent ? "expired" : "window")}</p>}
           <div className="vs-actions">
             {canTest && <button type="button" className="secondary-button" disabled={!canCheck}
-              onClick={() => void run("test")}>{genesys ? t("test") : t("verify")}</button>}
+              onClick={() => void run("test")}>{genesys || direct ? t("test") : t("verify")}</button>}
             {enabled && canEdit ? (
               <button type="button" className="secondary-button" disabled={busy || conflict}
                 onClick={() => void run("disable")}>{t("disable")}</button>
             ) : canImport && (
               <button type="button" disabled={!canEnable} onClick={() => void run("enable")}>
-                {genesys ? t("enableLookup") : t("enablePush")}
+                {t(genesys ? "enableLookup" : direct ? "enableDirect" : "enablePush")}
               </button>
             )}
           </div>
@@ -432,7 +476,7 @@ function SourcePanel({ settings, source, account, catalog, update, busy, setBusy
       </section>
       <VoiceBackgroundImport
         key={JSON.stringify([account?.id, account?.configuration_version, enabled, account?.runtime_active])}
-        settings={settings} source={source.id} account={account} canImport={canImport}
+        settings={settings} source={source.id} account={account} canImport={canImport} direct={direct}
         active={catalog.runtime_activation_supported && enabled && account?.runtime_active === true}
         locked={busy || conflict || dirty} setBusy={setBusy}
         onUnauthorized={onUnauthorized} onConflict={() => setConflict(true)} />

@@ -14,6 +14,8 @@ type Props = {
   settings: AppSettings;
   source: RecordingSource;
   account?: VoiceConnectorAccount;
+  direct?: boolean;
+  previewAllowed?: boolean;
   busy: boolean;
   setBusy: (value: boolean) => void;
   setFilePending: (value: boolean) => void;
@@ -21,21 +23,29 @@ type Props = {
   onConflict: () => void;
 };
 
-export function VoiceRecordingImport({ settings, source, account, busy, setBusy, setFilePending, onUnauthorized, onConflict }: Props) {
+function localMinute(date: Date) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+export function VoiceRecordingImport({ settings, source, account, direct, previewAllowed, busy, setBusy, setFilePending, onUnauthorized, onConflict }: Props) {
   const t = useSourceText();
   const { formatDate } = useI18n();
   const [file, setFile] = useState<File>();
   const [conversation, setConversation] = useState("");
-  const [list, setList] = useState<{ conversation: string; items: Recording[]; version: number }>();
+  const [to, setTo] = useState(() => localMinute(new Date()));
+  const [from, setFrom] = useState(() => localMinute(new Date(Date.now() - 3600000)));
+  const [list, setList] = useState<{ conversation: string; items: Recording[]; version: number;
+    range?: { from: string; to: string } }>();
   const [selected, setSelected] = useState("");
   const [error, setError] = useState<SourceText>();
   const [accepted, setAccepted] = useState("");
   const [working, setWorking] = useState<"upload" | "search" | "import">();
   const picker = useRef<HTMLInputElement>(null);
   // The API withholds test history from uploaders without the test grant.
-  const canSearch = source === "genesys" && account?.enabled && account.runtime_active === true;
+  const canImport = account?.enabled === true && account.runtime_active === true;
+  const canSearch = direct ? !!account && !!previewAllowed : source === "genesys" && canImport;
   const current = list && list.version === account?.configuration_version &&
-    list.conversation === conversation.trim() ? list.items : undefined;
+    list.conversation === conversation.trim() && !!list.range === !!direct ? list.items : undefined;
   const base = `/api/v1/admin/connectors/${source}/recordings`;
 
   function reset() { setError(undefined); setAccepted(""); }
@@ -52,7 +62,8 @@ export function VoiceRecordingImport({ settings, source, account, busy, setBusy,
     if (busy || working) return;
     reset();
     const id = conversation.trim();
-    if (action !== "upload" && (!canSearch || !isUuid(id))) { setError("invalidId"); return; }
+    if (action !== "upload" && (!canSearch || (!direct && !isUuid(id)))) { setError("invalidId"); return; }
+    if (action === "import" && !canImport) return;
     setBusy(true);
     setWorking(action);
     try {
@@ -68,14 +79,26 @@ export function VoiceRecordingImport({ settings, source, account, busy, setBusy,
         if (action === "search") {
           setList(undefined);
           setSelected("");
-          const items = await request<Recording[]>(settings, base, {}, new URLSearchParams({ conversation_id: id }));
-          setList({ conversation: id, items, version: account.configuration_version });
+          let range: { from: string; to: string } | undefined;
+          if (direct) {
+            const start = new Date(from), end = new Date(to);
+            const duration = end.getTime() - start.getTime();
+            if (!Number.isFinite(duration) || duration <= 0 || duration > 86400000 || localMinute(start) !== from ||
+                localMinute(end) !== to) {
+              setError("invalidRange");
+              return;
+            }
+            range = { from: start.toISOString(), to: end.toISOString() };
+          }
+          const items = await request<Recording[]>(settings, base, {}, new URLSearchParams(range ?? { conversation_id: id }));
+          setList({ conversation: id, items, version: account.configuration_version, range });
           return;
         }
         if (!list || !selected || !current?.some(item => item.id === selected && !item.imported)) return;
         result = await request<Result>(settings, base + "/import", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: selected, conversation_id: list.conversation, expected_version: list.version }),
+          body: JSON.stringify({ id: selected, ...(list.range ?? { conversation_id: list.conversation }),
+            expected_version: list.version }),
         });
         setList({ ...list, items: current.map(item => item.id === selected ? { ...item, imported: true } : item) });
         setSelected("");
@@ -101,8 +124,8 @@ export function VoiceRecordingImport({ settings, source, account, busy, setBusy,
     }
   }
 
-  return (
-    <section className="vs-card vs-import" aria-labelledby="vs-upload-heading">
+  const uploader = (
+    <>
       <h3 id="vs-upload-heading">{t("local")}</h3>
       <p>{t("localHint")}</p>
       <label className="vs-drop">
@@ -119,22 +142,49 @@ export function VoiceRecordingImport({ settings, source, account, busy, setBusy,
         {file && <button type="button" disabled={busy} className="secondary-button" onClick={() => choose()}>{t("remove")}</button>}
       </div>
       <p>{t("usage")}</p>
+    </>
+  );
+  return (
+    <section className="vs-card vs-import" aria-labelledby="vs-upload-heading">
+      {direct && !canSearch && (
+        <>
+          <h3>{t("preview")}</h3>
+          <p>{t("previewFirst")}</p>
+        </>
+      )}
+      {!direct && uploader}
       {canSearch && (
-        <div className="vs-lookup">
-          <h3>{t("lookup")}</h3>
-          <label>{t("conversation")}
+        <div className={direct ? "vs-journal" : "vs-lookup"}>
+          <h3>{t(direct ? "preview" : "lookup")}</h3>
+          {direct ? (
+            <>
+              <p>{t("previewHint")}</p>
+              <div className="vs-fields">
+                <label className="vs-full">{t("from")}
+                  <input type="datetime-local" value={from} disabled={busy} onChange={event => {
+                    reset(); setFrom(event.target.value); setList(undefined); setSelected("");
+                  }} />
+                </label>
+                <label className="vs-full">{t("to")}
+                  <input type="datetime-local" value={to} disabled={busy} onChange={event => {
+                    reset(); setTo(event.target.value); setList(undefined); setSelected("");
+                  }} />
+                </label>
+              </div>
+            </>
+          ) : <label>{t("conversation")}
             <input value={conversation} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" disabled={busy} onChange={event => {
               reset(); setConversation(event.target.value); setList(undefined); setSelected("");
             }} />
-          </label>
-          <button type="button" className="secondary-button" disabled={busy || !conversation.trim()}
+          </label>}
+          <button type="button" className="secondary-button" disabled={busy || (direct ? !from || !to : !conversation.trim())}
             onClick={() => void run("search")}>{working === "search" ? t("processing") : t("search")}</button>
-          {current && (current.length === 0 ? <p>{t("none")}</p> : (
+          {current && (current.length === 0 ? <p>{t(direct ? "noJournal" : "none")}</p> : (
             <>
               <div className="vs-results" role="radiogroup" aria-label={t("results")}>
                 {current.map((item, index) => (
                   <label key={item.id}>
-                    <input type="radio" name="vs-recording" checked={selected === item.id} disabled={busy || item.imported}
+                    <input type="radio" name="vs-recording" checked={selected === item.id} disabled={busy || item.imported || !canImport}
                       onChange={() => { reset(); setSelected(item.id); }} />
                     <span>#{index + 1} · {formatDate(item.created_at, { dateStyle: "medium", timeStyle: "medium" })}
                       {item.ended_at && " – " + formatDate(item.ended_at, { timeStyle: "medium" })}</span>
@@ -142,13 +192,15 @@ export function VoiceRecordingImport({ settings, source, account, busy, setBusy,
                   </label>
                 ))}
               </div>
-              <button type="button" disabled={busy || !selected} onClick={() => void run("import")}>
+              {direct && <p>{t(canImport ? "usage" : "importFirst")}</p>}
+              <button type="button" disabled={busy || !selected || !canImport} onClick={() => void run("import")}>
                 {working === "import" ? t("processing") : t("import")}
               </button>
             </>
           ))}
         </div>
       )}
+      {direct && <div className="vs-lookup">{uploader}</div>}
       {error && <p className="vs-error" role="alert">{t(error)}</p>}
       {accepted && <p className="vs-ok" role="status">{t("queued")} · {accepted}</p>}
     </section>
