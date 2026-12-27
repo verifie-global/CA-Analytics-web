@@ -2543,8 +2543,7 @@ function App() {
       setNeedCode(false);
       setLoginPassword("");
       setIsAuthorized(true);
-      if (authMode === "user" && permits(authorizedSettings, "calls") && window.location.pathname === "/" &&
-          !window.location.search && !window.location.hash) changeRoute("overview");
+      if (permits(authorizedSettings, "calls")) changeRoute("overview");
       setStatusMessage(
         authorizedSettings.companyName
           ? t("Authorization successful for {{company}}. Loading dashboard...", {
