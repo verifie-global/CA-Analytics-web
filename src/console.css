@@ -233,3 +233,7 @@
   .app-shell section.pa .fn .fn-lines > div { gap: .25rem; }
   .app-shell section.pa .fn .fn-lines input { font-size: .78rem; padding-inline: .125rem; }
 }
+
+/* Keep the base dark button readable across stylesheet load orders.
+   Class-based secondary, tab and icon styles still take precedence. */
+body button { color: #fff; }
