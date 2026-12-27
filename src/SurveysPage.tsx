@@ -213,7 +213,8 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
   }
   const start = (filter.page - 1) * surveyPageSize;
   const loading = !data && !error;
-  const create = <button className="small-button button-with-icon" onClick={() => setSelection({ mode: "create" })}>
+  const create = <button className="small-button button-with-icon" style={{ color: "#fff", backgroundColor: "var(--ink)" }}
+    onClick={() => setSelection({ mode: "create" })}>
     <Icon name="plus" />{t("new")}
   </button>;
   const emptyDrafts = drafts && !filter.q && data?.total === 0;
