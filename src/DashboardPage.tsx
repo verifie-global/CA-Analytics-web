@@ -7,6 +7,7 @@ import { isCompanyAdmin, permits } from "./permissions";
 import { allowed, drill, isMetric, kinds, lengthOf, measures, periods, presets, range, reorder,
   shift, sum, tile, value, visibleTiles } from "./dashboardModel";
 import type { Day, Layouts, Metric, Report, Scope, Tile } from "./dashboardModel";
+import { DashboardSurveys } from "./DashboardSurveys";
 import { DashboardWidgetTitle } from "./DashboardWidgetTitle";
 import { dashboardText } from "./dashboardText";
 import { DashboardInsights } from "./DashboardInsights";
@@ -14,7 +15,8 @@ import { DashboardChart, ChartBuilder } from "./DashboardChart";
 import { DashboardOperations, GoalStrip, sharedId, useOperations } from "./DashboardOperations";
 import "./dashboard.css";
 
-type Props={settings:AppSettings; onUnauthorized:()=>void; onExplore:(filters:Partial<CallFilters>)=>void; onChurn:()=>void};
+type Props={settings:AppSettings; onUnauthorized:()=>void; onExplore:(filters:Partial<CallFilters>)=>void; onChurn:()=>void;
+  onSurveyAnalytics?:(from:string,to:string)=>void};
 type Risk={high:number; limited:boolean; scannedCalls:number};
 type Translate=ReturnType<typeof dashboardText>;
 type Format=(n:number|null)=>string;
@@ -104,7 +106,7 @@ function Chart({current,previous,metric,style,open,t,fmt}:{current:Day[];previou
   </>;
 }
 
-export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props){
+export function DashboardPage({settings,onUnauthorized,onExplore,onChurn,onSurveyAnalytics}:Props){
   const {locale,formatNumber}=useI18n(), t=dashboardText(locale);
   const fmt:Format=n=>n==null?"—":formatNumber(n,{maximumFractionDigits:1});
   const endpoint="/api/companies/"+encodeURIComponent(settings.companyId);
@@ -243,8 +245,11 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
 
   const period=data&&valid?periods(data,scope):null;
   const current=sum(period?.now??[]),previous=sum(period?.before??[]);
-  function explore(label:string,extra:Partial<CallFilters>={}){
+  function rememberView(){
     try{if(personal)sessionStorage.setItem(storage(settings),JSON.stringify({scope,selected,expires:Date.now()+1800000}))}catch{/* optional */}
+  }
+  function explore(label:string,extra:Partial<CallFilters>={}){
+    rememberView();
     onExplore({createdFromUtc:scope.from,createdToUtc:scope.to,dashboardDepartment:scope.department,
       dashboardAgent:scope.agent,...extra,dashboardLabel:[label,scope.department,scope.agent].filter(Boolean).join(" · ")});
   }
@@ -381,6 +386,32 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
   const canBuild=allowed(settings,"customChart");
   const title=shared?.name??board?.name??t(selected);
   const goals=shared?.targets??ops?.targets??[];
+  const panels=(editing||data?viewTiles:[]).map((item,i)=><article key={i+"-"+item.kind} className={"report-card db-tile"+(isMetric(item.kind)?" db-small":"")+(item.width===12?" db-full":"")+(drag===i?" db-moving":"")}
+    style={{gridColumn:"span "+item.width}} onDragOver={e=>{if(editing)e.preventDefault()}}
+    onDrop={e=>{e.preventDefault();if(editing&&drag!==null)setEditing(reorder(tiles,drag,i));setDrag(null)}}>
+    {editing&&<div className="db-tools">
+      <span draggable onDragStart={e=>{e.dataTransfer.setData("text/plain",String(i));setDrag(i)}} onDragEnd={()=>setDrag(null)}>⠿</span>
+      <button type="button" aria-label={t("earlier")+" "+t(item.kind)} disabled={i===0} onClick={()=>setEditing(reorder(tiles,i,i-1))}>←</button>
+      <button type="button" aria-label={t("later")+" "+t(item.kind)} disabled={i===tiles.length-1} onClick={()=>setEditing(reorder(tiles,i,i+1))}>→</button>
+      <select aria-label={t("width")+" "+t(item.kind)} value={item.width} onChange={e=>change(i,{width:Number(e.target.value)})}>
+        {[3,4,6,8,12].map(w=><option key={w} value={w}>{Math.round(w/12*100)}%</option>)}
+      </select>
+      {item.kind==="trend"&&<select aria-label={t("chart")} value={item.style??"line"} onChange={e=>change(i,{style:e.target.value as "line"|"bar"})}>
+        <option value="line">{t("line")}</option><option value="bar">{t("bar")}</option></select>}
+      <button type="button" aria-label={t("remove")+" "+t(item.kind)} onClick={()=>setEditing(tiles.filter((_,j)=>j!==i))}>×</button>
+    </div>}
+    {data?panel(item,i):t(item.kind)}
+  </article>);
+  // This company-wide summary is separate from saved, shared and scheduled call tiles.
+  if(personal && permits(settings,"surveys") && valid && scope.from>="2000-01-01" && scope.to<=range(1).to &&
+    (loaded||layoutError) && !tv && !sharedView && !editing && !building){
+    const firstChart=board?-1:viewTiles.findIndex(item=>!isMetric(item.kind));
+    panels.splice(firstChart<0?panels.length:firstChart,0,
+      <DashboardSurveys key={JSON.stringify([settings.baseUrl,settings.companyId,settings.userId,scope.from,scope.to,rev])}
+        settings={settings} from={scope.from} to={scope.to} callFiltered={!!(scope.department||scope.agent)}
+        onUnauthorized={onUnauthorized}
+        onOpen={onSurveyAnalytics?()=>{rememberView();onSurveyAnalytics(scope.from,scope.to)}:undefined}/>);
+  }
   return <section ref={screenRef} className={"layout db-page"+(tv?" db-tv":"")} data-i18n-skip>
     {tv?<div className="db-tv-bar">
       <div><h3>{title}</h3><p>{[scope.from+" – "+scope.to+" UTC",scope.department,scope.agent,
@@ -490,22 +521,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
       : <PageLoader label={t("loading")} />)}
     {valid&&data&&current.calls===0&&<p role="status">{t("noData")}</p>}
     <div className="db-grid" inert={tv}>
-      {(editing||data?viewTiles:[]).map((item,i)=><article key={i+"-"+item.kind} className={"report-card db-tile"+(isMetric(item.kind)?" db-small":"")+(item.width===12?" db-full":"")+(drag===i?" db-moving":"")}
-        style={{gridColumn:"span "+item.width}} onDragOver={e=>{if(editing)e.preventDefault()}}
-        onDrop={e=>{e.preventDefault();if(editing&&drag!==null)setEditing(reorder(tiles,drag,i));setDrag(null)}}>
-        {editing&&<div className="db-tools">
-          <span draggable onDragStart={e=>{e.dataTransfer.setData("text/plain",String(i));setDrag(i)}} onDragEnd={()=>setDrag(null)}>⠿</span>
-          <button type="button" aria-label={t("earlier")+" "+t(item.kind)} disabled={i===0} onClick={()=>setEditing(reorder(tiles,i,i-1))}>←</button>
-          <button type="button" aria-label={t("later")+" "+t(item.kind)} disabled={i===tiles.length-1} onClick={()=>setEditing(reorder(tiles,i,i+1))}>→</button>
-          <select aria-label={t("width")+" "+t(item.kind)} value={item.width} onChange={e=>change(i,{width:Number(e.target.value)})}>
-            {[3,4,6,8,12].map(w=><option key={w} value={w}>{Math.round(w/12*100)}%</option>)}
-          </select>
-          {item.kind==="trend"&&<select aria-label={t("chart")} value={item.style??"line"} onChange={e=>change(i,{style:e.target.value as "line"|"bar"})}>
-            <option value="line">{t("line")}</option><option value="bar">{t("bar")}</option></select>}
-          <button type="button" aria-label={t("remove")+" "+t(item.kind)} onClick={()=>setEditing(tiles.filter((_,j)=>j!==i))}>×</button>
-        </div>}
-        {data?panel(item,i):t(item.kind)}
-      </article>)}
+      {panels}
     </div>
   </section>;
 }

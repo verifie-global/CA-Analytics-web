@@ -364,3 +364,40 @@ body:has(.db-tv) { overflow:hidden; }
   .db-page .db-filters .db-date-field input { padding-inline:.25rem; }
   .db-page .db-nav button { min-height:44px; }
 }
+
+/* Company survey results use the dashboard dates, independently of the call tiles. */
+.db-page .db-surveys { grid-column:1 / -1; min-width:0; }
+.db-page .db-survey-heading {
+  display:flex; flex-wrap:wrap; align-items:center; gap:.35rem 1rem; min-width:0;
+}
+.db-survey-heading > span, .db-survey-readings dt, .db-survey-prior, .db-survey-error {
+  color:var(--db-muted); font-size:.82rem; line-height:1.45; font-weight:400;
+}
+.db-page .db-surveys button { white-space:normal; }
+.db-page .db-surveys .db-icon { background:#e5f5ec; color:#237049; }
+.db-survey-readings {
+  display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:1rem 0;
+  padding:1rem 0 0; margin:1rem 0 0; border-top:1px solid var(--line);
+}
+.db-survey-readings > div { min-width:0; padding-inline:1rem; border-left:1px solid var(--line); }
+.db-survey-readings > div:first-child { padding-left:0; border:0; }
+.db-survey-readings > div:last-child { padding-right:0; }
+.db-survey-readings dd { margin:.32rem 0 0; }
+.db-page .db-survey-readings strong {
+  color:var(--ink); font:500 1.56rem/1.2 var(--font-mono); letter-spacing:-.035em;
+}
+.db-page .db-survey-readings small { color:var(--db-muted); font-size:.88rem; letter-spacing:0; }
+.db-survey-prior { display:flex; align-items:center; gap:.2rem .4rem; flex-wrap:wrap; margin-top:.4rem; }
+.db-survey-prior .db-change { font-weight:500; color:var(--blue-ink); background:var(--blue-soft); }
+.db-survey-error { margin-top:.75rem; }
+@container dashboard (max-width: 980px) {
+  .db-survey-readings { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .db-survey-readings > div:nth-child(4) { padding-left:0; border:0; }
+}
+@container dashboard (max-width: 540px) {
+  .db-survey-readings { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .db-survey-readings > div:nth-child(n) { padding-inline:.65rem 0; border-left:1px solid var(--line); }
+  .db-survey-readings > div:nth-child(odd) { padding-inline:0 .45rem; border:0; }
+  .db-page .db-surveys button { min-height:44px; }
+  .db-page .db-survey-readings strong { font-size:1.32rem; }
+}

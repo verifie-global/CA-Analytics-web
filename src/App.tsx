@@ -4157,6 +4157,11 @@ function App() {
         ) : currentRoute === "overview" ? (
           <DashboardPage key={JSON.stringify([settings.baseUrl, settings.companyId, settings.userId, settings.permissions, modules])}
             settings={settings} onUnauthorized={handleUnauthorizedSession}
+            onSurveyAnalytics={(from, to) => {
+              const query = new URLSearchParams({ tab: "analytics", from, to });
+              window.history.pushState({}, "", "/surveys?" + query);
+              setCurrentRoute("surveys");
+            }}
             onChurn={() => {
               window.history.pushState({}, "", "/alerts?tab=churn");
               setAlertId(undefined);
