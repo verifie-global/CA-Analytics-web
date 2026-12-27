@@ -29,9 +29,9 @@ const messages = {
     "Укажите путь внутри префикса компании в S3. Оставьте поле пустым для самого префикса.",
   ],
   invalidPath: [
-    "Use Latin letters, digits, dots, hyphens and underscores. Separate folders with a single slash. Omit . and .. segments.",
-    "Օգտագործեք լատինատառեր, թվանշաններ, կետեր, գծիկներ և ընդգծման նշաններ։ Պանակներն առանձնացրեք մեկ / նշանով։ Բաց թողեք . և .. հատվածները։",
-    "Используйте латинские буквы, цифры, точки, дефисы и подчёркивания. Разделите папки одним знаком /. Исключите сегменты . и ..",
+    "Use a relative path such as North branch/visits. Avoid reserved names, trailing dots and spaces at the start or end of a folder name.",
+    "Նշեք հարաբերական ուղի, օրինակ՝ North branch/visits։ Խուսափեք պահուստավորված անուններից, վերջում կետերից և անվան սկզբում կամ վերջում բացատներից։",
+    "Укажите относительный путь, например North branch/visits. Не используйте зарезервированные имена, точки в конце и пробелы по краям названий папок.",
   ],
   format: ["File format", "Ֆայլի ձևաչափ", "Формат файла"],
   contacts: ["Contacts CSV", "Կոնտակտների CSV", "CSV с контактами"],

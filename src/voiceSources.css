@@ -151,3 +151,40 @@
   .vs-sources, .vs-fields { grid-template-columns: minmax(0, 1fr); }
   .vs-sources button { gap: .75rem; padding: .65rem 1rem; }
 }
+
+.vs-background { grid-column: 1 / -1; }
+.vs-background-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem 1rem;
+}
+.vs-background-header > [role="status"] {
+  border-radius: 999px;
+  padding: .25rem .65rem;
+  font-size: .78rem;
+  color: var(--ink-soft);
+  background: var(--surface-alt);
+}
+.vs-background-header > .vs-enabled {
+  color: var(--green-ink);
+  background: var(--green-soft);
+}
+.vs-background-header .vs-actions { margin-left: auto; }
+.vs-worker summary { color: var(--blue-ink); cursor: pointer; }
+.vs-worker ol { margin: .6rem 0 0; padding-left: 1.5rem; font-family: var(--font-sans); }
+.vs-worker li + li { margin-top: .45rem; }
+.vs-background code { font-size: .82rem; color: var(--ink); }
+.vs-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 1rem;
+  margin: 0;
+  border-top: 1px solid var(--line);
+  padding-top: .9rem;
+}
+.vs-metrics dt { font-family: var(--font-sans); font-size: .8rem; color: #555f72; }
+.vs-metrics dd { margin: .2rem 0 0; font-size: .84rem; }
+@container (max-width: 43rem) {
+  .vs-background-header .vs-actions { width: 100%; }
+}

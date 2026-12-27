@@ -16,6 +16,7 @@ import type {
   VoiceConnectorCatalogItem,
   VoiceConnectorTestResult,
 } from "./types";
+import { VoiceBackgroundImport } from "./VoiceBackgroundImport";
 import { VoiceRecordingImport, isUuid, type RecordingSource } from "./VoiceRecordingImport";
 import { useSourceText, type SourceText } from "./voiceSourceMessages";
 import "./voiceSources.css";
@@ -429,6 +430,12 @@ function SourcePanel({ settings, source, account, catalog, update, busy, setBusy
           </details>
         )}
       </section>
+      <VoiceBackgroundImport
+        key={JSON.stringify([account?.id, account?.configuration_version, enabled, account?.runtime_active])}
+        settings={settings} source={source.id} account={account} canImport={canImport}
+        active={catalog.runtime_activation_supported && enabled && account?.runtime_active === true}
+        locked={busy || conflict || dirty} setBusy={setBusy}
+        onUnauthorized={onUnauthorized} onConflict={() => setConflict(true)} />
     </div>
   );
 }
