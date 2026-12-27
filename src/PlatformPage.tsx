@@ -472,7 +472,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
       <form ref={authForm} onSubmit={unlock}>
         {!enrolled && <label style={setup ? {display:"none"} : undefined}>{t("Current password","Ընթացիկ գաղտնաբառ","Текущий пароль")}<input type="password" name="password" required autoComplete="current-password" maxLength={1024}/></label>}
         {setup && <AuthenticatorSetup secret={setup.key} userId={String(settings.userId)} t={t}/>}
-        {(setup || enrolled) && <label>{t("6-digit code","6-նիշ կոդ","Код из 6 цифр")}<input name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" required/></label>}
+        {(setup || enrolled) && <label>{t("6-digit code","6-նիշ կոդ","Код из 6 цифр")}<input autoFocus name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" required/></label>}
         {alert}<div className="pa-row">{setup && <button type="button" disabled={busy} onClick={() => { authForm.current?.reset(); setSetup(undefined); setError(""); }}>{t("Start over","Սկսել նորից","Начать заново")}</button>}
         <button className="pa-primary" disabled={busy}>{setup || enrolled ? t("Unlock","Մուտք","Войти") : t("Continue","Շարունակել","Продолжить")}</button></div>
       </form></div></section>;
