@@ -1,15 +1,35 @@
 <svg width="172" height="153" viewBox="-12 -2 172 153" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <!-- almond eye, solid black (Figma node 2:164) -->
-  <g transform="translate(0,11)">
-    <path d="M127.453 44C127.453 44 99.4824 88 63.7261 88C27.9707 88 0 44 0 44C0 44 27.9707 0 63.7261 0C99.4824 0 127.453 44 127.453 44Z" fill="#000000"/>
-  </g>
-  <!-- iris gradient disc (Figma node 2:168) -->
-  <g transform="translate(29,20)">
-    <path d="M0 35.4495C0 55.0427 15.9573 70.899 35.5505 70.899C55.1437 70.899 71 55.0427 71 35.4495C71 15.8563 55.1437 0 35.5505 0C15.9573 0 0 15.8563 0 35.4495Z" fill="url(#satisfai_iris)"/>
-  </g>
-  <!-- pupil (Figma node 2:171) -->
-  <g transform="translate(33,24)">
-    <path d="M62 30.9995C62 48.1199 48.1209 62 31.0005 62C13.8791 62 0 48.1199 0 30.9995C0 13.8791 13.8791 0 31.0005 0C48.1209 0 62 13.8791 62 30.9995Z" fill="#000000"/>
+  <style>
+    /* Only the #loading variant moves. The sidebar and sign-in logo stay still. */
+    @media (prefers-reduced-motion: no-preference) {
+      #loading:target, #loading:target .iris path {
+        transform-box: fill-box;
+        transform-origin: center;
+      }
+      #loading:target { animation: blink 2.6s ease-in-out infinite; }
+      #loading:target .iris path { animation: turn 1.6s linear infinite; }
+    }
+    @keyframes blink {
+      0%, 22%, 31%, 100% { transform: scaleY(1); }
+      26% { transform: scaleY(.09); }
+    }
+    @keyframes turn {
+      to { transform: rotate(1turn); }
+    }
+  </style>
+  <g id="loading">
+    <!-- almond eye, solid black (Figma node 2:164) -->
+    <g transform="translate(0,11)">
+      <path d="M127.453 44C127.453 44 99.4824 88 63.7261 88C27.9707 88 0 44 0 44C0 44 27.9707 0 63.7261 0C99.4824 0 127.453 44 127.453 44Z" fill="#000000"/>
+    </g>
+    <!-- iris gradient disc (Figma node 2:168) -->
+    <g class="iris" transform="translate(29,20)">
+      <path d="M0 35.4495C0 55.0427 15.9573 70.899 35.5505 70.899C55.1437 70.899 71 55.0427 71 35.4495C71 15.8563 55.1437 0 35.5505 0C15.9573 0 0 15.8563 0 35.4495Z" fill="url(#satisfai_iris)"/>
+    </g>
+    <!-- pupil (Figma node 2:171) -->
+    <g transform="translate(33,24)">
+      <path d="M62 30.9995C62 48.1199 48.1209 62 31.0005 62C13.8791 62 0 48.1199 0 30.9995C0 13.8791 13.8791 0 31.0005 0C48.1209 0 62 13.8791 62 30.9995Z" fill="#000000"/>
+    </g>
   </g>
   <!-- CX wordmark (Figma node 2:66) -->
   <g transform="translate(116,0)">

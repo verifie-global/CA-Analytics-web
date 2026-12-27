@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { AppSettings, CallFilters } from "./types";
 import { request } from "./api";
 import { useI18n } from "./i18n";
+import { PageLoader } from "./PageLoader";
 import { isCompanyAdmin, permits } from "./permissions";
 import { allowed, drill, isMetric, kinds, lengthOf, measures, periods, presets, range, reorder,
   shift, sum, tile, value, visibleTiles } from "./dashboardModel";
@@ -484,7 +485,9 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn}:Props)
           onClick={()=>setEditing([...tiles,tile(k)])}>＋ {t(k)}</button>)}</div>}
     </fieldset>}
     {layoutError&&<p role="alert">{t(layoutError)}</p>}
-    {valid&&!data&&<p role="status">{t(result?.key===key?"unavailable":"loading")}</p>}
+    {valid && !data && (result?.key === key
+      ? <p role="status">{t("unavailable")}</p>
+      : <PageLoader label={t("loading")} />)}
     {valid&&data&&current.calls===0&&<p role="status">{t("noData")}</p>}
     <div className="db-grid" inert={tv}>
       {(editing||data?viewTiles:[]).map((item,i)=><article key={i+"-"+item.kind} className={"report-card db-tile"+(isMetric(item.kind)?" db-small":"")+(item.width===12?" db-full":"")+(drag===i?" db-moving":"")}

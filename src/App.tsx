@@ -51,6 +51,7 @@ import {
   uploadCall,
 } from "./api";
 import satisfaiEye from "./assets/satisfai-eye.svg";
+import { PageLoader } from "./PageLoader";
 import { CallDialog } from "./CallDialog";
 import DemoCallPage from "./DemoCallPage";
 import { QaEvaluationPanel } from "./QaEvaluationPanel";
@@ -1781,6 +1782,9 @@ function App() {
   const gridRequestId = useRef(0);
   const [detailLoading, setDetailLoading] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
+  const [restoringSession, setRestoringSession] = useState(() =>
+    Boolean(sessionSettings.companyId && (sessionSettings.accessToken || sessionSettings.apiToken)),
+  );
   const [authChecking, setAuthChecking] = useState(false);
   const [languageSaving, setLanguageSaving] = useState(false);
   const [authMode, setAuthMode] = useState<"user" | "partner">("user");
@@ -2036,7 +2040,7 @@ function App() {
 
       let cancelled = false;
       const restoreCurrentUser = async () => {
-        setAuthChecking(true);
+        setRestoringSession(true);
         try {
           if (settings.apiToken) {
             restoredAccessTokenRef.current = settings.accessToken;
@@ -2063,7 +2067,7 @@ function App() {
             );
           }
         } finally {
-          if (!cancelled) setAuthChecking(false);
+          if (!cancelled) setRestoringSession(false);
         }
       };
       void restoreCurrentUser();
@@ -2080,7 +2084,7 @@ function App() {
 
     let cancelled = false;
     const checkAuthorization = async () => {
-      setAuthChecking(true);
+      setRestoringSession(true);
       try {
         const authorizedSettings = await authorizeSettings(settings);
         if (!cancelled) {
@@ -2097,7 +2101,7 @@ function App() {
       } catch {
         if (!cancelled) setIsAuthorized(false);
       } finally {
-        if (!cancelled) setAuthChecking(false);
+        if (!cancelled) setRestoringSession(false);
       }
     };
     void checkAuthorization();
@@ -3722,6 +3726,10 @@ function App() {
     return <DemoCallPage />;
   }
 
+  if (!isAuthorized && restoringSession) {
+    return <PageLoader fullScreen label={t("Loading...")} />;
+  }
+
   if (!isAuthorized) {
     return (
       <div className="app-shell auth-shell">
@@ -4140,7 +4148,7 @@ function App() {
           <PlatformPage key={String(settings.userId)} settings={settings} locale={locale}
             access={platformAccess} onUnauthorized={handleUnauthorizedSession} />
         ) : !routeAllowed[currentRoute] ? (
-          needsProducts && productAccess===undefined ? <section role="status">{t("Loading...")}</section> :
+          needsProducts && productAccess===undefined ? <PageLoader label={t("Loading...")} /> :
           <section className="panel permission-denied" role="alert">
             <h1>{t("Permission denied")}</h1>
             {currentRoute === "billing" && customerCompany && <p>{billingHelp(locale)}</p>}
@@ -4197,7 +4205,7 @@ function App() {
             <AccountPage onMfaChanged={logOut} settings={settings} onUnauthorized={handleUnauthorizedSession} /></>
           )
         ) : currentRoute === "agent-studio" ? (
-            <Suspense fallback={<section className="panel" role="status">{t("Loading...")}</section>}>
+            <Suspense fallback={<PageLoader label={t("Loading...")} />}>
               <AgentStudioPage
                 key={`${settings.baseUrl}:${settings.companyId}:${settings.userId}`}
                 settings={settings}

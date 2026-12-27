@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { InvitationActivation } from "./InvitationActivation";
 import "./invitations.css";
 import { I18nProvider } from "./i18n";
+import { PageLoader } from "./PageLoader";
 import "./styles.css";
 import "./administration.css";
 import "./console.css";
@@ -20,7 +21,7 @@ window.addEventListener("hashchange", () => {
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <React.Suspense fallback={<main role="status" aria-busy="true">…</main>}>
+    <React.Suspense fallback={<PageLoader fullScreen />}>
       {survey !== null ? <PublicSurvey token={survey} /> :
         <I18nProvider>{join ? <InvitationActivation token={join}/> : <App />}</I18nProvider>}
     </React.Suspense>

@@ -7,13 +7,40 @@
       content="width=device-width, initial-scale=1.0"
     />
     <link
-      rel="stylesheet"
+      rel="preload"
+      as="style"
+      onload="this.onload=null;this.rel='stylesheet'"
       href="https://admin.satisfai.cx/static/css/main.6c30b217.css"
     />
+    <style>
+      /* Available before the app bundle and its styles arrive. */
+      .satisfai-loader {
+        display: grid;
+        place-items: center;
+        min-height: min(46vh, 26rem);
+      }
+      .satisfai-loader > img {
+        display: block;
+        width: 76px;
+        height: auto;
+      }
+      .satisfai-loader--screen {
+        position: fixed;
+        inset: 0;
+        background: #fbfbfd;
+      }
+      .satisfai-loader--screen > img {
+        width: clamp(88px, 24vmin, 112px);
+      }
+    </style>
     <title>Call Analytics Console</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="satisfai-loader satisfai-loader--screen" role="status" aria-label="Loading...">
+        <img src="/src/assets/satisfai-eye.svg#loading" alt="" width="172" height="153" />
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
   </html>
