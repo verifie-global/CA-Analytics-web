@@ -81,6 +81,21 @@ describe("Import Monitor", () => {
     expect(api.mock.calls.some(([, path]) => path === base)).toBe(false);
   });
 
+  it("distinguishes an empty import history from a filter with no matching files", async () => {
+    api.mockResolvedValue({ ...list, sources: [], alerts: [], items: [], total: 0,
+      summary: { ...list.summary, total: 0, partial: 0, failed: 0, processing: 0, completed: 0 } });
+    render(<SurveyImportMonitor settings={reader} onUnauthorized={vi.fn()} />);
+    await screen.findByRole("heading", { name: "No files imported yet" });
+    fireEvent.change(screen.getByLabelText("Source type"), { target: { value: "s3" } });
+    fireEvent.click(button("Apply"));
+    await screen.findByRole("heading", { name: "No matching files" });
+    expect(query().kind).toBe("s3");
+    fireEvent.click(button("Reset filters"));
+    await screen.findByRole("heading", { name: "No files imported yet" });
+    expect(query().kind).toBeUndefined();
+    expect(posts()).toHaveLength(0);
+  });
+
   it("keeps file filters across pagination and handles the export limit", async () => {
     api.mockResolvedValue(list);
     render(<SurveyImportMonitor settings={writer} onUnauthorized={vi.fn()} />);

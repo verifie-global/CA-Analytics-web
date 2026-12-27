@@ -160,10 +160,10 @@ function Progress({ run }: { run: ImportRun }) {
 }
 
 export function FileGrid({ search, data, view, busy, change }: ListProps & Controls) {
-  const { t, common, link, source, c, formatNumber } = useMonitorText();
+  const { t, link, source, c, formatNumber } = useMonitorText();
   const filtered = !!search.status || Object.values(search.filters).some(Boolean);
   if (!data.total) return <div className="sv-empty">
-    <h2>{filtered ? common("noMatches") : t("empty")}</h2>
+    <h2>{filtered ? t("noMatches") : t("empty")}</h2>
     {!data.sources.length && <p>{t("setup")}</p>}
   </div>;
   const labels = [t("file") + " · " + source("source"), link("status") + " · " + t("progress"),
