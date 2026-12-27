@@ -194,6 +194,8 @@ export function SurveyCollection({ settings, id, onClose, onDenied, onDirtyChang
           ...(["en", "hy", "ru"] as const).filter(code => snapshot.languages.translations[code])]}
         ready={!translationDirty && !snapshot.languages.stale && snapshot.design.questions.length > 0}
         editable={editable && permits(settings, "surveyCampaigns", "write")}
+        releaseCodes={survey?.status === "archived" && permits(settings, "surveys", "write") &&
+          permits(settings, "surveyCampaigns", "write")}
         dirty={panelDirty} onDirty={setPanelDirty} onDenied={onDenied} setBusy={setBusy}
         ask={ask} discard={discard} />}
       {tab === "feedback" && feedback && <SurveyFeedbackPanel settings={settings} id={id}

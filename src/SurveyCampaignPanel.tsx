@@ -9,6 +9,8 @@ import {
 import { SurveyMessageTemplates } from "./SurveyMessageTemplates";
 import { templateMessages } from "./surveyTemplateMessages";
 import { SurveyCampaignDraft } from "./SurveyCampaignDraft";
+import { SurveyServiceCodes } from "./SurveyServiceCodes";
+import { serviceCodeMessages } from "./surveyServiceCodeMessages";
 import { SurveyImportSources } from "./SurveyImportSources";
 import { CollectionData, PageControls, SurveyTime } from "./SurveyCollectionData";
 import type { AppSettings, LocaleCode } from "./types";
@@ -16,7 +18,7 @@ import "./surveyCampaign.css";
 
 type Props = {
   settings: AppSettings; id: string; version: number; languages: LocaleCode[];
-  editable: boolean; ready: boolean; dirty: boolean;
+  editable: boolean; ready: boolean; dirty: boolean; releaseCodes?: boolean;
   onDenied: (status: number) => void; onDirty: (value: boolean) => void; setBusy: (value: boolean) => void;
   ask: (message: string, action: string, accept: () => void) => void;
   discard: (dirty: boolean, proceed: () => void) => void;
@@ -132,7 +134,7 @@ export function SurveyCampaignPanel(props: Props) {
   const common = surveyMessages(locale);
   const t = campaignMessages(locale);
   const api = surveyCampaignApi(settings, id);
-  const [view, setView] = useState<"list" | "create" | "detail" | "sources" | "templates">("list");
+  const [view, setView] = useState<"list" | "create" | "detail" | "sources" | "templates" | "codes">("list");
   const [selected, select] = useState("");
   const [page, change] = useState(1);
   const [revision, refresh] = useState(0);
@@ -183,6 +185,7 @@ export function SurveyCampaignPanel(props: Props) {
         <button className="small-button secondary-button" type="button"
           onClick={() => discard(props.dirty, () => open("list"))}>← {t("goBack")}</button>}
       {view === "templates" ? <h3>{templateMessages(locale)("title")}</h3> :
+        view === "codes" ? <h3>{serviceCodeMessages(locale)("title")}</h3> :
         view === "create" ? <h3>{t("newCampaign")} · v{version}</h3> :
         <div className="sv-actions">
         {view === "list" && <button type="button" className="small-button secondary-button button-with-icon"
@@ -191,6 +194,12 @@ export function SurveyCampaignPanel(props: Props) {
             strokeWidth="1.8" strokeLinejoin="round"><rect x="2" y="5" width="20" height="14" rx="3" />
             <path d="m3 7 9 6 9-6" /></svg>
           {templateMessages(locale)("title")}
+        </button>}
+        {view === "list" && <button type="button" className="small-button secondary-button button-with-icon"
+          onClick={() => open("codes")}>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.8" strokeLinecap="round"><path d="M4 9h16M4 15h16M10 3 7 21M17 3l-3 18" /></svg>
+          {serviceCodeMessages(locale)("title")}
         </button>}
         {view === "list" && <button type="button" className="small-button secondary-button"
           onClick={() => open("sources")}>{t("sources")}</button>}
@@ -204,6 +213,12 @@ export function SurveyCampaignPanel(props: Props) {
         onDenied={onDenied} onDirty={onDirty} setBusy={setBusy}
         onReload={() => discard(props.dirty, () => open("templates"))} />}
     </CollectionData>}
+    {view === "codes" && <SurveyServiceCodes key={JSON.stringify([key, settings.baseUrl, settings.companyId,
+      settings.userId, settings.accessToken, id, editable, version])}
+      settings={settings} root={api.root} version={version} editable={editable} ready={ready}
+      releaseCodes={props.releaseCodes}
+      onDenied={onDenied} onDirty={onDirty} setBusy={setBusy} ask={ask}
+      onReload={() => discard(props.dirty, () => open("codes"))} />}
     {view === "sources" && <SurveyImportSources key={JSON.stringify([settings.baseUrl, settings.companyId,
       settings.userId, settings.accessToken, id, editable, version])}
       settings={settings} surveyId={id} surveyVersion={version} write={editable}
