@@ -4,6 +4,14 @@
 .agent-studio .scs-options, .agent-studio .scs-fields {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem;
 }
+.agent-studio .scs-options:has(> :nth-child(3)) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+.agent-studio .scs-sip-status { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.agent-studio .scs-sip-status small { color: var(--as-muted); }
+.agent-studio .scs-sip-status strong { display: inline-flex; align-items: center; gap: .45rem; }
+.agent-studio .scs-sip-status strong::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: #8290a5; }
+.agent-studio .scs-sip-status [data-state=registered]::before { background: #168458; }
+.agent-studio .scs-sip-status [data-state=pending]::before { background: #b87811; }
+.agent-studio .scs-sip-status :is([data-state=failed], [data-state=offline])::before { background: #bd4343; }
 .agent-studio .scs-options button {
   display: grid; gap: .5rem; text-align: start; white-space: normal;
   height: auto; padding: 1rem; min-width: 0; overflow-wrap: anywhere;

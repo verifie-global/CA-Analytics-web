@@ -6,13 +6,15 @@ import type { AppSettings } from "./types";
 import { AsteriskSetup } from "./VoiceConnectorsPage";
 import { useI18n } from "./i18n";
 import { deploymentText } from "./studioDeploymentMessages";
+import { StudioSipAccount } from "./StudioSipAccount";
 import "./studioCallSources.css";
 
 type Props = Panel & {
   agent: StudioAgent; settings: AppSettings;
   leave: (next: () => void) => void; setDirty: (dirty: boolean) => void;
 };
-const name = (kind: CallSourceKind) => kind === "sip" ? "SIP / PSTN" : "Asterisk / FreePBX";
+const name = (kind: CallSourceKind) => kind === "sip-account" ? "Viva / SIP" :
+  kind === "sip" ? "SIP / PSTN" : "Asterisk / FreePBX";
 
 export function StudioCallSources(props: Props) {
   const { api, run, busy, leave, agent } = props;
@@ -21,7 +23,8 @@ export function StudioCallSources(props: Props) {
   const [selected, select] = useState<CallSourceKind>("sip");
   const load = useEffectEvent(() => run(api.sources, sources => {
     setRows(sources);
-    select(sources.find(row => row.state === "assigned")?.provider ?? "sip");
+    select(sources.find(row => row.state === "assigned")?.provider ??
+      (sources.some(row => row.provider === "sip-account" && row.state === "free") ? "sip-account" : "sip"));
   }));
   useEffect(() => { load(); }, []);
   const item = rows?.find(row => row.provider === selected);
@@ -32,18 +35,21 @@ export function StudioCallSources(props: Props) {
       <p className="as-hint">{t("sourceHint")}</p>
     </div>
     <div className="scs-options" role="group" aria-label={t("sources")}>
-      {rows.map(row => <button key={row.provider} type="button" aria-pressed={row.provider === selected}
+      {[...rows].sort((a,b) => Number(b.provider === "sip-account") - Number(a.provider === "sip-account"))
+        .map(row => <button key={row.provider} type="button" aria-pressed={row.provider === selected}
         disabled={busy} onClick={() => { if (row.provider !== selected) leave(() => select(row.provider)); }}>
         <span className="scs-title"><strong>{name(row.provider)}</strong>
           <span className="as-badge" data-archived={row.state !== "assigned" || !row.enabled}>
             {t(row.state === "occupied" ? "used" : row.state === "free" ? "free" : row.enabled ? "routingOn" : "assigned")}
           </span>
         </span>
-        <small>{row.line || t(row.provider === "sip" ? "lineHint" : "extensionHint")}</small>
+        <small>{row.line || t(row.provider === "sip-account" ? "sipHint" : row.provider === "sip" ? "lineHint" : "extensionHint")}</small>
       </button>)}
     </div>
+    {item.provider === "sip-account" ? <StudioSipAccount {...props} key={item.provider + "/" + item.version}
+      source={item} refresh={next => setRows(prev => prev?.map(row => row.provider === next.provider ? next : row))} /> :
     <SourceEditor {...props} key={item.provider + "/" + item.version + "/" + item.testedAt}
-      source={item} refresh={next => setRows(rows.map(row => row.provider === next.provider ? next : row))} />
+      source={item} refresh={next => setRows(rows.map(row => row.provider === next.provider ? next : row))} />}
   </div>;
 }
 

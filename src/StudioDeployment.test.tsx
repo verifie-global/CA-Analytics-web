@@ -285,6 +285,49 @@ describe("Agent Studio incoming calls", () => {
     expect(screen.queryByText("Upload recording")).toBeNull();
   }, 45000);
 
+  it("registers a Viva account separately and forwards only after a live confirmation", async () => {
+    const writes: Record<string, unknown>[] = [];
+    const free = {...blank("sip-account"), gatewayConfigured: true, registration:"off"};
+    const sip = {preset:"viva", username:"ani", server:"pilot.pbx.viva.am", extension:"900",
+      operator:"101", transport:"udp", port:5060, maxCalls:1};
+    const assigned = {...free, state:"assigned", sip, published:true, language:"en", hasKey:true, hasPassword:true};
+    stub((path, init) => {
+      if (path === root) return json(active);
+      if (path === src) return json([blank("sip"), blank("asterisk-live"), free]);
+      if (path === src+"/sip-account") {
+        const body = JSON.parse(String(init.body));
+        writes.push(body);
+        return json({...assigned,version:writes.length,enabled:body.action==="enable",
+          registration:body.action==="save"?"off":"registered",status:body.action==="save"?null:"ready"});
+      }
+      return json({}, 404);
+    });
+    mount();
+    fireEvent.click(await waitButton("Call sources"));
+    await waitButton("Assign to agent");
+    const fill = (title:string,value:string) => fireEvent.change(screen.getByLabelText(title),{target:{value}});
+    fill("SIP login","ani@pilot.pbx.viva.am");
+    expect((screen.getByLabelText("SIP server") as HTMLInputElement).value).toBe("pilot.pbx.viva.am");
+    fill("SIP password","SyntheticPass1!");
+    fill("This agent’s API key","studio-test-only");
+    fill("Agent extension","900");
+    fill("Operator extension (optional)","101");
+    click("Assign to agent");
+    await waitButton("Test registration");
+    expect((screen.getByLabelText("SIP password") as HTMLInputElement).value).toBe("");
+    expect(screen.queryByRole("button",{name:"Enable forwarding"})).toBeNull();
+    click("Test registration");
+    expect(writes).toHaveLength(1);
+    confirm("Test registration");
+    await waitButton("Enable forwarding");
+    expect(writes[1]).toEqual({action:"test",version:1,revision:1});
+    click("Enable forwarding");
+    expect(writes).toHaveLength(2);
+    confirm("Enable forwarding");
+    await waitFor(()=>expect(writes[2]).toEqual({action:"enable",version:2,revision:1}));
+    expect(JSON.stringify(writes.slice(1))).not.toContain("SyntheticPass1!");
+  }, 45000);
+
   it("requires a check then confirmation and sends the selected SIP version without passwords", async () => {
     const writes: unknown[] = [];
     stub((path, init) => {

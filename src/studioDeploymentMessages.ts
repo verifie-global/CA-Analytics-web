@@ -3,7 +3,12 @@ import type { StudioLanguage } from "./agentStudioApi";
 const copy = {
   sources: ["Call sources","Источники звонков","Զանգերի աղբյուրներ"],
   incoming: ["Incoming calls","Входящие звонки","Մուտքային զանգեր"],
-  sourceHint: ["Choose which calls this agent answers. Each source can route to one agent in your company. You can assign both.","Выберите, на какие звонки отвечает агент. Каждый источник можно назначить одному агенту компании. Можно выбрать оба.","Ընտրեք՝ որ զանգերին է պատասխանելու գործակալը։ Յուրաքանչյուր աղբյուր կարող է կցվել ընկերության մեկ գործակալի։ Կարող եք կցել երկուսն էլ։"],
+  sourceHint: ["Each call source can be assigned to one agent in your company.","Каждый источник можно назначить одному агенту компании.","Յուրաքանչյուր աղբյուր կարող եք կցել ընկերության մեկ գործակալի։"],
+  sipHint: ["Register a PBX employee account", "Регистрация сотрудника АТС", "Հեռախոսակայանի աշխատակցի հաշիվ"],
+  sip_invalid: ["Check the SIP details and the approved server list.", "Проверьте данные SIP и список разрешённых серверов.", "Ստուգեք SIP տվյալները և թույլատրված սերվերների ցանկը։"],
+  sip_password: ["Enter the SIP password again for this account. Use printable ASCII without spaces, quotes, brackets, semicolons or backslashes.", "Введите SIP-пароль заново. Используйте печатные ASCII-символы без пробелов, кавычек, скобок, точек с запятой и обратной косой черты.", "Կրկին մուտքագրեք SIP գաղտնաբառը՝ առանց բացատի, չակերտների, փակագծերի, կետ-ստորակետի կամ հակադարձ թեք գծի։"],
+  sip_not_registered: ["Check SIP registration again before forwarding.", "Повторно проверьте регистрацию SIP.", "Կրկին ստուգեք SIP գրանցումը։"],
+  sip_gateway_missing: ["The SIP gateway is not configured for this company.", "SIP-шлюз компании не настроен.", "Ընկերության SIP համակարգը կարգավորված չէ։"],
   free: ["Available","Свободен","Հասանելի"],
   assigned: ["Assigned · off","Назначен · выключен","Կցված է · անջատված"],
   used: ["In use elsewhere","Назначен другому агенту","Կցված է այլ գործակալի"],
