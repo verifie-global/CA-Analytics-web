@@ -54,6 +54,15 @@ type Page<T> = Integrations & { items: T[]; total: number };
 export type Details = Page<Delivery> & { campaign: Campaign };
 export type Action = "start" | "pause" | "resume" | "cancel";
 
+export type MessageFields = {
+  sms: string; smsReminder: string; subject: string; heading: string; body: string; button: string;
+  footer: string; accent: string; reminderSubject: string; reminderBody: string;
+};
+export type TemplateOverrides = Partial<Record<LocaleCode, Partial<MessageFields>>>;
+export type CampaignTemplates = {
+  version: number; templates: TemplateOverrides; defaults: Record<LocaleCode, MessageFields>;
+};
+
 export function surveyCampaignApi(settings: AppSettings, surveyId: string) {
   const root = "/api/companies/" + encodeURIComponent(settings.companyId) + "/surveys/" +
     encodeURIComponent(surveyId) + "/campaigns";
@@ -67,6 +76,13 @@ export function surveyCampaignApi(settings: AppSettings, surveyId: string) {
   }
   return {
     root,
+    templates: (signal: AbortSignal) =>
+      request<CampaignTemplates>(settings, root + "/templates", { cache: "no-store", signal }),
+    saveTemplates: (version: number, templates: TemplateOverrides) =>
+      request<CampaignTemplates>(settings, root + "/templates", {
+        method: "PUT", cache: "no-store", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version, templates }),
+      }),
     list: (page: number, signal: AbortSignal) => get<Page<Campaign>>("", page, signal),
     details: (id: string, page: number, signal: AbortSignal) => get<Details>("/" + encodeURIComponent(id), page, signal),
     preview: (surveyVersion: number, channel: Channel, source: Source) =>
