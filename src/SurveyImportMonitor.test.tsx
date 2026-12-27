@@ -72,12 +72,44 @@ describe("Import Monitor", () => {
     expect(window.location.search).toBe("");
   });
 
+  it("opens shared company routing without loading or editing an individual survey", async () => {
+    window.history.replaceState(null, "", "/surveys?tab=sources");
+    const sources = { items: [], history: [], folderReady: true, s3Ready: true, mailReady: true,
+      surveys: [{ id: "a", name: "Branch", version: 2, ready: true }], smsProviders: [], pushProviders: [] };
+    api.mockResolvedValueOnce(sources).mockResolvedValueOnce(list);
+    render(<SurveysPage settings={reader} onUnauthorized={vi.fn()} />);
+    await screen.findByText("No import sources yet.", {}, { timeout: 10000 });
+    expect(button("Import Sources").getAttribute("aria-current")).toBe("page");
+    expect(screen.queryByRole("button", { name: "New source" })).toBeNull();
+    expect(api.mock.calls.map(([, path]) => path)).toEqual(["/api/companies/24/surveys/nps-integrations"]);
+    fireEvent.click(button("Import Monitor"));
+    await files();
+    expect(window.location.search).toBe("?tab=imports");
+    expect(posts()).toHaveLength(0);
+  });
+
+  it("protects unsaved shared routes when switching tabs", async () => {
+    window.history.replaceState(null, "", "/surveys?tab=sources");
+    api.mockResolvedValue({ items: [], history: [], folderReady: true, s3Ready: true, mailReady: true,
+      surveys: [], smsProviders: [], pushProviders: [] });
+    const dirty = vi.fn();
+    render(<SurveysPage settings={writer} onUnauthorized={vi.fn()} onDirtyChange={dirty} />);
+    fireEvent.click(await screen.findByRole("button", { name: "New source" }));
+    expect(dirty).toHaveBeenCalledWith(true);
+    fireEvent.click(button("Import Monitor"));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(window.location.search).toBe("?tab=sources");
+    expect(api).toHaveBeenCalledTimes(1);
+  });
+
   it("does not load the monitor from a deep link without campaign access", async () => {
     window.history.replaceState(null, "", "/surveys?tab=imports");
     api.mockResolvedValue({ items: [], total: 0 });
     render(<SurveysPage settings={{ ...reader, permissions: { surveys: "read" } }} onUnauthorized={vi.fn()} />);
     await screen.findByText("No active surveys yet");
     expect(screen.queryByText("Import Monitor")).toBeNull();
+    expect(screen.queryByText("Import Sources")).toBeNull();
     expect(api.mock.calls.some(([, path]) => path === base)).toBe(false);
   });
 
@@ -125,6 +157,25 @@ describe("Import Monitor", () => {
     fireEvent.click(screen.getByLabelText("Issues only"));
     await screen.findByText("POS");
     expect(query()).toEqual({ page: "1", size: "25", issuesOnly: "true" });
+    expect(posts()).toHaveLength(0);
+  });
+
+  it("distinguishes skipped routing rows from failures without offering retries", async () => {
+    const skipped = { ...details.items[0], status: "skipped", transactionId: null, retryable: false };
+    await open(writer, {
+      run: { ...run, status: "skipped", code: null, skipped: 3, rejected: 0, accepted: 0, sent: 0, failed: 0 },
+      total: 3, items: [
+        { ...skipped, row: 1, code: "unmappedService" },
+        { ...skipped, row: 2, service: "A", code: "unmappedMethod", channel: "push" },
+        { ...skipped, row: 3, service: "A", code: "missingMethod", channel: null },
+      ],
+    });
+    const rows = within(screen.getByRole("table", { name: "Rows" }));
+    expect(rows.getAllByText("Skipped")).toHaveLength(3);
+    expect(rows.getByText("Unmapped service")).toBeTruthy();
+    expect(rows.getByText("No delivery rule for this service")).toBeTruthy();
+    expect(rows.getByText("Missing delivery method").closest("tr")?.textContent).not.toContain("SMS");
+    expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
     expect(posts()).toHaveLength(0);
   });
 

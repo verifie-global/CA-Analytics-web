@@ -144,6 +144,32 @@ it("scans only a saved active source and shows permitted history without raw dia
   expect(props.onImported).toHaveBeenCalledOnce();
 });
 
+it.each([
+  ["en", "Skipped", "Unmapped service", "No delivery rule for this service", "Missing delivery method"],
+  ["hy", "Բաց թողնված", "Ծառայությունը կարգավորված չէ", "Այս ծառայության համար առաքման կանոն չկա", "Առաքման եղանակը նշված չէ"],
+  ["ru", "Пропущено", "Для услуги нет правил", "Для услуги нет правила с этим способом доставки", "Не указан способ доставки"],
+])("explains skipped transaction rows in %s", async (locale, skipped, service, method, missing) => {
+  localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+  const entry = { sourceId: file.id, at: "2026-12-27T00:00:00Z", status: "skipped" } as const;
+  const history: NpsData["history"] = [
+    { ...entry, service: "B", method: 1, code: "unmappedService" },
+    { ...entry, service: "A", method: 2, code: "unmappedMethod" },
+    { ...entry, service: "A", method: null, code: "missingMethod" },
+  ];
+  const send = mock({ ...data, items: [file], history });
+  render(<I18nProvider><NpsIntegrations {...props} write={false}/></I18nProvider>);
+  expect(await screen.findByText(service)).toBeTruthy();
+  expect(screen.getAllByText(skipped)).toHaveLength(3);
+  expect(screen.getByText(method)).toBeTruthy();
+  expect(screen.getByText(missing).closest("li")?.textContent).not.toContain("SMS");
+  expect(document.body.textContent).not.toMatch(/unmappedService|unmappedMethod|missingMethod/);
+  if (locale === "en") {
+    expect(screen.getByText(/Set distributionMethod \(field 10\) to 1, 2 or 3/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/defaults to SMS/);
+  }
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
 it("blocks stale rules and lets the owner pause without a replacement", async () => {
   const send = mock({ ...data, items: [file], surveys: [{ ...data.surveys[0], version: 8 }] }, file, data);
   render(<NpsIntegrations {...props}/>);

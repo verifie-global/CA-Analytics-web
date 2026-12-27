@@ -2,7 +2,7 @@ import { scale, type Question } from "./surveyDesign";
 
 export type SurveyImage = { id: string; alt: string; fit?: "cover" | "contain" };
 export type SurveyImages = Record<string, string>;
-export type SurveyUpload = { width: number; height: number; rgba: string };
+export type SurveyUpload = { width: number; height: number; rgba: string; encoding?: "zlib" };
 export type SurveyUploads = Record<string, SurveyUpload>;
 export type SurveyBlock = {
   id: string; anchor: string;
@@ -94,6 +94,43 @@ export function remainingPixels(design: SurveyAppearance, images: SurveyImages) 
   return remaining;
 }
 
+function imageBase64(bytes: Uint8Array | Uint8ClampedArray) {
+  const chunks = [];
+  for (let i = 0; i < bytes.length; i += 16384)
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + 16384)));
+  return btoa(chunks.join(""));
+}
+
+// Compare the serialized, base64-encoded upload objects including metadata.
+// No original filename, file contents or source metadata are sent to the API.
+export function imageUploadSizes(upload: SurveyUpload) {
+  const { width, height, rgba, encoding } = upload;
+  const header = JSON.stringify({ width, height, rgba: "" }).length;
+  return {
+    before: header + Math.ceil(width * height * 4 / 3) * 4,
+    after: JSON.stringify({ width, height, rgba: "", encoding }).length + rgba.length,
+  };
+}
+
+export async function packImage(width: number, height: number, bytes: Uint8ClampedArray): Promise<SurveyUpload> {
+  if (bytes.byteLength >= 16384 && typeof CompressionStream === "function") {
+    try {
+      // Deflate preserves every canvas byte, including the alpha channel.
+      const pixels = new Uint8Array(bytes);
+      const stream = new Response(pixels).body!.pipeThrough(new CompressionStream("deflate"));
+      const packed = new Uint8Array(await new Response(stream).arrayBuffer());
+      if (packed.length > 0 && packed.length < bytes.byteLength) {
+        const candidate: SurveyUpload = { width, height, rgba: imageBase64(packed), encoding: "zlib" };
+        const { before, after } = imageUploadSizes(candidate);
+        if (after < before) return candidate;
+      }
+    } catch {
+      // Older browsers may expose streams without supporting deflate.
+    }
+  }
+  return { width, height, rgba: imageBase64(bytes) };
+}
+
 export async function prepareSurveyImage(file: File, limit: number, available: number) {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || !file.size || file.size > 8 * 1024 * 1024)
     throw new Error("image");
@@ -111,12 +148,9 @@ export async function prepareSurveyImage(file: File, limit: number, available: n
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(bitmap, 0, 0, width, height);
     const bytes = ctx.getImageData(0, 0, width, height).data;
-    const chunks = [];
-    for (let i = 0; i < bytes.length; i += 16384)
-      chunks.push(String.fromCharCode(...bytes.subarray(i, i + 16384)));
     return {
       id: crypto.randomUUID(), preview: canvas.toDataURL("image/png"),
-      upload: { width, height, rgba: btoa(chunks.join("")) },
+      upload: await packImage(width, height, bytes),
     };
   } finally { bitmap.close(); }
 }

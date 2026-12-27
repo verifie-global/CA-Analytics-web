@@ -1,6 +1,7 @@
 import type { LocaleCode } from "./types";
 
 const messages = {
+  uploadSize: ["Upload size", "Վերբեռնման ծավալ", "Размер загрузки"],
   visual: ["Visual design", "Տեսողական ձևավորում", "Оформление"],
   edit: ["Edit questions", "Խմբագրել հարցերը", "Редактировать вопросы"],
   brand: ["Brand", "Ապրանքանիշ", "Бренд"],

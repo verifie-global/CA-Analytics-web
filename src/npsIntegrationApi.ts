@@ -15,7 +15,7 @@ export type NpsFeed = Integration & {
   hasKey: boolean; lastCheckedAt: string | null; lastResult: string | null;
 };
 type Entry = {
-  sourceId: string; at: string; status: "created" | "rejected" | "duplicate" | "quarantined"; code: string;
+  sourceId: string; at: string; status: "created" | "rejected" | "duplicate" | "quarantined" | "skipped"; code: string;
   service?: string | null; branchIndex?: string | null; employeeEmail?: string | null; method?: Method | null;
   transactionID?: string | null; trackingID?: string | null; serviceDate?: string | null;
   transactionAmount?: string | null; surveyId?: string | null; campaignId?: string | null;
