@@ -1,0 +1,24 @@
+name: Check built public survey
+on:
+  push:
+    branches: ['checks/public-survey-mobile-261227']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm test -- src/PublicSurvey.test.tsx src/SurveyPreview.test.tsx src/Invitations.test.tsx src/surveyDesign.test.ts src/surveyAppearance.test.ts src/SurveyDesigner.test.tsx src/SurveyCollection.test.tsx --maxWorkers=2
+      - run: npm run build
+      - name: Check rendered survey on seven screen sizes with synthetic transactions
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright-core@1.55.0
+          node public-survey-check.mjs
