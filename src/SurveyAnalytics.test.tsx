@@ -52,7 +52,7 @@ const loaded = () => screen.findByLabelText("Trend metric", {}, timeout);
 async function open(settings = reader) {
   api.mockResolvedValueOnce(list);
   const rendered = render(<SurveysPage settings={settings} onUnauthorized={onUnauthorized} />);
-  await screen.findByText("No drafts yet", {}, timeout);
+  await screen.findByText("No active surveys yet", {}, timeout);
   expect(calls()).toHaveLength(0);
   return rendered;
 }
@@ -174,7 +174,7 @@ describe("Survey analytics", () => {
     await waitFor(() => expect(calls()).toHaveLength(1), timeout);
     const signal = calls()[0][2]?.signal;
     rerender(<SurveysPage settings={{ ...reader, companyId: "25" }} onUnauthorized={onUnauthorized} />);
-    await screen.findByText("No drafts yet", {}, timeout);
+    await screen.findByText("No active surveys yet", {}, timeout);
     expect(signal?.aborted).toBe(true);
     await act(async () => { resolve(permitted); await pending; });
     expect(screen.queryByText(first.name)).toBeNull();

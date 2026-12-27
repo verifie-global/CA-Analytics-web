@@ -84,7 +84,7 @@ it("opens the full report for the exact dashboard dates and clears the link when
   const dates = { from: range(90).from, to: range(90).to };
   expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ tab: "analytics", ...dates });
   expect(Object.fromEntries(calls.at(-1)!.query)).toEqual(dates);
-  fireEvent.click(screen.getByRole("button", { name: "Drafts" }));
+  fireEvent.click(screen.getByRole("button", { name: "Active" }));
   expect(window.location.search).toBe("");
 }, 20000);
 

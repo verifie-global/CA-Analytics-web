@@ -10,7 +10,7 @@ import type { AppSettings } from "./types";
 vi.mock("./api", () => ({ request: vi.fn() }));
 const api = vi.mocked(request);
 const draft: Survey = {
-  id: crypto.randomUUID(), name: "Branch", status: "draft", version: 4,
+  id: crypto.randomUUID(), name: "Branch", status: "draft", version: 4, publicationStatus: "draft",
   defaultLanguage: "en", description: "", createdAt: "2026-01-01", updatedAt: "2026-01-02",
 };
 const path = "/api/companies/24/surveys/" + draft.id + "/design";
@@ -25,12 +25,13 @@ async function open(questions: Question[], permission: "write" | "read" = "write
     baseUrl: "https://example.test", companyId: "24", userId: 1, userRole: "User",
     apiToken: "", accessToken: "test", permissions: { surveys: permission },
   };
-  const survey: Survey = { ...draft, status: archived ? "archived" : "draft" };
+  const survey: Survey = { ...draft, status: archived ? "archived" : "draft",
+    publicationStatus: archived ? "archived" : "draft" };
   if (archived) api.mockResolvedValueOnce({ items: [], total: 0 });
   api.mockResolvedValueOnce({ items: [survey], total: 1 }).mockResolvedValueOnce({ survey, questions });
   render(<SurveysPage settings={settings} onUnauthorized={vi.fn()} />);
   if (archived) {
-    await screen.findByText("No drafts yet");
+    await screen.findByText("No active surveys yet");
     fireEvent.click(button("Archived"));
   }
   const name = archived || permission === "read" ? "Questions" : "Design";
@@ -88,7 +89,7 @@ describe("Survey designer", () => {
       survey: { ...draft, version: 5 }, questions: JSON.parse(String(init?.body)).questions,
     }));
     fireEvent.click(button("Save changes"));
-    await screen.findByText("Draft saved.");
+    await screen.findByText("Survey saved.");
     const [sent] = writes();
     expect(sent).toMatchObject({ url: path, version: 4 });
     expect(sent.questions).toHaveLength(4);
@@ -98,7 +99,7 @@ describe("Survey designer", () => {
     fireEvent.click(screen.getByLabelText("Required"));
     api.mockResolvedValueOnce({ survey: { ...draft, version: 6 }, questions: sent.questions });
     fireEvent.click(button("Save changes"));
-    await screen.findByText("Draft saved.");
+    await screen.findByText("Survey saved.");
     expect(writes()[1].version).toBe(5);
     expect(writes()[1].questions[0].required).toBe(false);
   });
@@ -126,7 +127,7 @@ describe("Survey designer", () => {
     const questions = [{ ...first, rules: [{ op: "lte", value: "6", target: reason.id }] }, reason, summary];
     api.mockResolvedValueOnce({ survey: { ...draft, version: 5 }, questions });
     fireEvent.click(button("Save changes"));
-    await screen.findByText("Draft saved.");
+    await screen.findByText("Survey saved.");
     expect(writes()).toEqual([{ url: path, version: 4, questions }]);
   });
 
@@ -135,13 +136,13 @@ describe("Survey designer", () => {
     const source = { ...draft, id: crypto.randomUUID(), version: 19, name: "Another survey" };
     api.mockResolvedValueOnce({ items: [draft, source], total: 2 })
       .mockResolvedValueOnce({ survey: source, questions: [first] });
-    fireEvent.click(button("Copy from another draft"));
+    fireEvent.click(button("Copy from another active survey"));
     fireEvent.click(await screen.findByText(source.name));
     await screen.findByDisplayValue(first.prompt);
     expect(api.mock.calls.at(-1)?.[1]).toBe(path.replace(draft.id, source.id));
     api.mockResolvedValueOnce({ survey: { ...draft, version: 5 }, questions: [first] });
     fireEvent.click(button("Save changes"));
-    await screen.findByText("Draft saved.");
+    await screen.findByText("Survey saved.");
     expect(writes()).toEqual([{ url: path, version: 4, questions: [first] }]);
   });
 
@@ -161,7 +162,7 @@ describe("Survey designer", () => {
     expect(screen.getByText("View only")).toBeTruthy();
     expect(screen.getByLabelText("Question text").matches(":disabled")).toBe(true);
     expect(button("Preview").hasAttribute("disabled")).toBe(false);
-    for (const name of ["Add question", "Save changes", "Add rule", "Templates", "Delete question"])
+    for (const name of ["Add question", "Save changes", "Publish", "Add rule", "Templates", "Delete question"])
       expect(screen.queryByRole("button", { name })).toBeNull();
     fireEvent.click(button("Visual design"));
     expect(screen.getByLabelText("Show progress").matches(":disabled")).toBe(true);
@@ -171,6 +172,68 @@ describe("Survey designer", () => {
     for (const name of ["Undo", "Redo", "Add heading", "Save changes"])
       expect(screen.queryByRole("button", { name })).toBeNull();
     expect(writes()).toEqual([]);
+  });
+});
+
+describe("Survey publication", () => {
+  const designer = () => within(screen.getByRole("dialog", { name: draft.name }));
+  const publish = () => designer().getByRole("button", { name: "Publish" });
+  const posts = () => api.mock.calls.filter(([, , init]) => init?.method === "POST");
+  function confirm() {
+    fireEvent.click(publish());
+    const prompt = screen.getByRole("dialog", { name: "Publish" });
+    fireEvent.click(within(prompt).getByRole("button", { name: "Publish" }));
+  }
+
+  it("confirms the saved version and publishes without creating a link or a campaign", async () => {
+    await open([first]);
+    fireEvent.click(publish());
+    const prompt = screen.getByRole("dialog", { name: "Publish" });
+    expect(prompt.textContent).toContain("saved version 4");
+    expect(prompt.textContent).toContain("sends no invitations");
+    fireEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
+    expect(posts()).toEqual([]);
+    api.mockResolvedValueOnce({ ...draft, publicationStatus: "published", publishedVersion: 4 });
+    confirm();
+    expect(designer().getByRole("button", { name: "Publishing…" }).matches(":disabled")).toBe(true);
+    await designer().findByText(/^Published\b/);
+    expect(publish().matches(":disabled")).toBe(true);
+    expect(writes()).toEqual([]);
+    expect(posts()).toHaveLength(1);
+    const [, url, init] = posts()[0];
+    expect(url).toBe(path.replace("/design", "/publish"));
+    expect(JSON.parse(String(init?.body))).toEqual({ version: 4 });
+  });
+
+  it("requires a saved question and uses the new version after edits", async () => {
+    await open([]);
+    expect(publish().matches(":disabled")).toBe(true);
+    fireEvent.click(button("Add question"));
+    change("Question text", "Would you recommend us?");
+    expect(publish().matches(":disabled")).toBe(true);
+    expect(posts()).toEqual([]);
+    const edited: Survey = { ...draft, version: 5, publicationStatus: "unpublishedChanges", publishedVersion: 4 };
+    api.mockResolvedValueOnce({ survey: edited, questions: [first] });
+    fireEvent.click(button("Save changes"));
+    await designer().findByText("Survey saved.");
+    expect(publish().matches(":disabled")).toBe(false);
+    api.mockResolvedValueOnce({ ...edited, publicationStatus: "published", publishedVersion: 5 });
+    confirm();
+    await designer().findByText(/^Published\b/);
+    expect(JSON.parse(String(posts()[0][2]?.body))).toEqual({ version: 5 });
+  });
+
+  it("explains translation review and distinguishes a concurrent edit", async () => {
+    await open([first]);
+    api.mockRejectedValueOnce({ status: 409, code: "translations_stale" });
+    confirm();
+    expect((await designer().findByRole("alert")).textContent).toContain("Links & results → Languages");
+    expect(designer().queryByText("Reload design")).toBeNull();
+    api.mockRejectedValueOnce({ status: 409 });
+    confirm();
+    await designer().findByText("Reload design");
+    expect(designer().queryByRole("button", { name: "Publish" })).toBeNull();
+    expect(designer().getByDisplayValue(first.prompt)).toBeTruthy();
   });
 });
 
@@ -205,7 +268,7 @@ describe("Visual survey editor", () => {
     expect(writes()).toHaveLength(0);
     acceptDesign();
     fireEvent.click(button("Save changes"));
-    await screen.findByText("Draft saved.");
+    await screen.findByText("Survey saved.");
     expect(writes()[0]).toMatchObject({
       version: 4, questions: [{ id: first.id, prompt: "Rate the service" }],
       appearance: { accent: "#047857", progress: true },
@@ -242,7 +305,7 @@ describe("Visual survey editor", () => {
     expect(writes()).toHaveLength(0);
     acceptDesign();
     fireEvent.click(button("Save changes"));
-    await screen.findByText("Draft saved.");
+    await screen.findByText("Survey saved.");
     expect(writes()[0].appearance.blocks).toMatchObject([
       { anchor: "welcome", kind: "paragraph", text: "Please take a minute" },
       { anchor: "done", kind: "paragraph", text: "Thanks for visiting" },
@@ -270,7 +333,7 @@ describe("Visual survey editor", () => {
       questions: { [first.id]: { scale: "stars" } },
     } });
     fireEvent.click(button("Save changes"));
-    await screen.findByText("Draft saved.");
+    await screen.findByText("Survey saved.");
     fireEvent.click(button("Reset visual design"));
     const confirm = screen.getByRole("dialog", { name: "Reset visual design" });
     fireEvent.click(within(confirm).getByRole("button", { name: "Reset visual design" }));
@@ -281,7 +344,7 @@ describe("Visual survey editor", () => {
     expect(writes()).toHaveLength(1);
     api.mockResolvedValueOnce({ survey: { ...draft, version: 6 }, questions: [first], appearance: {} });
     fireEvent.click(button("Save changes"));
-    await screen.findByText("Draft saved.");
+    await screen.findByText("Survey saved.");
     expect(writes()[1]).toEqual({ url: path, version: 5, questions: [first], appearance: {} });
   });
 
@@ -301,7 +364,7 @@ describe("Visual survey editor", () => {
     api.mockResolvedValueOnce({ survey: { ...draft, version: 5 }, questions: [first],
       appearance: { blocks: [{ id: crypto.randomUUID(), anchor: "welcome", kind: "heading", text: null, align: null }] } });
     fireEvent.click(button("Save changes"));
-    await screen.findByText("Draft saved.");
+    await screen.findByText("Survey saved.");
     change("Heading", "Welcome back");
     expect(screen.getByRole("heading", { name: "Welcome back" })).toBeTruthy();
   });
@@ -338,7 +401,7 @@ describe("Visual survey editor", () => {
       return { survey: { ...draft, version: 5 }, appearance, questions, images: { [appearance.logo.id]: png } };
     });
     fireEvent.click(button("Save changes"));
-    await screen.findByText("Draft saved.");
+    await screen.findByText("Survey saved.");
     const sent = writes()[0];
     expect(sent.appearance.logo.alt).toBe("Our logo");
     expect(sent.uploads).toEqual({ [sent.appearance.logo.id]: { width: 1, height: 1, rgba: "/wAA/w==" } });
@@ -348,7 +411,7 @@ describe("Visual survey editor", () => {
     change("Question text", "New question");
     api.mockResolvedValueOnce({ survey: { ...draft, version: 6 }, questions: [first], appearance: sent.appearance });
     fireEvent.click(button("Save changes"));
-    await screen.findByText("Draft saved.");
+    await screen.findByText("Survey saved.");
     expect(writes()[1].version).toBe(5);
     expect(writes()[1].uploads).toBeUndefined();
   });

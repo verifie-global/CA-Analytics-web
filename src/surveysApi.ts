@@ -9,9 +9,13 @@ export type SurveyDraft = {
   defaultLanguage: LocaleCode;
 };
 
+export type PublicationStatus = "draft" | "published" | "unpublishedChanges" | "archived";
+
 export type Survey = SurveyDraft & {
   id: string;
   status: "draft" | "archived";
+  publicationStatus?: PublicationStatus;
+  publishedVersion?: number | null;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -61,6 +65,14 @@ export function saveSurvey(settings: AppSettings, draft: SurveyDraft, original?:
       name: draft.name.trim(), description: draft.description.trim(),
       defaultLanguage: draft.defaultLanguage, version: original?.version,
     }),
+  });
+}
+
+export function publishSurvey(settings: AppSettings, survey: Survey) {
+  return request<Survey>(settings, `${root(settings)}/${encodeURIComponent(survey.id)}/publish`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version: survey.version }),
   });
 }
 

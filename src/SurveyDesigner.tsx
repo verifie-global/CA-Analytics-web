@@ -3,7 +3,8 @@ import type { AppSettings } from "./types";
 import { useI18n } from "./i18n";
 import { permits } from "./permissions";
 import { useStudioConfirm } from "./useStudioConfirm";
-import { getDesign, saveDesign, type SurveyDesign } from "./surveysApi";
+import { getDesign, publishSurvey, saveDesign, type SurveyDesign } from "./surveysApi";
+import { PublicationBadge } from "./PublicationBadge";
 import { duplicateQuestion, issues, newQuestion, normalizeQuestions, type Question, type QuestionType } from "./surveyDesign";
 import { surveyMessages } from "./surveyMessages";
 import { designerMessages } from "./designerMessages";
@@ -43,7 +44,8 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
   const [type, setType] = useState<QuestionType>("nps");
   const [preview, setPreview] = useState(false);
   const [catalog, setCatalog] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"save" | "publish">();
+  const [publicationIssue, setPublicationIssue] = useState<"reviewLanguages" | "publishInvalid" | "publishError">();
   const [saved, setSaved] = useState(false);
   const [warning, setWarning] = useState("");
   const [problem, setProblem] = useState<"error" | "conflict" | "missing">();
@@ -55,9 +57,12 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
   const styleChanged = JSON.stringify(appearance) !== JSON.stringify(snapshot?.appearance ?? {});
   const dirty = !!snapshot && (styleChanged || JSON.stringify(questions) !== JSON.stringify(snapshot.questions));
   const missingImage = appearance.blocks?.find(b => b.kind === "image" && !b.image);
-  const locked = busy || processingImage;
+  const locked = !!busy || processingImage;
   const readOnly = !editable || !!problem;
   const invalid = issues(questions);
+  const valid = !invalid.length && !missingImage;
+  const canPublish = !readOnly && !locked && !dirty && valid && questions.length > 0 &&
+    (survey?.publicationStatus === "draft" || survey?.publicationStatus === "unpublishedChanges");
   const selected = questions[index];
   const showTemplates = !readOnly && (catalog || !questions.length);
   const changed = useRef(onDirtyChange);
@@ -118,6 +123,7 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
       setCatalog(false);
       setSaved(false);
       setWarning("");
+      setPublicationIssue(undefined);
       setRevision(revision + 1);
     });
   }
@@ -125,6 +131,7 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
   function select(to: number) {
     setIndex(to);
     setWarning("");
+    setPublicationIssue(undefined);
     setCatalog(false);
   }
   const current = { questions, appearance, index };
@@ -183,11 +190,20 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
     if (questions.length) ask(t("replace"), t("apply"), use);
     else use();
   }
-  async function save() {
-    if (!survey || !dirty || locked || readOnly || invalid.length || missingImage) return;
-    setBusy(true);
+  async function persist(action: "save" | "publish") {
+    if (!survey || !snapshot || locked || readOnly || !valid) return;
+    if (action === "save" ? !dirty : !canPublish) return;
+    setBusy(action);
     setWarning("");
+    setPublicationIssue(undefined);
     try {
+      if (action === "publish") {
+        const updated = await publishSurvey(settings, survey);
+        if (!modal.current) return;
+        setSnapshot({ ...snapshot, survey: updated });
+        setSaved(false);
+        return;
+      }
       const pending = usedUploads(appearance, uploads);
       const result = await saveDesign(settings, survey, normalizeQuestions(questions),
         styleChanged ? appearance : undefined, Object.keys(pending).length ? pending : undefined);
@@ -196,13 +212,21 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
       setSaved(true);
     } catch (error) {
       if (!modal.current) return;
-      const status = (error as { status?: number })?.status;
+      const { status, code } = (error ?? {}) as { status?: number; code?: string };
       if (status === 401 || status === 403) onDenied(status);
-      else if (status === 409 || status === 404) {
+      else if (action === "publish" && status === 409 && code === "translations_stale") {
+        setPublicationIssue("reviewLanguages");
+      } else if (status === 409 || status === 404) {
         setCatalog(false);
         setProblem(status === 409 ? "conflict" : "missing");
-      } else setWarning(status === 400 ? t("invalid") : common("saveError"));
-    } finally { setBusy(false); }
+      } else if (action === "publish") setPublicationIssue(status === 400 ? "publishInvalid" : "publishError");
+      else setWarning(status === 400 ? t("invalid") : common("saveError"));
+    } finally { setBusy(undefined); }
+  }
+
+  function confirmPublish() {
+    if (!survey || !canPublish) return;
+    ask(t("confirmPublish").replace("{version}", String(survey.version)), t("publish"), () => void persist("publish"));
   }
 
   return <dialog ref={modal} className="modal-card sd-dialog" data-visual={visual && !showTemplates || undefined}
@@ -214,12 +238,17 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
     }}>
     <header className="sd-top">
       <div className="sd-name">
-        <span>{t("title")}{survey && " · " + common(survey.defaultLanguage)}</span>
+        <div className="sd-heading-meta">
+          <span className="sd-eyebrow">{t("title")}{survey && " · " + common(survey.defaultLanguage)}</span>
+          {survey && <div aria-live="polite"><PublicationBadge survey={survey} /></div>}
+        </div>
         <h2 id="sd-heading">{survey?.name ?? t("title")}</h2>
+        {survey && <span role="status" className="sd-state">
+          {!editable ? t("readOnly") : dirty ? t("saveToPublish") : saved ? common("saved") : null}
+        </span>}
       </div>
       <div className="sv-actions">
         {survey && <>
-          <span role="status" className="sd-state">{!editable ? t("readOnly") : dirty ? t("unsaved") : saved ? common("saved") : null}</span>
           {!readOnly && <>
             <button className="secondary-button small-button" aria-label={art("undo")} title={art("undo")}
               disabled={locked || !past.length} onClick={() => restore(true)}>↶</button>
@@ -231,13 +260,21 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
             {art(visual && !showTemplates ? "edit" : "visual")}</button>}
           <button className="secondary-button small-button" disabled={locked || !questions.length || !!invalid.length || !!missingImage}
             onClick={() => setPreview(true)}><DesignIcon name="preview" />{t("preview")}</button>
-          {editable && !problem && <button type="button" className="small-button" onClick={save} disabled={locked || !dirty || !!invalid.length || !!missingImage}>
-            {common(busy ? "saving" : "saveChanges")}
-          </button>}
+          {!readOnly && <div className="sd-release">
+            <button type="button" className={dirty ? "small-button" : "secondary-button small-button"}
+              onClick={() => void persist("save")} disabled={locked || !dirty || !valid}>
+              {common(busy === "save" ? "saving" : "saveChanges")}
+            </button>
+            <button type="button" className={dirty ? "secondary-button small-button" : "small-button"}
+              onClick={confirmPublish} disabled={!canPublish}>
+              {t(busy === "publish" ? "publishing" : "publish")}
+            </button>
+          </div>}
         </>}
         <Tool icon="remove" run={close} label={common("close")} disabled={locked} />
       </div>
     </header>
+    {publicationIssue && <p className="sd-notice" role="alert">{t(publicationIssue)}</p>}
     {problem && <div className="sd-notice" role="alert">
       {problem === "error" ? common("error") : t(problem)}
       {problem !== "missing" && <button className="secondary-button small-button" onClick={reload}>

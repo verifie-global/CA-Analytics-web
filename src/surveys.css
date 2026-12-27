@@ -75,9 +75,14 @@
   letter-spacing: .07em;
   color: var(--console-muted, #536075);
 }
-.sv-table th:nth-child(2) { width: 13%; }
-.sv-table th:nth-child(3) { width: 18%; }
-.sv-table th:nth-child(4) { width: clamp(23rem, 46%, 40rem); text-align: right; }
+.sv-table th:nth-child(2) { width: 16%; }
+.sv-table th:nth-child(3) { width: 13%; }
+.sv-table th:nth-child(4) { width: 14%; }
+.sv-table th:last-child { width: clamp(21rem, 32%, 36rem); text-align: right; }
+.sv-table td .sv-language { max-width: 100%; }
+@container (min-width: 58rem) and (max-width: 72rem) {
+  .sv-table :is(th, td) { padding-inline: .45rem; }
+}
 /* Keep the edit and archive icons with the link shortcut as the row wraps. */
 .sv-row-actions {
   display: flex;
@@ -163,7 +168,7 @@
   .sv-table td { display: block; min-width: 0; border: none; padding: 0; }
   .sv-table tr:hover td { background: transparent; }
   .sv-table td:first-child { flex-basis: 100%; }
-  .sv-table td:nth-child(4) { flex-basis: 100%; }
+  .sv-table td:last-child { flex-basis: 100%; }
   .sv-table .sv-actions { justify-content: flex-start; }
 }
 @container (max-width: 36rem) {
