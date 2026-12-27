@@ -2,6 +2,14 @@ import type { LocaleCode } from "./types";
 
 const copy = {
   tab: ["Custom APIs", "Սեփական API-ներ", "Свои API"],
+  configuration: ["API settings", "API-ի կարգավորումներ", "Настройки API"],
+  activity: ["Delivery activity", "Առաքման պատմություն", "История отправок"],
+  openGate: ["Unlocked", "Հասանելի է", "Доступно"],
+  closedGate: ["Locked", "Արգելափակված է", "Заблокировано"],
+  pushReady: ["Push delivery is enabled. A configured provider is required.", "Push առաքումը միացված է։ Անհրաժեշտ է կարգավորել մատակարարին։", "Отправка push включена. Требуется настроенный провайдер."],
+  oauth2: ["Check the token URL, client ID and scope.", "Ստուգեք թոքենի URL-ը, հաճախորդի ID-ն և հասանելիության տիրույթը։", "Проверьте URL токена, идентификатор клиента и область доступа."],
+  certificate: ["Check the client certificate alias.", "Ստուգեք հաճախորդի վկայագրի անվանումը։", "Проверьте псевдоним клиентского сертификата."],
+  retryInvalid: ["Check the retry limit, HTTP codes and idempotency header.", "Ստուգեք կրկնման սահմանը, HTTP կոդերը և իդեմպոտենտության վերնագիրը։", "Проверьте лимит повторов, коды HTTP и заголовок идемпотентности."],
   intro: ["Connect your company’s SMS or push service. Preview requests and check responses without sending a message.", "Կապեք ձեր ընկերության SMS կամ push ծառայությունը։ Ստուգեք հարցումներն ու պատասխանները՝ առանց հաղորդագրություն ուղարկելու։", "Подключите сервис SMS или push вашей компании. Проверяйте запросы и ответы без отправки сообщений."],
   pushTab: ["Push Providers", "Push մատակարարներ", "Провайдеры push"],
   pushIntro: ["Manage mobile notifications by customer ID.", "Կառավարեք ծանուցումներն ըստ հաճախորդի ID-ի։", "Управляйте мобильными уведомлениями по идентификатору клиента."],
@@ -23,7 +31,7 @@ const copy = {
   activate: ["Enable delivery", "Միացնել առաքումը", "Включить отправку"],
   preferred: ["Default for this channel", "Հիմնական այս ալիքի համար", "По умолчанию для этого канала"],
   priority: ["A custom default takes priority over the built-in provider for new campaigns.", "Սեփական հիմնական API-ն նոր արշավների համար առաջնային է ներկառուցված մատակարարից։", "Для новых кампаний свой API по умолчанию имеет приоритет перед встроенным провайдером."],
-  approval: ["The exact production URL needs server approval before delivery.", "Առաքումից առաջ սերվերում հաստատեք աշխատանքային URL-ը։", "Для отправки необходимо разрешить точный рабочий URL на сервере."],
+  approval: ["Validate offline to check server approval for the delivery URL and any token URL or client certificate.", "Ստուգեք տեղային՝ պարզելու համար, թե արդյոք սերվերում հաստատված են առաքման URL-ը, թոքենի URL-ը և վկայագիրը։", "Проверьте локально, разрешены ли на сервере URL отправки, URL токена и клиентский сертификат."],
   sandbox: ["Sandbox profiles are for offline checks only.", "Փորձնական պրոֆիլները միայն տեղային ստուգման համար են։", "Профили песочницы доступны только для локальных проверок."],
   check: ["Validate offline", "Ստուգել տեղային", "Проверить локально"],
   valid: ["Configuration is valid. No message was sent.", "Կարգավորումը վավեր է։ Հաղորդագրություն չի ուղարկվել։", "Настройки верны. Сообщение не отправлялось."],

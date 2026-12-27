@@ -1,0 +1,38 @@
+.cn-workspace details.cn-curl {
+  display: block;
+  padding: .9rem 1.1rem;
+  min-width: 0;
+  font-size: .88rem;
+}
+.cn-curl summary {
+  cursor: pointer;
+  color: var(--blue-ink);
+  font-weight: 600;
+}
+.cn-curl fieldset, .cn-curl-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.cn-curl fieldset { padding-top: .9rem; }
+.cn-curl textarea, .cn-curl pre {
+  box-sizing: border-box;
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: .75rem;
+  padding: .7rem .9rem;
+  font: 400 .84rem/1.55 var(--font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.cn-curl pre { max-height: 17rem; overflow: auto; background: var(--surface-alt); }
+.cn-curl-review span { color: var(--ink-soft); }
+.cn-curl [role=alert] { color: var(--pink-ink); margin: 0; }
+.cn-curl [role=status] { color: #805015; }
+.cn-curl .cn-actions { justify-content: flex-end; }

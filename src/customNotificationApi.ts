@@ -4,7 +4,9 @@ import type { AppSettings } from "./types";
 export type NotificationSpec = {
   name: string; channel: "sms" | "push"; environment: "sandbox" | "production";
   url: string; method: "POST" | "PUT"; timeoutSeconds: number;
-  auth: "none" | "bearer" | "apiKey" | "basic"; headerName: string; username: string;
+  auth: "none" | "bearer" | "apiKey" | "basic" | "oauth2"; headerName: string; username: string;
+  tokenUrl?: string; clientId?: string; scope?: string; certificateAlias?: string;
+  maxRetries?: number; retryStatuses?: number[]; idempotencyHeader?: string;
   senderId: string; body: string; acceptedStatuses: number[]; successPath: string;
   successValue: string; messageIdPath: string; errorPath: string;
 };
@@ -19,6 +21,7 @@ export type NotificationProfile = {
 export type NotificationSettings = {
   version: number; canStoreSecrets: boolean; smsEnabled: boolean; pushEnabled: boolean;
   pushDeliveryEnabled: boolean; infobipConfigured: boolean; profiles: NotificationProfile[];
+  certificates?: { sms: string[]; push: string[] };
 };
 
 export function defaultSpec(channel: "sms" | "push"): NotificationSpec {
@@ -38,6 +41,9 @@ export function defaultSpec(channel: "sms" | "push"): NotificationSpec {
 export function draftFor(profile?: NotificationProfile, channel: "sms" | "push" = "sms"): NotificationDraft {
   const raw = profile?.spec;
   const spec = raw ? { ...raw, headerName: raw.headerName ?? "", username: raw.username ?? "",
+    tokenUrl: raw.tokenUrl ?? "", clientId: raw.clientId ?? "", scope: raw.scope ?? "",
+    certificateAlias: raw.certificateAlias ?? "", maxRetries: raw.maxRetries ?? 0,
+    retryStatuses: raw.retryStatuses ?? [], idempotencyHeader: raw.idempotencyHeader ?? "",
     senderId: raw.senderId ?? "", messageIdPath: raw.messageIdPath ?? "", errorPath: raw.errorPath ?? "" }
     : defaultSpec(channel);
   return { spec, headers: (profile?.headerNames ?? []).map(key => ({ key, value: "" })),
@@ -50,6 +56,9 @@ function payload(draft: NotificationDraft, version: number) {
   if (keys.some(key => !key) || keys.length !== new Set(keys).size) throw { code: "headers" };
   return { version, spec: { ...spec, name: spec.name.trim(), url: spec.url.trim(),
     headerName: spec.auth === "apiKey" ? spec.headerName.trim() : "",
+    clientId: spec.auth === "oauth2" ? spec.clientId?.trim() : undefined,
+    tokenUrl: spec.auth === "oauth2" ? spec.tokenUrl?.trim() : undefined,
+    scope: spec.auth === "oauth2" ? spec.scope?.trim() : undefined,
     username: spec.auth === "basic" ? spec.username.trim() : "" },
     headers: Object.fromEntries(headers.map(h => [h.key.trim(), h.value || null])),
     secret: spec.auth === "none" ? null : secret || null, enabled, makeDefault: enabled && makeDefault };
