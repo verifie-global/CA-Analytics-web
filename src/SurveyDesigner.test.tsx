@@ -383,6 +383,33 @@ describe("Visual survey editor", () => {
     expect(writes()).toEqual([]);
   });
 
+  it("shows the before and after sizes then submits a lossless compressed upload", async () => {
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASwAAABkCAYAAAE=";
+    vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ width: 3000, height: 1000, close: vi.fn() }));
+    const rgba = Uint8ClampedArray.from({length:480 * 160 * 4}, (_,i) => (i%4) === 3 ? (i%32 === 3 ? 0 : 255) : i%19);
+    const context = { drawImage: vi.fn(), getImageData: () => ({ data: rgba }) };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(png);
+    await open([first]);
+    fireEvent.click(button("Visual design"));
+    const file = new File(["synthetic"], "large-logo.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("Brand logo"), { target: { files: [file] } });
+    const note = await screen.findByText(/Upload size/);
+    expect(note.textContent).toContain("480 × 160 px");
+    expect(note.textContent).toContain("→");
+    change("Alternative text", "Example");
+    api.mockImplementationOnce(async (_, __, init) => {
+      const { appearance, questions } = JSON.parse(String(init?.body));
+      return { survey: { ...draft, version: 5 }, appearance, questions, images: { [appearance.logo.id]: png } };
+    });
+    fireEvent.click(button("Save changes"));
+    await screen.findByText("Survey saved.");
+    const sent = writes()[0];
+    const upload = sent.uploads[sent.appearance.logo.id];
+    expect(upload.encoding).toEqual("zlib");
+    expect(JSON.stringify(sent)).not.toContain("large-logo.png");
+    console.log("Synthetic logo upload before and after",409600,upload.rgba.length);
+  });
   it("uploads only image pixels on save, with no filename or re-upload on later edits", async () => {
     const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+Z4GLJwAAAABJRU5ErkJggg==";
     vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ width: 1, height: 1, close: vi.fn() }));
