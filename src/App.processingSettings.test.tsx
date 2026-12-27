@@ -6,7 +6,7 @@ import App, { getRouteFromPath } from "./App";
 import { I18nProvider, LOCALE_STORAGE_KEY } from "./i18n";
 
 const route = "/admin/processing-settings";
-const settingsEndpoint = "https://api.example.test/api/companies/42/processing-settings";
+const settingsEndpoint = "https://api.example.test/api/companies/1/processing-settings";
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
   status,
   headers: { "Content-Type": "application/json" },
@@ -24,17 +24,18 @@ const stage = {
   defaultEngine: null,
 };
 
-function mockApi(userRole: string, userId: string, adminProbeStatus: number, permissions = {}) {
+function mockApi(userRole: string, userId: string, adminProbeStatus: number, permissions = {}, companyId = 1) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = String(input);
+    if (url.endsWith("/platform/access")) return json({ allowed: userId === "17", role: "Owner" });
     if (url.endsWith("/api/auth/me")) {
       return userId
-        ? json({ companyId: 42, companyName: "SatisfAI", userRole, userId: Number(userId), preferredLocale: "en", permissions })
+        ? json({ companyId, companyName: "SatisfAI", userRole, userId: Number(userId), preferredLocale: "en", permissions })
         : json({ message: "Forbidden" }, 403);
     }
     if (url === settingsEndpoint || url.startsWith(`${settingsEndpoint}?`)) {
       return json({
-        companyId: 42,
+        companyId,
         version: 3,
         sttProvider: "custom",
         stt: stage,
@@ -46,7 +47,7 @@ function mockApi(userRole: string, userId: string, adminProbeStatus: number, per
       });
     }
     if (url.endsWith("/stt-settings")) {
-      return json({ companyId: 42, provider: "custom", model: null, defaultLanguage: "auto", enableAudioEnhancement: true });
+      return json({ companyId, provider: "custom", model: null, defaultLanguage: "auto", enableAudioEnhancement: true });
     }
     if (url.endsWith("/sms-providers")) return json({
       version: 0, deliveryEnabled: false, canStoreSecrets: true, defaultProvider: null,
@@ -72,11 +73,11 @@ function mockApi(userRole: string, userId: string, adminProbeStatus: number, per
   return fetchMock;
 }
 
-function saveSession(userRole: string, apiToken: string, userId: string) {
+function saveSession(userRole: string, apiToken: string, userId: string, companyId = "1") {
   localStorage.setItem(LOCALE_STORAGE_KEY, "en");
   localStorage.setItem("ca-analytics-settings", JSON.stringify({
     baseUrl: "https://api.example.test",
-    companyId: "42",
+    companyId,
     accessToken: "existing-session-jwt",
     apiToken,
     userRole,
@@ -124,31 +125,24 @@ describe("Processing settings navigation and access", () => {
     expect(screen.getByRole("button", { name: "Test SMS" }).hasAttribute("disabled")).toBe(true);
   }, 10000);
 
-  it("opens the SMS tab directly for a reader with no SMTP or processing grant", async () => {
-    saveSession("User", "", "18");
-    const api = mockApi("User", "18", 403, { smsSettings: "read" });
+  it("shows only company preferences for a tenant admin", async () => {
+    saveSession("Admin", "", "17", "42");
+    const api = mockApi("Admin", "17", 200, {}, 42);
+    window.history.replaceState({}, "", "/company-settings");
+    render(<I18nProvider><App /></I18nProvider>);
+    await screen.findByRole("heading", { name: "Company Settings" });
+    expect(screen.queryByRole("button", { name: /^Settings$/i })).toBeNull();
+    expect(api.mock.calls.some(([url]) => /\/(platform\/access|stt-settings|processing-settings)/.test(String(url)))).toBe(false);
+  });
+
+  it.each(["User","Admin"])("blocks old notification grants for %s without platform access", async role => {
+    saveSession(role, "", "18");
+    const api = mockApi(role, "18", 403, { smsSettings: "write" });
     window.history.replaceState({}, "", route + "#sms");
     render(<I18nProvider><App /></I18nProvider>);
-    expect(await screen.findByRole("heading", { name: "SMS Providers" }, { timeout: 5000 })).toBeTruthy();
-    expect(await screen.findByText("SMS delivery is disabled")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Save provider" })).toBeNull();
-    expect(api.mock.calls.some(([url]) => /\/(smtp-settings|processing-settings)\b/.test(String(url)))).toBe(false);
-  }, 10000);
-
-  it("offers the push and custom API tabs to a notification-only administrator", async () => {
-    saveSession("User", "", "18");
-    const api = mockApi("User", "18", 403, { smsSettings: "write" });
-    window.history.replaceState({}, "", route + "#push");
-    const user = userEvent.setup();
-    render(<I18nProvider><App /></I18nProvider>);
-    await screen.findByText("Push delivery is disabled.", {}, { timeout: 5000 });
-    await user.click(screen.getByRole("button", { name: /Add push API/ }));
-    expect(window.location.hash).toBe("#custom-apis");
-    await screen.findByLabelText("Integration name");
-    expect(screen.getByLabelText<HTMLSelectElement>("Channel").value).toBe("push");
-    expect(screen.getByLabelText<HTMLInputElement>("Enable delivery").disabled).toBe(true);
-    expect(api.mock.calls.some(([url]) => /\/(smtp-settings|processing-settings)\b/.test(String(url)))).toBe(false);
-  }, 15000);
+    await screen.findByRole("heading", { name: /^Permission denied$/i });
+    expect(api.mock.calls.some(([url]) => String(url).includes("/sms-providers"))).toBe(false);
+  });
 
   it.each([
     { credential: "staff member", role: "User", apiToken: "", userId: "18", probeStatus: 403 },

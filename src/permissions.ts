@@ -24,6 +24,8 @@ export function permits(session: AppSettings, component: string, action: "read" 
     if ((root==="alerts" || root==="workflows") && !modules[root]) return false;
   }
   if (!session.accessToken) return false;
+  if (/^(processingSettings|smtpSettings|smsSettings)(\.|$)/.test(component) &&
+      (!isCompanyAdmin(session) || String(session.companyId) !== "1")) return false;
   if (isCompanyAdmin(session)) return true;
   const grants = session.apiToken ? partner : session.permissions;
   const grant = grants?.[component];

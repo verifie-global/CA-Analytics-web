@@ -134,6 +134,7 @@ export type AppRoute =
   | "demo-call"
   | "account"
   | "dataset-studio"
+  | "company-settings"
   | "processing-settings";
 type AppNavKey =
   | "platform"
@@ -542,6 +543,7 @@ export const getRouteFromPath = (pathName: string, hash = ""): AppRoute => {
     return "text-connector-poc";
   }
 
+  if (pathName === "/company-settings") return "company-settings";
   if (pathName === "/account") {
     return "account";
   }
@@ -1817,8 +1819,8 @@ function App() {
   const canOpenQaWizard = showQaEditor && showQaScoring && read("qaProfile.wizard");
   const canManageQaScore = write("qaReviews.corrections");
   const canRunRecalculation = productAccess?.analytics !== false && write("qaReviews.recalculation");
-  const canManageProcessing = read("smtpSettings") || read("smsSettings") || ["stt", "diarization", "redaction", "asrCorrection", "qaEvaluation", "analysis"]
-    .some((stage) => read("processingSettings." + stage));
+  const canManageProcessing = !!platformAccess;
+  const companyTitle = locale === "hy" ? "Ընկերության կարգավորումներ" : locale === "ru" ? "Настройки компании" : "Company Settings";
   const canManageStudio = productAccess?.voice !== false && read("agentStudio");
   const canSeeAlerts = canSeeCalls && read("alerts");
   const filters = useMemo(() => {
@@ -1849,7 +1851,7 @@ function App() {
     "workflow-automations": read("workflows"), "user-management": read("users"), "access-groups": admin || read("users.groups"), invitations: admin,
     "voice-connectors": read("voiceConnectors"), "text-connector-poc": read("textConnectors"),
     "dataset-studio": canSeeCalls && read("audio") && read("annotations"), "agent-studio": canManageStudio,
-    "processing-settings": canManageProcessing, "demo-call": productAccess?.analytics !== false && write("demoCalls"), account: true,
+    "company-settings": admin, "processing-settings": canManageProcessing, "demo-call": productAccess?.analytics !== false && write("demoCalls"), account: true,
   };
   const [isCallDialogOpen, setIsCallDialogOpen] = useState(false);
   const [uploadSubmitting, setUploadSubmitting] = useState(false);
@@ -1939,6 +1941,7 @@ function App() {
         ? "/agent-studio"
         : route === "dataset-studio"
         ? "/dataset-studio"
+        : route === "company-settings" ? "/company-settings"
         : route === "processing-settings"
         ? "/admin/processing-settings"
         : route === "qa-profile"
@@ -3419,8 +3422,8 @@ function App() {
 
   const sttSettings = useCompanySttSettings(
     settings,
-    isAuthorized && read("processingSettings.stt"),
-    currentRoute === "processing-settings" && read("processingSettings.stt"),
+    isAuthorized && canManageProcessing && read("processingSettings.stt"),
+    canManageProcessing && currentRoute === "processing-settings" && read("processingSettings.stt"),
     handleUnauthorizedSession,
   );
   const companySttSettings = sttSettings.value;
@@ -3894,12 +3897,12 @@ function App() {
       active: currentRoute === "workflow-automations",
       onClick: () => navigateTo("workflow-automations"),
     },
-    ...(canManageProcessing
+    ...(admin
       ? [{
           key: "processing" as const,
-          label: t("Settings"),
-          active: currentRoute === "processing-settings",
-          onClick: () => navigateTo("processing-settings"),
+          label: canManageProcessing ? t("Settings") : companyTitle,
+          active: currentRoute === (canManageProcessing ? "processing-settings" : "company-settings"),
+          onClick: () => navigateTo(canManageProcessing ? "processing-settings" : "company-settings"),
         }]
       : []),
     {
@@ -3938,7 +3941,7 @@ function App() {
     surveys: routeAllowed.surveys,
     reports: routeAllowed.reports, "agent-studio": canManageStudio, dataset: showDatasetStudioMenu,
     demo: routeAllowed["demo-call"], qa: routeAllowed["qa-profile"], workflow: routeAllowed["workflow-automations"],
-    processing: canManageProcessing, users: routeAllowed["user-management"] || routeAllowed["access-groups"],
+    processing: admin, users: routeAllowed["user-management"] || routeAllowed["access-groups"],
     connectors: canViewVoice || canViewText, logout: true,
   };
 
@@ -4218,6 +4221,18 @@ function App() {
                 onDirtyChange={dirty => { studioDirty.current = dirty; }}
               />
             </Suspense>
+        ) : currentRoute === "company-settings" ? (
+          <section className="panel">
+            <h1>{companyTitle}</h1>
+            <h2 data-i18n-skip>{settings.companyName}</h2>
+            <LanguageSelector onChange={handleLanguageChange} disabled={languageSaving} />
+            <div style={{display:"flex", flexWrap:"wrap", gap:12, marginTop:20}}>
+              {(["account","user-management","qa-profile","alerts","workflow-automations","voice-connectors","text-connector-poc","billing"] as const)
+                .map((route,index) => routeAllowed[route] && <button key={route} type="button" className="secondary-button"
+                  onClick={() => navigateTo(route)}>{[locale === "hy" ? "Իմ հաշիվը" : locale === "ru" ? "Мой профиль" : "My account",t("User Management"),"QA settings",alertLabel(locale),
+                    t("Workflow Automations"),t("Voice Connectors"),t("Text Connectors"),billingTitle(locale)][index]}</button>)}
+            </div>
+          </section>
         ) : currentRoute === "processing-settings" ? (
             <ProcessingSettingsPage
               settings={settings}
