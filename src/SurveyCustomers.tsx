@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { permits } from "./permissions";
+import { surveyMessages } from "./surveyMessages";
+import "./surveyCustomers.css";
 import { request } from "./api";
 import { useI18n } from "./i18n";
 import type { AppSettings, LocaleCode } from "./types";
@@ -9,11 +12,126 @@ export const customerText = (locale: LocaleCode) => locale === "hy"
   ? ["Клиенты","Пропускать клиентов на карантине","Назначать карантин после отправки","Длительность (мин)","Имя, почта, телефон или ID","Только на карантине","Клиент","Последняя отправка","Карантин до","Нет клиентов","Загрузка…","Ошибка загрузки","Пропущено","Игнорировать карантин","Назад","Далее"]
   : ["Customers","Skip quarantined customers","Quarantine after sending","Duration (minutes)","Name, email, phone or ID","Quarantined only","Customer","Last sent","Quarantined until","No customers found","Loading…","Could not load customers","Skipped in quarantine","Bypass quarantine","Previous","Next"];
 
-type Page = { more: boolean; items: { contactKey: string; name: string; lastSentAt?: string; quarantineUntil?: string }[] };
+const labels = {
+  en: { history: "Sent surveys", set: "Quarantine", release: "Remove from quarantine", actions: "Actions",
+    survey: "Survey", campaign: "Campaign", channel: "Channel", sent: "Sent", reminder: "Reminder",
+    none: "No surveys have been sent to this customer.", failed: "Could not load sent surveys.",
+    confirm: "Allow future campaigns to reach this customer again? Previously skipped surveys will stay skipped.",
+    hint: "Campaigns that respect quarantine will skip this customer until the selected time has elapsed.",
+    conflict: "The quarantine changed or a delivery is in progress. Close and try again.",
+    error: "Could not update quarantine.", added: "Customer quarantined.", removed: "Quarantine removed." },
+  hy: { history: "Ուղարկված հարցումներ", set: "Կարանտին սահմանել", release: "Հանել կարանտինից", actions: "Գործողություններ",
+    survey: "Հարցում", campaign: "Արշավ", channel: "Ալիք", sent: "Ուղարկվել է", reminder: "Հիշեցում",
+    none: "Այս հաճախորդին դեռ հարցում չի ուղարկվել։", failed: "Չհաջողվեց բեռնել ուղարկված հարցումները։",
+    confirm: "Թույլատրե՞լ նոր հարցումների ուղարկումը։ Նախկինում բաց թողնված հարցումները չեն ուղարկվի։",
+    hint: "Կարանտինը հաշվի առնող արշավները նշված ժամանակահատվածում բաց կթողնեն այս հաճախորդին։",
+    conflict: "Կարանտինը փոխվել է կամ ուղարկումն ընթացքի մեջ է։ Փակեք և կրկին փորձեք։",
+    error: "Չհաջողվեց փոխել կարանտինը։", added: "Կարանտինը սահմանված է։", removed: "Կարանտինը հանված է։" },
+  ru: { history: "Отправленные опросы", set: "В карантин", release: "Снять карантин", actions: "Действия",
+    survey: "Опрос", campaign: "Кампания", channel: "Канал", sent: "Отправлено", reminder: "Напоминание",
+    none: "Этому клиенту ещё не отправляли опросы.", failed: "Не удалось загрузить отправленные опросы.",
+    confirm: "Снова разрешить отправку опросов? Пропущенные опросы не будут отправлены повторно.",
+    hint: "Кампании с учётом карантина будут пропускать этого клиента в течение указанного времени.",
+    conflict: "Карантин изменился или идёт отправка. Закройте окно и повторите попытку.",
+    error: "Не удалось обновить карантин.", added: "Клиент помещён в карантин.", removed: "Карантин снят." },
+};
+
+type Customer = { contactKey: string; name: string; lastSentAt?: string; quarantineUntil?: string | null };
+type Page = { more: boolean; items: Customer[] };
+type HistoryPage = { more: boolean; items: { id: string; survey: string; surveyVersion: number;
+  campaign: string; channel: string; sentAt: string; remindedAt?: string }[] };
+type Selection = { customer: Customer; action: "history" | "set" | "release" };
+const root = (s: AppSettings) => "/api/companies/" + encodeURIComponent(s.companyId) + "/surveys/customers";
+const json = { "Content-Type": "application/json" };
+
+function CustomerDialog({ settings, selection, close }: { settings: AppSettings; selection: Selection;
+  close: (message?: string) => void }) {
+  const { locale, intlLocale } = useI18n();
+  const t = customerText(locale), l = labels[locale], common = surveyMessages(locale);
+  const { customer, action } = selection;
+  const ref = useRef<HTMLDialogElement>(null);
+  const [page, go] = useState(1);
+  const [history, setHistory] = useState<HistoryPage | null>();
+  const [minutes, duration] = useState("15");
+  const [busy, saving] = useState(false);
+  const [error, fail] = useState("");
+  const valid = Number.isInteger(+minutes) && +minutes >= 1 && +minutes <= 525600;
+  const time = (value?: string | null) => value ? new Date(value).toLocaleString(intlLocale) : "—";
+  useEffect(() => {
+    const el = ref.current!;
+    if (el.showModal) el.showModal(); else el.open = true;
+    el.querySelector("input")?.focus();
+    return () => el.close?.();
+  }, []);
+  useEffect(() => {
+    if (action !== "history") return;
+    const controller = new AbortController(), signal = controller.signal;
+    setHistory(undefined);
+    request<HistoryPage>(settings, root(settings) + "/history", { method: "POST", signal, headers: json,
+      cache: "no-store", body: JSON.stringify({ contactKey: customer.contactKey, page }) })
+      .then(result => { if (!signal.aborted) setHistory(result); })
+      .catch(() => { if (!signal.aborted) setHistory(null); });
+    return () => controller.abort();
+  }, [settings, customer.contactKey, action, page]);
+
+  async function submit() {
+    if (busy || !valid || action === "history") return;
+    saving(true);
+    fail("");
+    try {
+      const body = { contactKey: customer.contactKey, action,
+        ...(action === "set" ? { minutes: +minutes } : { expectedUntil: customer.quarantineUntil }) };
+      await request(settings, root(settings) + "/quarantine", { method: "PUT", headers: json, body: JSON.stringify(body) });
+      close(action === "set" ? l.added : l.removed);
+    } catch (e) {
+      fail((e as { status?: number }).status === 409 ? l.conflict : l.error);
+      saving(false);
+    }
+  }
+
+  return <dialog className={"modal-card sv-dialog sv-customer-dialog " + (action === "history" ? "sv-sent" : "")}
+    ref={ref} aria-labelledby="customer-action" onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
+    <header className="modal-heading">
+      <h2 id="customer-action">{l[action]}</h2>
+      <button className="secondary-button sv-icon" aria-label={common("close")} disabled={busy} onClick={() => close()}>×</button>
+    </header>
+    <div className="sv-contact"><strong>{customer.name}</strong><div>{customer.contactKey}</div></div>
+    {action === "history" ? <>
+      {!history?.items.length ? <p role="status">{history === null ? l.failed : history ? l.none : t[10]}</p> :
+        <div className="sv-sent-scroll"><table>
+          <thead><tr><th>{l.survey}</th><th>{l.campaign}</th><th>{l.channel}</th><th>{l.sent}</th><th>{l.reminder}</th></tr></thead>
+          <tbody>{history.items.map(item => <tr key={item.id}>
+            <td>{item.survey} · v{item.surveyVersion}</td><td>{item.campaign}</td><td>{item.channel}</td>
+            <td>{time(item.sentAt)}</td><td>{time(item.remindedAt)}</td>
+          </tr>)}</tbody>
+        </table></div>}
+      {(page > 1 || history?.more) && <footer className="sv-actions">
+        <button disabled={page === 1} onClick={() => go(page - 1)}>{t[14]}</button>{page}
+        <button disabled={!history?.more} onClick={() => go(page + 1)}>{t[15]}</button>
+      </footer>}
+    </> : <form onSubmit={e => { e.preventDefault(); void submit(); }}>
+      {action === "set" ? <>
+        <label>{t[3]}<input disabled={busy} type="number" required min={1} max={525600} step={1}
+          value={minutes} onChange={e => duration(e.target.value)} /></label>
+        <small>{l.hint}</small>
+      </> : <><strong>{t[8]} · {time(customer.quarantineUntil)}</strong><div>{l.confirm}</div></>}
+      {error && <p role="alert">{error}</p>}
+      <footer className="sv-actions">
+        <button className="secondary-button" type="button" disabled={busy} onClick={() => close()}>{common("cancel")}</button>
+        <button type="submit" disabled={busy || !valid || error === l.conflict}>{busy ? common("saving") : l[action]}</button>
+      </footer>
+    </form>}
+  </dialog>;
+}
 
 export function SurveyCustomers({ settings }: { settings: AppSettings }) {
   const { locale, intlLocale } = useI18n();
   const t = customerText(locale);
+  const l = labels[locale];
+  const canWrite = !!settings.userId && !settings.apiToken && permits(settings, "surveys", "write") &&
+    permits(settings, "surveyCampaigns", "write");
+  const [selection, choose] = useState<Selection>();
+  const [notice, notify] = useState("");
   const [q, search] = useState("");
   const [active, filter] = useState(false);
   const [page, go] = useState(1);
@@ -24,8 +142,10 @@ export function SurveyCustomers({ settings }: { settings: AppSettings }) {
     const signal = controller.signal;
     const timer = window.setTimeout(() => {
       const params = new URLSearchParams({ q: q.trim(), active: String(active), page: String(page) });
-      request<Page>(settings, "/api/companies/" + encodeURIComponent(settings.companyId) + "/surveys/customers",
-        { signal, cache: "no-store" }, params).then(result => { if (!signal.aborted) set(result); })
+      request<Page>(settings, root(settings),
+        { signal, cache: "no-store" }, params).then(result => { if (signal.aborted) return;
+          if (page > 1 && !result.items.length) go(page - 1);
+          else set(result); })
         .catch(() => { if (!signal.aborted) set(null); });
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
@@ -37,20 +157,35 @@ export function SurveyCustomers({ settings }: { settings: AppSettings }) {
     return () => clearTimeout(timer);
   }, [data]);
   const time = (value?: string) => value ? new Date(value).toLocaleString(intlLocale) : "—";
-  function jump(n: number) { go(n); set(undefined); }
+  function jump(n: number) { go(n); set(undefined); notify(""); }
   return <section>
     <div className="sv-actions">
       <input type="search" style={{width:"min(100%, 24rem)"}} aria-label={t[4]} placeholder={t[4]} maxLength={254}
         value={q} onChange={e => { search(e.target.value); jump(1); }} />
       <label><input type="checkbox" checked={active} onChange={e => { filter(e.target.checked); jump(1); }} /> {t[5]}</label>
     </div>
+    {notice && <p role="status">{notice}</p>}
+    {selection && <CustomerDialog settings={settings} selection={selection} close={message => {
+      choose(undefined);
+      if (selection.action !== "history") {
+        notify(message ?? "");
+        set(undefined);
+        tick(x => x + 1);
+      }
+    }} />}
     {!data?.items.length ? <p role="status">{data === null ? t[11] : data ? t[9] : t[10]}</p> :
       <div style={{overflowX:"auto"}}><table className="sv-table">
-        <thead><tr><th>{t[6]}</th><th>{t[7]}</th><th>{t[8]}</th></tr></thead>
+        <thead><tr><th>{t[6]}</th><th>{t[7]}</th><th>{t[8]}</th><th>{l.actions}</th></tr></thead>
         <tbody>{data.items.map(c => <tr key={c.contactKey}>
           <td><strong>{c.name}</strong><div>{c.contactKey}</div></td><td>{time(c.lastSentAt)}</td>
           <td>{c.quarantineUntil && Date.parse(c.quarantineUntil) > Date.now()
             ? <span className="sc-badge">{time(c.quarantineUntil)}</span> : "—"}</td>
+          <td><div className="sv-actions">
+            <button className="secondary-button" onClick={() => choose({ customer: c, action: "history" })}>{l.history}</button>
+            {canWrite && (c.quarantineUntil && Date.parse(c.quarantineUntil) > Date.now()
+              ? <button className="secondary-button" onClick={() => choose({ customer: c, action: "release" })}>{l.release}</button>
+              : <button className="sv-design-button" onClick={() => choose({ customer: c, action: "set" })}>{l.set}</button>)}
+          </div></td>
         </tr>)}</tbody>
       </table></div>}
     {(page > 1 || data?.more) && <div className="sv-actions">

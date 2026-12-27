@@ -1,0 +1,23 @@
+.sv-page .sv-dialog.sv-sent { width: min(58rem, calc(100vw - 2rem)); }
+.sv-customer-dialog .sv-contact {
+  overflow-wrap: anywhere;
+  padding: .8rem 1rem;
+  background: var(--surface-alt);
+  border-radius: .75rem;
+  margin-bottom: 1rem;
+}
+.sv-customer-dialog .sv-contact div { color: var(--muted); font-size: .9rem; }
+.sv-sent-scroll { overflow-x: auto; }
+.sv-sent-scroll table { width: 100%; min-width: 40rem; border-collapse: collapse; }
+.sv-sent-scroll :is(th, td) {
+  text-align: left;
+  vertical-align: top;
+  padding: .75rem;
+  border-bottom: 1px solid var(--line, #e3e8f0);
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+  min-width: 6rem;
+}
+.sv-sent-scroll th { color: var(--muted); background: var(--surface-alt); }
+.sv-sent-scroll td:nth-child(3) { text-transform: uppercase; }
+.sv-sent footer { margin-top: 1rem; }
