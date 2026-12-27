@@ -1,0 +1,24 @@
+name: Survey import checks
+on:
+  push:
+    branches: [test/survey-imports-261227]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci --no-fund --no-audit
+      - name: Verify survey import controls and campaigns
+        run: >-
+          npm test -- src/SurveyImportSources.test.tsx src/SurveyCampaign.test.tsx
+          src/CustomNotificationPanel.test.tsx src/SmsProvidersPanel.test.tsx
+          src/SurveyCollection.test.tsx src/SurveysPage.test.tsx --maxWorkers=1 --testTimeout=50000
