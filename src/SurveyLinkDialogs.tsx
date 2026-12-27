@@ -22,9 +22,12 @@ type Props = {
 
 export function LinkTime({ value }: { value: string | null }) {
   const { intlLocale } = useI18n();
-  return value ? <time dateTime={value}>{new Date(value).toLocaleString(intlLocale, {
-    dateStyle: "medium", timeStyle: "short", timeZone: "UTC",
-  })}</time> : <>—</>;
+  if (!value) return <>—</>;
+  const stamp = new Date(value);
+  return <time dateTime={value}>
+    <span>{stamp.toLocaleDateString(intlLocale, { dateStyle: "medium", timeZone: "UTC" })}</span>{" "}
+    <span>{stamp.toLocaleTimeString(intlLocale, { timeStyle: "short", timeZone: "UTC" })}</span>
+  </time>;
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
