@@ -59,13 +59,64 @@ it("opens company NPS routing from survey imports and drops it on tenant change"
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("saves disabled S3 routing for two survey versions and blocks duplicate service and method pairs", async () => {
-  const send = mock(data, file, { ...data, items: [file] });
+it("saves a new shared folder without any survey, channel, provider or existing code", async () => {
+  const send = mock({ ...data, surveys: [], serviceCodeCount: 0, smsProviders: [], pushProviders: [], mailReady: false }, file, data);
   render(<NpsIntegrations {...props}/>);
   fireEvent.click(await screen.findByRole("button", { name: "New NPS source" }));
+  expect(field("Source type").value).toBe("folder");
+  expect(screen.getByText(/No service codes are assigned/)).toBeTruthy();
+  expect(screen.getByText(/CSV column 6/)).toBeTruthy();
+  for (const label of ["Service code", "Delivery method", "Delivery provider", "Target survey"])
+    expect(screen.queryByLabelText(label)).toBeNull();
+  expect(screen.queryByText(/Add rule/)).toBeNull();
+  change("Source name", "Inbox");
+  click("Save source");
+  await screen.findByText("Source saved.");
+  expect(JSON.parse(send.mock.calls[1][1].body)).toMatchObject({
+    name: "Inbox", kind: "folder", enabled: false, useServiceCodes: true, routes: [],
+  });
+});
+
+it("discards unsaved partner rules when switching to shared S3 and confirms activation", async () => {
+  const send = mock({ ...data, serviceCodeCount: 0 }, file, data);
+  render(<NpsIntegrations {...props}/>);
+  fireEvent.click(await screen.findByRole("button", { name: "New NPS source" }));
+  change("Source name", "Storage");
+  change("Source type", "partner");
+  change("Service code", "local");
+  expect(button("Save source").disabled).toBe(true);
+  change("Source type", "s3");
+  expect(screen.queryByLabelText("Service code")).toBeNull();
+  change("Subfolder", "inbox");
+  fireEvent.click(field("Enable source"));
+  click("Save source");
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("dialog").textContent).toContain("skip all rows");
+  confirm("Save source");
+  await screen.findByText("Source saved.");
+  expect(JSON.parse(send.mock.calls[1][1].body)).toMatchObject({
+    kind: "s3", folder: "inbox", version: 0, enabled: true, useServiceCodes: true, routes: [],
+  });
+});
+
+it("keeps shared imports disabled until storage is ready", async () => {
+  const shared = { ...file, enabled: false, routes: [], useServiceCodes: true };
+  mock({ ...data, items: [shared], serviceCodeCount: 1, folderReady: false });
+  render(<NpsIntegrations {...props}/>);
+  await screen.findByLabelText("Source name");
+  expect(field("Enable source").disabled).toBe(true);
+  expect(screen.queryByLabelText("Delivery provider")).toBeNull();
+  expect(screen.queryByText(/No service codes are assigned/)).toBeNull();
+});
+
+it("preserves explicit S3 routing for two survey versions and blocks duplicate service and method pairs", async () => {
+  const legacy = { ...file, kind: "s3", enabled: false, useServiceCodes: false };
+  const send = mock({ ...data, items: [legacy] }, legacy, { ...data, items: [legacy] });
+  render(<NpsIntegrations {...props}/>);
+  await screen.findByLabelText("Source name");
+  expect(field("Source type").disabled).toBe(true);
   expect(field("Enable source").checked).toBe(false);
   change("Source name", "Branches");
-  change("Source type", "s3");
   change("Subfolder", "North branch/inbox");
   change("Quarantine in days", "5");
   change("Service code", "  A  ");
@@ -85,7 +136,7 @@ it("saves disabled S3 routing for two survey versions and blocks duplicate servi
   expect(send.mock.calls[1][0]).toMatch(new RegExp("^" + base + "/[0-9a-f-]{36}$"));
   expect(send.mock.calls[1][1].method).toBe("PUT");
   expect(JSON.parse(send.mock.calls[1][1].body)).toEqual({
-    name: "Branches", version: 0, kind: "s3", folder: "North branch/inbox", expiresInDays: 7,
+    name: "Branches", version: 2, kind: "s3", folder: "North branch/inbox", expiresInDays: 7,
     quarantineDays: 5, intervalMinutes: 15, enabled: false, routes: [
       ...partner.routes, { service: "A", method: 2, surveyId: "survey-2", surveyVersion: 2, provider: "custom:2:demo" },
     ],

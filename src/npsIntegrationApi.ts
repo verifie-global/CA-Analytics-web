@@ -9,7 +9,7 @@ export type Route = {
 export type Integration = {
   id: string; version: number; name: string; kind: "partner" | "folder" | "s3";
   folder: string; intervalMinutes: number; quarantineDays: number; expiresInDays: number;
-  enabled: boolean; routes: Route[];
+  enabled: boolean; routes: Route[]; useServiceCodes?: boolean;
 };
 export type NpsFeed = Integration & {
   hasKey: boolean; lastCheckedAt: string | null; lastResult: string | null;
@@ -21,15 +21,21 @@ type Entry = {
   transactionAmount?: string | null; surveyId?: string | null; campaignId?: string | null;
 };
 export type NpsData = Omit<Sources, "items" | "history"> & {
+  serviceCodeCount?: number;
   items: NpsFeed[]; surveys: { id: string; name: string; version: number; ready: boolean }[]; history: Entry[];
 };
 export type Credentials = { key: string; secret: string };
 
 export const routeChannels = { 1: "sms", 2: "push", 3: "email" } as const;
 export const newRoute = (): Route => ({ service: "", method: 1, surveyId: "", surveyVersion: 0, provider: "" });
-export function newIntegration(): Integration {
-  return { id: crypto.randomUUID(), version: 0, name: "", kind: "partner", enabled: false,
-    folder: "", intervalMinutes: 0, quarantineDays: 0, expiresInDays: 7, routes: [newRoute()] };
+export function integrationMode(kind: Integration["kind"]) {
+  const shared = kind !== "partner";
+  return { kind, enabled: false, folder: "", intervalMinutes: shared ? 15 : 0,
+    useServiceCodes: shared, routes: shared ? [] : [newRoute()] };
+}
+
+export function newIntegration(kind: Integration["kind"] = "partner"): Integration {
+  return { id: crypto.randomUUID(), version: 0, name: "", quarantineDays: 0, expiresInDays: 7, ...integrationMode(kind) };
 }
 
 export function validImportFolder(value: string) {
@@ -54,6 +60,7 @@ export function npsApi(settings: AppSettings, signal: AbortSignal) {
       return send<NpsFeed>(feed, "", {
         version, name: name.trim(), kind, enabled, quarantineDays, expiresInDays,
         intervalMinutes: kind === "partner" ? 0 : intervalMinutes, folder: kind === "partner" ? "" : folder,
+        ...(feed.useServiceCodes && { useServiceCodes: true }),
         routes: routes.map(({ service, method, surveyId, surveyVersion, provider }) =>
           ({ service: service.trim(), method, surveyId, surveyVersion, provider: method === 3 ? "" : provider })),
       });

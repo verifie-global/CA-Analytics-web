@@ -9,7 +9,7 @@ import { importMessages } from "./surveyImportMessages";
 import type { ScanResult } from "./surveyImportApi";
 import { npsMessages } from "./npsIntegrationMessages";
 import {
-  newIntegration, newRoute, npsApi, routeChannels, validImportFolder,
+  integrationMode, newIntegration, newRoute, npsApi, routeChannels, validImportFolder,
   type Integration, type Method, type NpsData, type Route, type Credentials,
 } from "./npsIntegrationApi";
 import type { AppSettings } from "./types";
@@ -211,14 +211,16 @@ export function NpsIntegrations({ settings, write, onBack, onDirty, onImported, 
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(saved);
   const frozen = busy || !!credentials;
   const partner = current?.kind === "partner";
+  const shared = current?.useServiceCodes === true && !partner;
+  const noCodes = shared && data?.serviceCodeCount === 0;
   const storage = partner || (current?.kind === "s3" ? data?.s3Ready : data?.folderReady);
   const states = current && data ? current.routes.map(route => routeState(route, current.routes, data)) : [];
-  const ready = !!storage && !!states.length && states.every(s => s.valid && s.deliverable && !s.stale);
+  const ready = !!storage && (shared || (states.length > 0 && states.every(s => s.valid && s.deliverable && !s.stale)));
   const validName = !!current?.name.trim() && current.name.trim().length <= 80 && !/[\p{Cc}<>]/u.test(current.name);
   const canSave = dirty && current && validName && validImportFolder(current.folder) &&
     Number.isInteger(current.expiresInDays) && current.expiresInDays >= 1 && current.expiresInDays <= 90 &&
     Number.isInteger(current.quarantineDays) && current.quarantineDays >= 0 && current.quarantineDays <= 365 &&
-    states.length > 0 && states.every(s => s.valid) && (!current.enabled || ready);
+    (shared || (states.length > 0 && states.every(s => s.valid))) && (!current.enabled || ready);
 
   function clear() {
     setFeedback(undefined);
@@ -308,7 +310,8 @@ export function NpsIntegrations({ settings, write, onBack, onDirty, onImported, 
   const save = () => {
     if (!current?.enabled) return void run("save");
     const message = current.name.trim() + ". " + source("automatic") +
-      (!partner && current.intervalMinutes ? " " + source("immediate") : "");
+      (!partner && current.intervalMinutes ? " " + source("immediate") : "") +
+      (noCodes ? " " + t("noCodes") : "");
     ask(message, source("save"), () => void run("save"));
   };
 
@@ -323,7 +326,7 @@ export function NpsIntegrations({ settings, write, onBack, onDirty, onImported, 
         <button type="button" className="small-button secondary-button" disabled={frozen}
           onClick={() => discard(dirty, () => void run("load"))}>{common("refresh")}</button>
         {write && data && <button type="button" className="small-button" disabled={frozen || (!!draft && !saved)}
-          onClick={() => discard(dirty, () => { const next = newIntegration(); choose(next.id, next); })}>
+          onClick={() => discard(dirty, () => { const next = newIntegration("folder"); choose(next.id, next); })}>
           {onBack ? t("add") : source("add")}
         </button>}
       </div>
@@ -376,7 +379,7 @@ export function NpsIntegrations({ settings, write, onBack, onDirty, onImported, 
             <label>{source("type")}
               <select value={current.kind} disabled={!!saved} onChange={e => {
                 const kind = e.target.value as Integration["kind"];
-                edit({ kind, enabled: false, folder: "", intervalMinutes: kind === "partner" ? 0 : 15 });
+                edit(integrationMode(kind));
               }}>
                 {(["partner", "folder", "s3"] as const).map(kind =>
                   <option key={kind} value={kind}>{source(kind)}</option>)}
@@ -408,7 +411,11 @@ export function NpsIntegrations({ settings, write, onBack, onDirty, onImported, 
           {!partner && <small>{source(current.kind === "folder" ? "folderHelp" : "s3Help")}</small>}
           {!validImportFolder(current.folder) && <small role="alert">{source("invalidPath")}</small>}
           {!storage && <small role="status">{source("unavailable")}</small>}
-          <Routing routes={current.routes} data={data} update={routes => edit({ routes })}/>
+          {shared ? <div className="sc-stack">
+            <strong>{t("sharedRouting")}</strong>
+            <small>{t("sharedHelp")}</small>
+            {noCodes && <small role="alert">{t("noCodes")}</small>}
+          </div> : <Routing routes={current.routes} data={data} update={routes => edit({ routes })}/>}
           <label className="sv-actions sc-check">
             <input type="checkbox" checked={current.enabled} disabled={!current.enabled && !ready}
               onChange={e => edit({ enabled: e.target.checked })}/>

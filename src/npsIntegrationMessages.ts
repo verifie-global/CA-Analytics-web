@@ -9,6 +9,17 @@ const messages = {
   ],
   add: ["New NPS source", "Նոր NPS աղբյուր", "Новый источник NPS"],
   empty: ["No NPS sources yet.", "NPS աղբյուրներ դեռ չկան։", "Источников NPS пока нет."],
+  sharedRouting: ["Campaign service codes", "Արշավի ծառայությունների կոդեր", "Коды услуг кампании"],
+  sharedHelp: [
+    "Assign service codes in Links & results → Campaigns → Service codes. CSV column 6 selects the survey and column 10 selects delivery (1 SMS, 2 push, 3 email). SMS and push use the default or only available provider.",
+    "Ծառայությունների կոդերը կցեք «Հղումներ և արդյունքներ → Արշավներ → Ծառայությունների կոդեր» բաժնում։ CSV-ի 6-րդ սյունակով ընտրվում է հարցումը, իսկ 10-րդով՝ առաքման եղանակը (1՝ SMS, 2՝ push, 3՝ էլ․ փոստ)։ SMS-ի և push-ի համար օգտագործվում է լռելյայն կամ միակ հասանելի մատակարարը։",
+    "Назначьте коды услуг в разделе «Ссылки и результаты → Кампании → Коды услуг». Столбец 6 файла CSV определяет опрос, столбец 10 — способ доставки (1 — SMS, 2 — push, 3 — эл. почта). Для SMS и push используется провайдер по умолчанию или единственный доступный.",
+  ],
+  noCodes: [
+    "No service codes are assigned yet. Scanning now will skip all rows. Assigning codes later won’t resend skipped rows.",
+    "Ծառայությունների կոդեր դեռ կցված չեն։ Այժմ սկանավորելու դեպքում բոլոր տողերը բաց կթողնվեն։ Հետագայում կոդեր կցելիս բաց թողնված տողերը չեն ուղարկվի։",
+    "Коды услуг ещё не назначены. При проверке сейчас все строки будут пропущены. После назначения кодов пропущенные строки не отправятся автоматически.",
+  ],
   routes: ["Survey routing", "Հարցումների ընտրություն", "Выбор опроса"],
   routeHelp: [
     "Match the exact service code and delivery method to one survey version. Codes are case-sensitive. Unmatched transactions are skipped.",
@@ -81,9 +92,9 @@ const messages = {
   secret: ["Secret", "Գաղտնիք", "Секрет"],
   csv: ["NPS transaction CSV", "NPS գործարքների CSV", "CSV транзакций NPS"],
   csvHelp: [
-    "Separate fields with semicolons and omit the header. The first ten fields are required. Set distributionMethod (field 10) to 1, 2 or 3. Rows are skipped if the method is missing, blank or zero, or if no rule matches the service and method. The default language is Armenian. One file may contain several services and methods.",
-    "Դաշտերն առանձնացրեք կետ-ստորակետով և մի ավելացրեք վերնագրի տող։ Առաջին տասը դաշտերը պարտադիր են։ distributionMethod դաշտում (10-րդ դաշտ) նշեք 1, 2 կամ 3։ Տողը բաց է թողնվում, եթե եղանակը բացակայում է, դաշտը դատարկ է կամ 0 է, կամ եթե ծառայության և եղանակի համար համապատասխան կանոն չկա։ Լռելյայն լեզուն հայերենն է։ Մեկ ֆայլում կարող են լինել տարբեր ծառայություններ և եղանակներ։",
-    "Разделяйте поля точкой с запятой и не добавляйте строку заголовков. Первые десять полей обязательны. В поле 10 (distributionMethod) укажите 1, 2 или 3. Строка пропускается, если поле отсутствует, пустое или равно нулю, либо для услуги и способа доставки нет подходящего правила. По умолчанию используется армянский язык. В одном файле могут быть разные услуги и способы доставки.",
+    "Separate fields with semicolons and omit the header. The first ten fields are required. Set distributionMethod (field 10) to 1, 2 or 3. Rows are skipped if the method is missing, blank or zero, or if the service code is unmapped. Sources with their own rules also require a matching method. The default language is Armenian. One file may contain several services and methods.",
+    "Դաշտերն առանձնացրեք կետ-ստորակետով և մի ավելացրեք վերնագրի տող։ Առաջին տասը դաշտերը պարտադիր են։ distributionMethod դաշտում (10-րդ դաշտ) նշեք 1, 2 կամ 3։ Տողը բաց է թողնվում, եթե եղանակը բացակայում է, դաշտը դատարկ է կամ 0 է, կամ ծառայության կոդը կցված չէ։ Սեփական կանոններով աղբյուրների դեպքում պետք է համընկնի նաև առաքման եղանակը։ Լռելյայն լեզուն հայերենն է։ Մեկ ֆայլում կարող են լինել տարբեր ծառայություններ և եղանակներ։",
+    "Разделяйте поля точкой с запятой и не добавляйте строку заголовков. Первые десять полей обязательны. В поле 10 (distributionMethod) укажите 1, 2 или 3. Строка пропускается, если поле отсутствует, пустое или равно нулю, либо код услуги не назначен. Для источников со своими правилами также требуется совпадение способа доставки. По умолчанию используется армянский язык. В одном файле могут быть разные услуги и способы доставки.",
   ],
 } as const;
 
