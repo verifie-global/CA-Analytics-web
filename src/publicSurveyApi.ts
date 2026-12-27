@@ -24,7 +24,9 @@ function apiOrigin() {
 
 export const publicSurveyApiOrigin = apiOrigin();
 
-async function request(action: "open" | "submit", body: object, signal?: AbortSignal) {
+export const validSurveyToken = (token: string) => /^[A-Za-z0-9_-]{43}$/.test(token);
+
+async function request(action: "open" | "start" | "opened" | "submit", body: object | string, signal?: AbortSignal) {
   if (!publicSurveyApiOrigin) throw new Error("Invalid survey API origin");
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -32,20 +34,33 @@ async function request(action: "open" | "submit", body: object, signal?: AbortSi
   const timer = setTimeout(abort, 30000);
   try {
     const response = await fetch(publicSurveyApiOrigin + "/api/public/surveys/" + action, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      method: "POST",
+      headers: { "Content-Type": typeof body === "string" ? "text/plain" : "application/json" },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+      keepalive: action === "opened",
       credentials: "omit", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer",
       signal: controller.signal,
     });
     if (!response.ok) throw response.status;
-    if (action === "open") return await response.json() as SurveySnapshot;
+    if (action === "start" || action === "open") return await response.json() as SurveySnapshot;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", abort);
   }
 }
 
-export async function openSurvey(token: string, signal: AbortSignal) {
-  const snapshot = await request("open", { token }, signal);
+export async function recordSurveyOpen(token: string) {
+  // Reporting must never delay or interrupt a response.
+  try { await request("opened", token); } catch { /* Best effort on unreliable connections. */ }
+}
+
+export async function openSurvey(token: string, signal?: AbortSignal) {
+  // The simple text request needs no cross-origin preflight. Older installations
+  // may still only support the original JSON endpoint.
+  const snapshot = await request("start", token, signal).catch(error => {
+    if (!signal?.aborted && [404, 405, 415].includes(error)) return request("open", { token }, signal);
+    throw error;
+  });
   if (!snapshot?.versions?.[snapshot.defaultLanguage]?.questions?.length) throw new Error("Unavailable form");
   // Older publications return an empty design. Preserve their original layout.
   if (snapshot.appearance && !Object.keys(snapshot.appearance).length) delete snapshot.appearance;

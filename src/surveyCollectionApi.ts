@@ -7,8 +7,12 @@ export type Translations = Partial<Record<LocaleCode, Translation>>;
 export type Languages = { version: number; translations: Translations; stale: boolean };
 export type SurveyLink = {
   id: string; version: number; createdAt: string; expiresAt: string; submittedAt: string | null;
-  status: "active" | "revoked" | "expired" | "submitted";
+  openedAt?: string | null;
+  status: "active" | "opened" | "revoked" | "expired" | "submitted";
 };
+export function canRevokeLink(link: SurveyLink) {
+  return link.status === "active" || link.status === "opened";
+}
 export type IssuedLink = { token: string; link: SurveyLink };
 export type SurveyResults = {
   version: number; versions: number[]; issued: number; submitted: number;

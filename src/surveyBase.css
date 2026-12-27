@@ -1,0 +1,54 @@
+/* Only the controls and theme values used on standalone respondent pages.
+   No console assets, remote fonts or staff layout rules on survey links. */
+html.survey-entry {
+  --font-mono: ui-monospace, "SFMono-Regular", "Consolas", monospace;
+  --font-sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+  --bg-page: #fbfbfd;
+  --panel: #ffffff;
+  --surface-alt: #f7f8fb;
+  --line: #e9ebf1;
+  --line-strong: #dfe2ea;
+  --ink: #10141d;
+  --ink-soft: #2a3140;
+  --muted-soft: #aab0bd;
+  --blue: #2f6fe0;
+  --blue-ink: #1f5fd0;
+  --blue-soft: #e7eefc;
+  --green-soft: #d8eede;
+  --green-ink: #2f7d4f;
+  --radius-lg: 22px;
+  --radius-sm: 12px;
+  --shadow-soft: 0 14px 30px rgba(20, 28, 48, 0.06);
+  color-scheme: light;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg-page); }
+button, input, select, textarea { font: inherit; }
+button {
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: .8rem 1.15rem;
+  background: var(--ink);
+  color: #fff;
+  font-weight: 600;
+  letter-spacing: .01em;
+  cursor: pointer;
+}
+.secondary-button { background: #fff; border-color: var(--line-strong); color: var(--ink); }
+.secondary-button:hover { background: var(--surface-alt); }
+.small-button { padding: .5rem .85rem; border-radius: 10px; font-size: .82rem; line-height: 1; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+select, textarea {
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  padding: .7rem .9rem;
+  color: var(--ink);
+  background: #fff;
+  line-height: 1.5;
+}
+textarea { resize: vertical; min-height: 96px; line-height: 1.6; }
+textarea::placeholder { color: var(--muted-soft); }
+select:focus, textarea:focus { border-color: var(--blue); box-shadow: 0 0 0 4px var(--blue-soft); }
