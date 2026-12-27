@@ -7,6 +7,7 @@ import {
   type Action, type Campaign, type Channel, type Details, type Integrations,
 } from "./surveyCampaignApi";
 import { SurveyCampaignDraft } from "./SurveyCampaignDraft";
+import { SurveyImportSources } from "./SurveyImportSources";
 import { CollectionData, PageControls, SurveyTime } from "./SurveyCollectionData";
 import type { AppSettings, LocaleCode } from "./types";
 import "./surveyCampaign.css";
@@ -129,7 +130,7 @@ export function SurveyCampaignPanel(props: Props) {
   const common = surveyMessages(locale);
   const t = campaignMessages(locale);
   const api = surveyCampaignApi(settings, id);
-  const [view, setView] = useState<"list" | "create" | "detail">("list");
+  const [view, setView] = useState<"list" | "create" | "detail" | "sources">("list");
   const [selected, select] = useState("");
   const [page, change] = useState(1);
   const [revision, refresh] = useState(0);
@@ -179,10 +180,19 @@ export function SurveyCampaignPanel(props: Props) {
       {view === "list" ? <h3>{t("campaigns")}</h3> :
         <button className="small-button secondary-button" type="button"
           onClick={() => discard(props.dirty, () => open("list"))}>← {t("goBack")}</button>}
-      {view === "create" ? <h3>{t("newCampaign")} · v{version}</h3> :
+      {view === "sources" ? <h3>{t("sources")} · v{version}</h3> :
+        view === "create" ? <h3>{t("newCampaign")} · v{version}</h3> :
+        <div className="sv-actions">
+        {view === "list" && <button type="button" className="small-button secondary-button"
+          onClick={() => open("sources")}>{t("sources")}</button>}
         <button className="small-button secondary-button" type="button"
-          onClick={() => { setError(undefined); refresh(revision + 1); }}>{common("refresh")}</button>}
+          onClick={() => { setError(undefined); refresh(revision + 1); }}>{common("refresh")}</button>
+        </div>}
     </div>
+    {view === "sources" && <SurveyImportSources key={JSON.stringify([settings.baseUrl, settings.companyId,
+      settings.userId, settings.accessToken, id, editable, version])}
+      settings={settings} surveyId={id} surveyVersion={version} write={editable}
+      onUnauthorized={() => onDenied(401)} onDirty={onDirty} onImported={() => refresh(n => n + 1)}/>}
     {error && <p role="alert">{error === "saveError" ? common("saveError") : t(error)}</p>}
     {view === "create" && editable && ready && integrations &&
       <SurveyCampaignDraft api={api} version={version} languages={props.languages} integrations={integrations}

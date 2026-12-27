@@ -1,0 +1,30 @@
+.sc-import {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.sc-import .si-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .8rem 1rem;
+  align-items: end;
+}
+.sc-import .sc-question { gap: .85rem; }
+.sc-import .sc-stack select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.sc-import :is(button, small) { white-space: normal; }
+.sc-import .sc-question .sc-stack { gap: .85rem; }
+.sc-import [aria-invalid="true"] { border-color: var(--pink-ink); }
+.sc-import small[role="alert"], .sc-import button.si-revoke { color: #962727; }
+.sc-import .sc-campaign-sample, .sc-import p { margin: 0; }
+.sc-import code { font: .8rem/1.55 var(--font-mono); overflow-wrap: anywhere; }
+.sc-import details[open] { display: grid; gap: .65rem; }
+.sc-import summary { font-weight: 600; color: var(--blue-ink); }
+.sc-import summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.sc-import .sc-private input { font: .85rem/1.5 var(--font-mono); }
+.sc-import .sc-campaign-rows { overflow: auto; max-height: 24rem; }
+@container (max-width: 35rem) {
+  .sc-import .si-fields { grid-template-columns: minmax(0, 1fr); }
+  .sc-import .sc-campaign-rows li { display: flex; flex-wrap: wrap; gap: .6rem; }
+  .sc-import .sc-campaign-rows li > div { max-width: 100%; min-width: 0; }
+  .sc-import .sc-question { padding: .8rem; }
+  .sc-import .sv-actions button { flex: 1 1 8rem; min-height: 2.65rem; }
+}
