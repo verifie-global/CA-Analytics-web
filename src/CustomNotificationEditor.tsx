@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import { defaultSpec, type NotificationDraft, type NotificationProfile, type NotificationSpec } from "./customNotificationApi";
 import { notificationEditorMessages } from "./customNotificationEditorMessages";
@@ -8,6 +8,7 @@ type Props = {
   draft: NotificationDraft;
   change: (next: NotificationDraft) => void;
   profile?: NotificationProfile;
+  certificates?: string[];
   readOnly: boolean;
   busy: boolean;
   check: (sampleStatus: number, sampleResponse: string) => Promise<boolean | null>;
@@ -117,7 +118,53 @@ function parseStatuses(input: string) {
     ? parts.map(Number) : [];
 }
 
-export function CustomNotificationEditor({ draft, change, profile, readOnly, busy, check }: Props) {
+const retryCodes = [429, 502, 503, 504];
+
+function DeliveryRetries({ spec, edit, t }: {
+  spec: NotificationSpec; edit: (patch: Partial<NotificationSpec>) => void; t: Translate;
+}) {
+  const retries = spec.maxRetries ?? 0;
+  const statuses = spec.retryStatuses ?? [];
+  const header = spec.idempotencyHeader ?? "";
+  return <section className="processing-stage">
+    <header className="processing-stage-heading"><h2>{t("retryPolicy")}</h2></header>
+    <div className="cn-fields cn-retries">
+      <label className="stt-settings-field">{t("retryCount")}
+        <select value={retries} onChange={event => {
+          const maxRetries = Number(event.target.value);
+          edit({
+            maxRetries,
+            retryStatuses: maxRetries ? (retries ? statuses : [429, 503]) : [],
+            idempotencyHeader: maxRetries && !retries && !header.trim() ? "Idempotency-Key" : header,
+          });
+        }}>
+          <option value="0">{t("noRetries")}</option><option value="1">1</option><option value="2">2</option>
+        </select>
+      </label>
+      <label className="stt-settings-field">{t("idempotencyHeader")}
+        <input autoComplete="off" autoCapitalize="none" spellCheck={false}
+          value={header} maxLength={64} required={retries > 0}
+          aria-invalid={retries > 0 && !header.trim()} placeholder={retries ? "Idempotency-Key" : t("optional")}
+          onChange={event => edit({ idempotencyHeader: event.target.value })}/>
+      </label>
+      {retries > 0 && <fieldset className="cn-retry-codes">
+        <legend>{t("retryCodes")}</legend>
+        <div>
+          {retryCodes.map(code => <label key={code}>
+            <input type="checkbox" checked={statuses.includes(code)}
+              onChange={event => edit({ retryStatuses: event.target.checked
+                ? [...statuses, code].sort((a, b) => a - b) : statuses.filter(value => value !== code) })}/>
+            {code}
+          </label>)}
+        </div>
+      </fieldset>}
+    </div>
+    {retries > 0 && (!statuses.length || !header.trim()) && <small className="cn-issue" role="alert">{t("retryRequired")}</small>}
+    <p className="processing-stage-help">{t("idempotencyHelp")} {retries > 0 && t("retryHelp")}</p>
+  </section>;
+}
+
+export function CustomNotificationEditor({ draft, change, profile, readOnly, busy, check, certificates = [] }: Props) {
   const t = notificationEditorMessages(useI18n().locale);
   const { spec, headers } = draft;
   const [statuses, setStatuses] = useState(spec.acceptedStatuses.join(", "));
@@ -135,11 +182,15 @@ export function CustomNotificationEditor({ draft, change, profile, readOnly, bus
     update({ headers: headers.map((h, i) => i === index ? { ...h, ...patch } : h) });
   }
 
-  const sameIdentity = profile && (["url", "method", "environment", "auth", "headerName", "username"] as const)
+  const sameIdentity = profile && (["url", "method", "environment", "auth", "headerName", "username",
+    "tokenUrl", "clientId", "scope", "certificateAlias"] as const)
     .every(key => (spec[key] ?? "") === (profile.spec[key] ?? ""));
   const reenter = profile && !sameIdentity && (profile.hasSecret || profile.headerNames.length > 0);
   const savedHint = t(readOnly ? "stored" : "keep");
-  const credentialLabel = spec.auth === "basic" ? t("password") : t(spec.auth);
+  const credentialLabel = spec.auth === "basic" ? t("password") : spec.auth === "oauth2" ? t("clientSecret") : t(spec.auth);
+  const certificateList = useId();
+  const alias = spec.certificateAlias ?? "";
+  const invalidAlias = !!alias && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(alias);
   const noAutofill = { autoComplete: "off", autoCapitalize: "none", spellCheck: false };
 
   return <fieldset disabled={readOnly || busy} className="cn-editor" data-i18n-skip>
@@ -182,6 +233,18 @@ export function CustomNotificationEditor({ draft, change, profile, readOnly, bus
             <input {...noAutofill} maxLength={128} value={spec.senderId ?? ""} placeholder={t("optional")}
               onChange={e => edit({ senderId: e.target.value })}/>
           </label>
+          <label className="stt-settings-field cn-wide">{t("certificate")}
+            <input {...noAutofill} maxLength={64} value={alias} list={certificateList}
+              placeholder={t("optional")} aria-invalid={invalidAlias}
+              onChange={event => edit({ certificateAlias: event.target.value })}/>
+          </label>
+          <datalist id={certificateList}>
+            {certificates.map(name => <option key={name} value={name}/>)}
+          </datalist>
+          <p className="processing-stage-help cn-wide">{t("certificateHelp")}</p>
+          {invalidAlias ? <small className="cn-wide cn-issue" role="alert">{t("invalidAlias")}</small> :
+            alias && !certificates.includes(alias) &&
+              <small className="cn-wide cn-warning" role="status">{t("pendingCertificate")}</small>}
         </div>
       </section>
       <section className="processing-stage">
@@ -190,11 +253,23 @@ export function CustomNotificationEditor({ draft, change, profile, readOnly, bus
           <label className="stt-settings-field cn-wide">{t("auth")}
             <select value={spec.auth} onChange={e => {
               const auth = e.target.value as NotificationSpec["auth"];
-              update({ spec: { ...spec, auth, headerName: auth === "apiKey" ? "X-API-Key" : "", username: "" }, secret: "" });
+              update({ spec: { ...spec, auth, headerName: auth === "apiKey" ? "X-API-Key" : "",
+                username: "", tokenUrl: "", clientId: "", scope: "" }, secret: "" });
             }}>
-              {(["none", "apiKey", "bearer", "basic"] as const).map(value => <option key={value} value={value}>{t(value)}</option>)}
+              {(["none", "apiKey", "bearer", "basic", "oauth2"] as const).map(value =>
+                <option key={value} value={value}>{t(value)}</option>)}
             </select>
           </label>
+          {spec.auth === "oauth2" && <>
+            <label className="stt-settings-field cn-wide">{t("tokenUrl")}
+              <input {...noAutofill} type="url" required maxLength={1024} placeholder="https://auth.example.com/oauth/token"
+                value={spec.tokenUrl ?? ""} onChange={event => edit({ tokenUrl: event.target.value })}/>
+            </label>
+            <label className="stt-settings-field">{t("clientId")}
+              <input {...noAutofill} required maxLength={256} value={spec.clientId ?? ""}
+                onChange={event => edit({ clientId: event.target.value })}/>
+            </label>
+          </>}
           {spec.auth === "apiKey" && <label className="stt-settings-field">{t("headerName")}
             <input {...noAutofill} maxLength={64} value={spec.headerName ?? ""} onChange={e => edit({ headerName: e.target.value })}/>
           </label>}
@@ -206,6 +281,13 @@ export function CustomNotificationEditor({ draft, change, profile, readOnly, bus
               value={readOnly ? "" : draft.secret} placeholder={sameIdentity && profile?.hasSecret ? savedHint : ""}
               onChange={e => update({ secret: e.target.value })}/>
           </label>}
+          {spec.auth === "oauth2" && <>
+            <label className="stt-settings-field cn-wide">{t("scope")}
+              <input {...noAutofill} maxLength={512} placeholder={t("optional")} value={spec.scope ?? ""}
+                onChange={event => edit({ scope: event.target.value })}/>
+            </label>
+            <p className="processing-stage-help cn-wide">{t("oauthHelp")}</p>
+          </>}
         </div>
         <p className="processing-stage-help">{t("secrets")}</p>
         {reenter && <p className="processing-stage-help cn-warning">{t("newCredentials")}</p>}
@@ -287,5 +369,6 @@ export function CustomNotificationEditor({ draft, change, profile, readOnly, bus
         </div>
       </details>}
     </section>
+    <DeliveryRetries {...{ spec, edit, t }}/>
   </fieldset>;
 }

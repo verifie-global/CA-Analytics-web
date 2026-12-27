@@ -14,7 +14,7 @@ const profile: NotificationProfile = {
 const check = vi.fn(async (_status: number, _response: string) => true);
 function TestEditor({ saved, readOnly = false }: { saved?: NotificationProfile; readOnly?: boolean }) {
   const [draft, change] = useState(() => draftFor(saved));
-  return <CustomNotificationEditor {...{ draft, change, profile: saved, readOnly, check, busy: false }} />;
+  return <CustomNotificationEditor certificates={["bank-a"]} {...{ draft, change, profile: saved, readOnly, check, busy: false }} />;
 }
 
 const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
@@ -98,9 +98,79 @@ describe("Custom notification editor", () => {
     expect(screen.queryByText("Accepted by these rules")).toBeNull();
   });
 
+  it("keeps OAuth credentials and certificate aliases out of previews and makes no token request", () => {
+    const network = vi.fn();
+    vi.stubGlobal("fetch", network);
+    render(<TestEditor/>);
+    change("Authentication", "oauth2");
+    change("Token URL", "https://auth.example.org/token");
+    change("Client ID", "synthetic-client");
+    change("Client secret", "synthetic-secret");
+    change("Scope", "messages.send");
+    const cert = field("mTLS certificate alias");
+    expect(cert.list?.options[0].value).toBe("bank-a");
+    change("mTLS certificate alias", "bank-a");
+    expect(field("Client secret").type).toBe("password");
+    expect(preview()).not.toContain("synthetic");
+    expect(preview()).not.toContain("bank-a");
+    expect(screen.queryByText(/This alias is unavailable/)).toBeNull();
+    change("mTLS certificate alias", "bad/path");
+    expect(cert.getAttribute("aria-invalid")).toBe("true");
+    change("mTLS certificate alias", "bank-b");
+    expect(cert.getAttribute("aria-invalid")).toBe("false");
+    expect(screen.getByText(/This alias is unavailable/)).toBeTruthy();
+    change("Authentication", "bearer");
+    expect(field("Bearer token").value).toBe("");
+    expect(screen.queryByLabelText("Token URL")).toBeNull();
+    change("Authentication", "oauth2");
+    expect(field("Token URL").value).toBe("");
+    expect(field("Client ID").value).toBe("");
+    expect(field("Scope").value).toBe("");
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it("requires fresh credentials for changed OAuth settings and client certificates", () => {
+    render(<TestEditor saved={{ ...profile, spec: { ...profile.spec, auth: "oauth2",
+      tokenUrl: "https://auth.example.org/token", clientId: "demo", scope: "messages.send", certificateAlias: "bank-a" } }}/>);
+    for (const [name, value] of [
+      ["Token URL", "https://auth.example.org/v2/token"], ["Client ID", "other"],
+      ["Scope", "messages.send messages.read"], ["mTLS certificate alias", "bank-b"],
+    ]) {
+      const original = field(name).value;
+      expect(field("Client secret").placeholder).toContain("Leave blank");
+      change(name, value);
+      expect(field("Client secret").placeholder).toBe("");
+      expect(field("Header value 1").placeholder).toBe("");
+      change(name, original);
+    }
+  });
+
+  it("keeps retries opt-in and warns when status selection or the idempotency header is missing", () => {
+    render(<TestEditor/>);
+    expect(field("Maximum retries").value).toBe("0");
+    expect(screen.queryByLabelText("429")).toBeNull();
+    change("Maximum retries", "2");
+    expect(field("Idempotency header").value).toBe("Idempotency-Key");
+    expect(["429", "502", "503", "504"].map(code => field(code).checked)).toEqual([true, false, true, false]);
+    fireEvent.click(field("429"));
+    fireEvent.click(field("503"));
+    expect(screen.getByText(/Select at least one HTTP status/)).toBeTruthy();
+    fireEvent.click(field("504"));
+    change("Maximum retries", "1");
+    expect(field("504").checked).toBe(true);
+    expect(screen.queryByText(/Select at least one HTTP status/)).toBeNull();
+    change("Idempotency header", "");
+    expect(field("Idempotency header").getAttribute("aria-invalid")).toBe("true");
+    change("Maximum retries", "0");
+    expect(screen.queryByLabelText("504")).toBeNull();
+    expect(field("Idempotency header").required).toBe(false);
+  });
+
   it("blocks edits and sample validation for readers", () => {
     render(<TestEditor saved={profile} readOnly/>);
     expect(field("Endpoint URL").matches(":disabled")).toBe(true);
+    expect(field("mTLS certificate alias").matches(":disabled")).toBe(true);
+    expect(field("Maximum retries").matches(":disabled")).toBe(true);
     expect(field("JSON template").matches(":disabled")).toBe(true);
     expect(screen.queryByText("Add header")).toBeNull();
     expect(screen.queryByText("Check a sample response")).toBeNull();

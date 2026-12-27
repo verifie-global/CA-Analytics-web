@@ -9,6 +9,12 @@
   overflow-wrap: anywhere;
 }
 .cn-workspace .form-message { margin: 0; }
+.cn-setup:not([hidden]) { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+.cn-toolbar button[aria-pressed=true] { background: var(--blue); border-color: var(--blue); color: white; }
+.cn-gates { margin-inline-start: auto; display: flex; flex-wrap: wrap; gap: .45rem; }
+.cn-gates span { padding: .25rem .6rem; border-radius: 1rem; font-size: .78rem; font-weight: 600;
+  color: #596476; background: #eff2f7; }
+.cn-gates [data-active=true] { color: #116345; background: #e4f7ee; }
 .cn-workspace .processing-stage-help { color: #596476; margin: 0; }
 .cn-workspace .cn-provider, .cn-picker, .cn-lock, .cn-actions, .cn-actions label {
   display: flex;
@@ -29,6 +35,7 @@
 .cn-actions .cn-delete { margin-right: auto; color: var(--pink-ink); }
 .cn-controls .form-message button { margin-inline-start: .65rem; }
 @container (max-width: 38rem) {
+  .cn-gates { width: 100%; }
   .cn-actions { gap: .6rem; }
   .cn-actions button { flex: 1 1 8.5rem; white-space: normal; }
   .cn-picker label, .cn-picker button { max-width: none; width: 100%; }

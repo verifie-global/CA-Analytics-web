@@ -1,0 +1,101 @@
+.cn-monitor {
+  container-type: inline-size;
+  color: var(--ink);
+  font: .88rem/1.45 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.cn-monitor .processing-stage-heading { align-items: center; }
+.cn-monitor .processing-stage-help, .cn-monitor small { color: #596476; }
+.cn-monitor button { white-space: normal; }
+.cn-monitor-filters, .cn-monitor-counts {
+  display: grid;
+  gap: .65rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.cn-monitor-filters select { width: 100%; min-width: 0; font: 400 .89rem/1.5 var(--font-sans); }
+.cn-monitor-counts { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .45rem; }
+.cn-monitor-counts button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .25rem;
+  min-width: 0;
+  text-align: start;
+  font: 500 .81rem/1.35 var(--font-sans);
+  padding: .7rem;
+  background: var(--panel);
+  color: var(--ink-soft);
+  border: 1px solid var(--line-strong);
+  border-radius: .65rem;
+}
+.cn-monitor-counts strong { font-size: 1.2rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.cn-monitor-counts button:hover, .cn-monitor-counts button[aria-pressed="true"] {
+  background: var(--blue-soft);
+  border-color: var(--blue);
+  color: var(--blue-ink);
+  transform: none;
+}
+.cn-monitor button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.cn-monitor table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .82rem;
+  text-align: start;
+  color: var(--ink-soft);
+}
+.cn-monitor :is(th, td) { text-align: start; padding: .68rem .45rem; border-bottom: 1px solid var(--line); }
+.cn-monitor th { font-weight: 600; }
+.cn-monitor td { background: var(--panel); max-width: 13rem; }
+.cn-monitor small { display: block; margin-top: .15rem; font-size: .76rem; }
+.cn-monitor code { display: block; user-select: all; font: .75rem/1.4 var(--font-mono); }
+.cn-monitor-status {
+  display: inline-block;
+  font-size: .78rem;
+  font-weight: 550;
+  border-radius: .65rem;
+  padding: .25rem .55rem;
+  color: var(--ink-soft);
+  background: var(--surface);
+}
+.cn-monitor-status[data-status="accepted"] { color: #236447; background: var(--green-soft); }
+.cn-monitor-status[data-status="retrying"] { color: var(--blue-ink); background: var(--blue-soft); }
+.cn-monitor-status:is([data-status="failed"], [data-status="authFailed"]) { color: #a33545; background: var(--pink-soft); }
+.cn-monitor-status[data-status="unknown"] { color: #805015; background: #fff1cf; }
+.cn-monitor footer { display: flex; gap: .6rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+@container (max-width: 61rem) {
+  .cn-monitor-counts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .cn-monitor-counts button:first-child { grid-row: span 2; justify-content: center; }
+}
+@container (max-width: 50rem) {
+  .cn-monitor table { display: block; }
+  .cn-monitor thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .cn-monitor tbody { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); gap: .75rem; }
+  .cn-monitor tr { display: grid; gap: .5rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--panel); padding: .85rem; }
+  .cn-monitor td {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    justify-items: end;
+    gap: .5rem;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    text-align: end;
+    border: 0;
+  }
+  .cn-monitor td::before { content: attr(data-label); justify-self: start; text-align: start; font-weight: 600; }
+}
+@container (max-width: 32rem) {
+  .cn-monitor-filters { grid-template-columns: minmax(0, 1fr); }
+  .cn-monitor-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cn-monitor-counts button, .cn-monitor-counts button:first-child {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: .55rem;
+  }
+  .cn-monitor-counts button:first-child { grid-row: auto; grid-column: 1 / -1; }
+  .cn-monitor footer span { width: 100%; text-align: center; order: -1; }
+  .cn-monitor footer button { flex: 1; }
+}

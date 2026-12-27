@@ -4,9 +4,11 @@ import { useI18n } from "./i18n";
 import { permits } from "./permissions";
 import { useStudioConfirm } from "./useStudioConfirm";
 import { CustomNotificationEditor } from "./CustomNotificationEditor";
+import { NotificationCurlImport } from "./NotificationCurlImport";
+import { NotificationMonitor } from "./NotificationMonitor";
 import { notificationMessages, type NotificationText } from "./customNotificationMessages";
 import { draftFor, notificationApi, type NotificationDraft, type NotificationProfile,
-  type NotificationSettings } from "./customNotificationApi";
+  type NotificationSettings, type NotificationSpec } from "./customNotificationApi";
 import "./customNotificationPanel.css";
 
 type Props = {
@@ -16,11 +18,18 @@ type Props = {
 };
 type Operation = "read" | "save" | "remove" | "check";
 
+function sameDestination(a: NotificationSpec, b: NotificationSpec) {
+  return (["channel", "environment", "url", "method", "auth", "tokenUrl", "clientId", "scope", "certificateAlias"] as const)
+    .every(key => (a[key] ?? "") === (b[key] ?? ""));
+}
+
 function problem(error: unknown): NotificationText {
   const { status, code } = (error ?? {}) as { status?: number; code?: string };
   if (status === 401 || status === 403) return "denied";
   if (status === 409 || status === 404) return "conflict";
   switch (code) {
+    case "retry": return "retryInvalid";
+    case "oauth2": case "certificate": return code;
     case "invalid": case "url": case "auth": case "headers": case "template": case "response":
     case "reenter": case "duplicate": case "approval": case "encryption": case "limit":
     case "sample": case "disabled": return code;
@@ -49,6 +58,7 @@ function Workspace({ settings, onUnauthorized, write, guard, pushOnly, start, op
   const [error, setError] = useState<NotificationText>();
   const [pending, setPending] = useState<Operation>();
   const [generation, setGeneration] = useState(0);
+  const [monitor, setMonitor] = useState(false);
   const profile = saved?.profiles.find(p => p.id === id);
   const initial = draftFor(profile, start === "new-push" ? "push" : "sms");
   const draft = edits ?? initial;
@@ -56,7 +66,7 @@ function Workspace({ settings, onUnauthorized, write, guard, pushOnly, start, op
   const busy = !!pending;
   const push = draft.spec.channel === "push";
   const unlocked = push ? saved?.pushEnabled : saved?.smsEnabled;
-  const permittedUrl = approved ?? (profile?.spec.url === draft.spec.url.trim() && profile?.approved);
+  const permittedUrl = approved ?? (profile?.approved && sameDestination(profile.spec, draft.spec));
   const canEnable = unlocked && permittedUrl && draft.spec.environment === "production";
 
   function select(item?: NotificationProfile) {
@@ -70,8 +80,7 @@ function Workspace({ settings, onUnauthorized, write, guard, pushOnly, start, op
 
   function change(next: NotificationDraft) {
     if (busy || !write) return;
-    if (next.spec.url !== draft.spec.url || next.spec.channel !== draft.spec.channel ||
-        next.spec.environment !== draft.spec.environment) {
+    if (!sameDestination(next.spec, draft.spec)) {
       setApproved(undefined);
       next = { ...next, enabled: false, makeDefault: false };
     }
@@ -149,7 +158,7 @@ function Workspace({ settings, onUnauthorized, write, guard, pushOnly, start, op
   if (!saved) return <div data-i18n-skip>{notice ?? <p role="status">{t("loading")}</p>}</div>;
 
   if (pushOnly) return <div className="cn-workspace" data-i18n-skip>
-    {!saved.pushDeliveryEnabled && <p className="form-message">{t("pushLock")}</p>}
+    <p className="form-message">{t(saved.pushDeliveryEnabled ? "pushReady" : "pushLock")}</p>
     <div className="processing-stage cn-provider">
       <div><strong>Infobip</strong><p className="processing-stage-help">{t("managed")}</p></div>
       <span>{t(saved.infobipConfigured ? "ready" : "missingSetup")}</span>
@@ -167,6 +176,18 @@ function Workspace({ settings, onUnauthorized, write, guard, pushOnly, start, op
   const lock = !unlocked ? t(push ? "customPushLock" : "smsLock") + " " + t("safe")
     : draft.spec.environment === "sandbox" ? t("sandbox") : !permittedUrl ? t("approval") : null;
   return <div className="cn-workspace" data-i18n-skip>
+    <div className="cn-actions cn-toolbar">
+      <button type="button" className="secondary-button small-button" aria-pressed={!monitor}
+        onClick={() => setMonitor(false)}>{t("configuration")}</button>
+      <button type="button" className="secondary-button small-button" aria-pressed={monitor}
+        onClick={() => setMonitor(true)}>{t("activity")}</button>
+      <div className="cn-gates">
+        <span data-active={saved.smsEnabled}>SMS · {t(saved.smsEnabled ? "openGate" : "closedGate")}</span>
+        <span data-active={saved.pushEnabled}>{t("push")} · {t(saved.pushEnabled ? "openGate" : "closedGate")}</span>
+      </div>
+    </div>
+    {monitor && <NotificationMonitor settings={settings} onUnauthorized={onUnauthorized}/>}
+    <div className="cn-setup" hidden={monitor}>
     <div className="cn-picker">
       {!!saved.profiles.length && <label className="stt-settings-field">{t("select")}
         <select value={profile ? id : ""} disabled={busy}
@@ -190,8 +211,11 @@ function Workspace({ settings, onUnauthorized, write, guard, pushOnly, start, op
     </p>}
     {!saved.canStoreSecrets && <p role="alert" className="form-message error-message">{t("encryption")}</p>}
     {!write && !profile ? <p>{t("empty")}</p> : <>
+      {write && !profile && <NotificationCurlImport key={"curl-" + generation} draft={draft} busy={busy}
+        onApply={next => { change(next); setGeneration(g => g + 1); }}/>}
       {write && <p className="processing-stage-help">{t("storage")}</p>}
       <CustomNotificationEditor key={generation} {...{ draft, change, profile, busy }} readOnly={!write}
+        certificates={saved.certificates?.[draft.spec.channel]}
         check={(status, response) => run("check", status, response)}/>
       {write && <div className="processing-stage cn-controls">
         <div className="cn-actions">
@@ -217,6 +241,7 @@ function Workspace({ settings, onUnauthorized, write, guard, pushOnly, start, op
         </div>
       </div>}
     </>}
+    </div>
     {dialog}
   </div>;
 }

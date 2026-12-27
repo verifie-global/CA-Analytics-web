@@ -44,6 +44,31 @@
 .cn-editor .cn-remove:enabled:hover { color: #a33545; background: var(--pink-row); }
 .cn-add { align-self: flex-start; }
 .cn-editor .cn-warning { color: #805015; }
+.cn-editor .cn-retries { grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); }
+.cn-editor .cn-retry-codes { padding: 0; margin: 0; border: 0; min-width: 0; }
+.cn-retry-codes legend { padding: 0; color: var(--ink-soft); font-weight: 500; }
+.cn-retry-codes div { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; margin-top: .45rem; }
+.cn-retry-codes label {
+  display: flex;
+  gap: .36rem;
+  align-items: center;
+  justify-content: center;
+  padding: .65rem .5rem;
+  font: 500 .82rem/1.4 var(--font-mono);
+  border: 1px solid var(--line-strong);
+  border-radius: .65rem;
+  color: var(--ink-soft);
+}
+.cn-editor .cn-retry-codes input[type="checkbox"] {
+  margin: 0;
+  width: .95rem;
+  height: .95rem;
+  padding: 0;
+  accent-color: var(--blue);
+}
+.cn-retry-codes label:has(:enabled) { cursor: pointer; }
+.cn-retry-codes label:has(:checked) { background: var(--blue-soft); color: var(--blue-ink); border-color: var(--blue-tint); }
+.cn-retry-codes label:has(:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
 .cn-variables, .cn-line { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
 .cn-variables > span { color: var(--ink-soft); font-weight: 550; font-size: .84rem; margin-inline-end: .3rem; }
 .cn-editor .cn-variables button {

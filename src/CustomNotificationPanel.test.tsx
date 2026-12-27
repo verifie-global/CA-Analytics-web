@@ -106,3 +106,26 @@ it("opens a push profile from the directory and separates server-managed Infobip
   fireEvent.click(button("+ Add push API"));
   expect(open).toHaveBeenLastCalledWith("new-push");
 });
+
+it("shows unlocked channels, keeps a draft during monitoring, and invalidates stale approvals", async () => {
+  const oauth = { ...profile, approved: true, enabled: true, makeDefault: true,
+    spec: { ...profile.spec, auth: "oauth2", clientId: "demo", tokenUrl: "https://login.example.com/token",
+      environment: "production", certificateAlias: "client-1" } };
+  const send = mock().mockResolvedValueOnce(json({ ...saved, smsEnabled: true, pushEnabled: true,
+    profiles: [oauth], certificates: { sms: [], push: ["client-1"] } }))
+    .mockResolvedValueOnce(json({ days: 7, page: 1, total: 0, counts: {}, items: [] }));
+  render(<CustomNotificationPanel settings={settings}/>);
+  await screen.findByText("SMS · Unlocked");
+  expect(screen.getByText("Push · Unlocked")).toBeTruthy();
+  expect(field("Enable delivery").checked).toBe(true);
+  expect(field("mTLS certificate alias").list?.options[0].value).toBe("client-1");
+  change("Token URL", "https://login.example.com/changed");
+  expect(field("Enable delivery").checked).toBe(false);
+  expect(field("Enable delivery").disabled).toBe(true);
+  expect(field("Default for this channel").checked).toBe(false);
+  fireEvent.click(button("Delivery activity"));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  expect(send.mock.calls[1][0]).toContain(path + "/attempts");
+  fireEvent.click(button("API settings"));
+  expect(field("Token URL").value).toBe("https://login.example.com/changed");
+});
