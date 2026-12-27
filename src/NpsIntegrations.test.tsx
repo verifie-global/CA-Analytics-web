@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { SurveyImportSources } from "./SurveyImportSources";
+import SurveyImportWorkspace from "./SurveyImportWorkspace";
 import { NpsIntegrations } from "./NpsIntegrations";
 import { newIntegration, type NpsData, type NpsFeed } from "./npsIntegrationApi";
 import { I18nProvider, LOCALE_STORAGE_KEY } from "./i18n";
@@ -40,20 +40,20 @@ afterEach(() => {
   localStorage.removeItem(LOCALE_STORAGE_KEY);
 });
 
-it("opens company NPS routing from survey imports and drops it on tenant change", async () => {
-  const send = mock(data, data, data);
-  const view = render(<SurveyImportSources {...props} surveyId="survey-1" surveyVersion={7}/>);
-  fireEvent.click(await screen.findByRole("button", { name: "NPS integrations" }));
-  await screen.findByText("No NPS sources yet.");
-  expect(send.mock.calls[1][0]).toBe(base);
+it("opens shared routing by default and drops drafts and confirmations on tenant change", async () => {
+  const send = mock(data, data);
+  const workspace = { ...props, onSaving: vi.fn() };
+  const view = render(<SurveyImportWorkspace {...workspace}/>);
+  await screen.findByText("No import sources yet.");
+  expect(send.mock.calls[0][0]).toBe(base);
   expect(screen.getByText(/POST https:\/\/example.test\/Api\/Trigger\/Token/)).toBeTruthy();
   expect(screen.getByText(/"transactionID"/)).toBeTruthy();
   expect(screen.getByText(/transactionID;distributionMethod;languageCode;clientCode/)).toBeTruthy();
-  click("New NPS source");
+  click("New source");
   change("Source name", "Local change");
-  click(/Import sources/);
+  click("Survey-specific");
   expect(screen.getByRole("dialog")).toBeTruthy();
-  view.rerender(<SurveyImportSources {...props} settings={{ ...settings, companyId: "6" }} surveyId="survey-1" surveyVersion={7}/>);
+  view.rerender(<SurveyImportWorkspace {...workspace} settings={{ ...settings, companyId: "6" }}/>);
   await screen.findByText("No import sources yet.");
   expect(screen.queryByDisplayValue("Local change")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();

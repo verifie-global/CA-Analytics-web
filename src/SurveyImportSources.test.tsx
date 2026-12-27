@@ -36,19 +36,17 @@ afterEach(() => {
   localStorage.removeItem(LOCALE_STORAGE_KEY);
 });
 
-it("renders one import heading inside Campaigns and returns to the campaign list", async () => {
+it("keeps service codes and templates in Campaigns and moves source management out", async () => {
   const list = { ...data, items: [], total: 0 };
-  const send = mock(list).mockResolvedValueOnce(json({ ...data, items: [] })).mockResolvedValueOnce(json(list));
+  const send = mock(list);
   render(<SurveyCampaignPanel settings={settings} id="survey-1" version={7} languages={["en"]}
     ready editable dirty={false} onDenied={vi.fn()} onDirty={vi.fn()} setBusy={vi.fn()} ask={vi.fn()}
     discard={(_, proceed) => proceed()}/>);
   await screen.findByText("No campaigns yet");
-  click("Import sources");
-  await screen.findByText("No import sources yet.");
-  expect(screen.getAllByRole("heading", { name: "Import sources · v7" })).toHaveLength(1);
-  fireEvent.click(screen.getByRole("button", { name: /All campaigns/ }));
-  await screen.findByText("No campaigns yet");
-  expect(send).toHaveBeenCalledTimes(3);
+  expect(screen.queryByRole("button", { name: /import sources/i })).toBeNull();
+  expect(button("Service codes")).toBeTruthy();
+  expect(button("Message templates")).toBeTruthy();
+  expect(send).toHaveBeenCalledTimes(1);
 });
 
 it("creates a disabled S3 feed with a new ID, validates paths and expiry and refreshes the source list", async () => {

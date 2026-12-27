@@ -7,15 +7,13 @@ import { surveyMessages } from "./surveyMessages";
 import { SurveyTime } from "./SurveyCollectionData";
 import { importMessages, type ImportText } from "./surveyImportMessages";
 import { newSource, sourceApi, type Feed, type ScanResult, type Source, type Sources } from "./surveyImportApi";
-import { NpsIntegrations } from "./NpsIntegrations";
-import { npsMessages } from "./npsIntegrationMessages";
 import { validImportFolder } from "./npsIntegrationApi";
 import type { AppSettings } from "./types";
 import "./surveyImportSources.css";
 
 type Props = {
   settings: AppSettings; surveyId: string; surveyVersion: number; write: boolean;
-  onUnauthorized?: () => void; onImported: () => void; onDirty?: (value: boolean) => void; onBack?: () => void;
+  onUnauthorized?: () => void; onImported?: () => void; onDirty?: (value: boolean) => void; onSaving?: (value: boolean) => void;
 };
 type Operation = "load" | "save" | "scan" | "rotate" | "revoke";
 const examples = { email: "alex@example.invalid", sms: "+12025550123", push: "000123" };
@@ -89,17 +87,10 @@ function History({ data }: { data: Sources }) {
 export function SurveyImportSources(props: Props) {
   const { settings, surveyId, surveyVersion, write } = props;
   const session = [settings.baseUrl, settings.companyId, settings.userId, settings.accessToken, surveyId, surveyVersion, write];
-  return <ImportView key={JSON.stringify(session)} {...props} write={write && !settings.apiToken}/>;
+  return <SourceWorkspace key={JSON.stringify(session)} {...props} write={write && !settings.apiToken}/>;
 }
 
-function ImportView(props: Props) {
-  const [nps, setNps] = useState(false);
-  return nps ? <NpsIntegrations {...props} onBack={() => setNps(false)}/> :
-    <SourceWorkspace {...props} onNps={() => setNps(true)}/>;
-}
-
-function SourceWorkspace({ settings, surveyId, surveyVersion, write, onUnauthorized, onImported, onDirty, onBack, onNps }:
-  Props & { onNps: () => void }) {
+function SourceWorkspace({ settings, surveyId, surveyVersion, write, onUnauthorized, onImported, onDirty, onSaving }: Props) {
   const { locale, formatNumber } = useI18n();
   const t = importMessages(locale);
   const campaign = campaignMessages(locale);
@@ -139,6 +130,7 @@ function SourceWorkspace({ settings, surveyId, surveyVersion, write, onUnauthori
     const { signal } = controller;
     active.current = controller;
     setBusy(true);
+    if (operation !== "load") onSaving?.(true);
     clearFeedback();
     const api = sourceApi(settings, surveyId, signal);
     let imported = false;
@@ -185,7 +177,8 @@ function SourceWorkspace({ settings, surveyId, surveyVersion, write, onUnauthori
       if (active.current === controller) {
         active.current = null;
         setBusy(false);
-        if (imported) onImported();
+        if (operation !== "load") onSaving?.(false);
+        if (imported) onImported?.();
       }
     }
   }
@@ -202,16 +195,10 @@ function SourceWorkspace({ settings, surveyId, surveyVersion, write, onUnauthori
   const creating = !saved && !!edited;
   return <section className="sc-stack sc-import" data-i18n-skip>
     <div className="sc-row">
-      <div className="sv-actions">
-        {onBack && <button type="button" className="small-button secondary-button" disabled={busy || !!key}
-          onClick={onBack}>← {campaign("goBack")}</button>}
-        <h3>{t("title")} · v{surveyVersion}</h3>
-      </div>
+      <h3>{t("title")} · v{surveyVersion}</h3>
       <div className="sv-actions">
         <button type="button" className="small-button secondary-button" disabled={busy || !!key}
           onClick={() => discard(dirty, () => void run("load"))}>{common("refresh")}</button>
-        {data && <button type="button" className="small-button secondary-button" disabled={busy || !!key}
-          onClick={() => discard(dirty, onNps)}>{npsMessages(locale)("title")}</button>}
         {write && data && <button type="button" className="small-button" disabled={busy || !!key || creating}
           onClick={() => discard(dirty, () => {
             const next = newSource(surveyVersion);

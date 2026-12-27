@@ -2,6 +2,20 @@ import type { LocaleCode } from "./types";
 
 const messages = {
   title: ["Import sources", "Ներմուծման աղբյուրներ", "Источники импорта"],
+  sharedSources: ["Shared sources", "Ընդհանուր աղբյուրներ", "Общие источники"],
+  surveySpecific: ["Survey-specific", "Ըստ հարցման", "Для одного опроса"],
+  specificHelp: [
+    "Choose a survey to manage sources that send every accepted batch to that survey. For routing by service code, use Shared sources.",
+    "Ընտրեք հարցում՝ միայն այդ հարցման համար նախատեսված աղբյուրները կառավարելու համար։ Ըստ ծառայության կոդի հարցում ընտրելու համար օգտագործեք «Ընդհանուր աղբյուրներ» բաժինը։",
+    "Выберите опрос, чтобы управлять его источниками. Для выбора опроса по коду услуги используйте раздел «Общие источники».",
+  ],
+  pickSurvey: ["Choose a survey", "Ընտրեք հարցում", "Выберите опрос"],
+  surveyStatus: ["Survey status", "Հարցման կարգավիճակ", "Статус опроса"],
+  archiveReadOnly: [
+    "Sources for archived surveys are read-only.",
+    "Արխիվացված հարցումների աղբյուրները հասանելի են միայն դիտման համար։",
+    "Источники архивных опросов доступны только для чтения.",
+  ],
   help: [
     "Enabled sources start sending survey invitations automatically for every accepted batch. New sources start disabled.",
     "Միացված աղբյուրները յուրաքանչյուր ընդունված խմբաքանակի համար ինքնաշխատ սկսում են ուղարկել հարցման հրավերներ։ Նոր աղբյուրները սկզբում անջատված են։",

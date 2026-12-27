@@ -2,7 +2,6 @@ import type { LocaleCode } from "./types";
 
 const messages = {
   campaigns: ["Campaigns", "Արշավներ", "Кампании"],
-  sources: ["Import sources", "Ներմուծման աղբյուրներ", "Источники импорта"],
   newCampaign: ["New campaign", "Նոր արշավ", "Новая кампания"],
   emptyList: ["No campaigns yet", "Արշավներ դեռ չկան", "Кампаний пока нет"],
   goBack: ["All campaigns", "Բոլոր արշավները", "Все кампании"],
