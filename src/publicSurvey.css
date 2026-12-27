@@ -1,8 +1,13 @@
+html.survey-entry body { min-width: 0; min-height: 100dvh; }
 .public-survey {
   display: flex;
   min-height: 100vh;
   min-height: 100dvh;
-  padding: clamp(.75rem, 4vw, 3rem);
+  --gutter: clamp(.75rem, 4vw, 3rem);
+  padding: max(var(--gutter), env(safe-area-inset-top, 0px))
+    max(var(--gutter), env(safe-area-inset-right, 0px))
+    max(var(--gutter), env(safe-area-inset-bottom, 0px))
+    max(var(--gutter), env(safe-area-inset-left, 0px));
   background: var(--surface-alt);
   color: var(--ink);
   font-family: var(--font-sans);
@@ -21,13 +26,14 @@
 .ps-card header {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: .5rem;
   padding: 1rem var(--inset);
   border-bottom: 1px solid var(--line);
 }
 .ps-card header strong { color: var(--blue-ink); font-size: 1.15rem; }
-.ps-card select { width: auto; max-width: 60%; padding: .5rem; }
+.ps-card select { width: auto; min-width: 0; max-width: 100%; min-height: 44px; padding: .5rem; }
 .ps-card h1, .ps-card h2, .ps-card p { margin: 0; }
 .ps-card > h1 { padding: var(--inset) var(--inset) 0; color: var(--blue-ink); font-size: 1rem; }
 .ps-card h2, .ps-message h1 {
@@ -35,14 +41,14 @@
   font: 600 clamp(1.1rem, 3.5vw, 1.4rem)/1.4 var(--font-sans);
   outline: 0;
 }
-.ps-card .sp-content { padding: .8rem var(--inset) var(--inset); }
+.ps-card .sp-content { container-type: inline-size; padding: .8rem var(--inset) var(--inset); }
 .ps-card small, .ps-card .ps-hint { color: #536075; font-size: .86rem; }
 .ps-card .ps-hint { margin: 0 0 .5rem; }
 .ps-card .ps-length { display: block; text-align: right; }
 .ps-card textarea, .ps-card select { font-size: 1rem; }
 .ps-card [role="alert"] { color: #932436; }
 .ps-card :is(button, select, textarea):focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-.ps-card button { min-height: 44px; }
+.ps-card button { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .ps-card .sp-actions { padding-top: 1rem; border-top: 1px solid var(--line); }
 .ps-message { display: grid; gap: 1rem; justify-items: start; padding: var(--inset); }
 .ps-message p { color: var(--ink-soft); }
@@ -50,9 +56,56 @@
 .ps-review li { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: .75rem; }
 .ps-review li + li { border-top: 1px solid var(--line); margin-top: .85rem; padding-top: .85rem; }
 .ps-review p { margin-top: .25rem; white-space: pre-wrap; }
-@media (max-width: 30rem) {
-  .ps-card .sp-actions button:last-child { flex: 1 1 100%; }
-  .ps-card .sp-actions button.sp-back:last-child { flex: initial; }
-  .ps-card .sp-scale span { padding-block: .65rem; }
-  .ps-card .sp-options label { padding-inline: .6rem; }
+
+/* Size rating grids against the actual space inside the form, including split-screen views. */
+.ps-card .sp-scale {
+  display: grid;
+  grid-template-columns: repeat(var(--columns, 5), minmax(0, 1fr));
+  gap: clamp(4px, 1cqi, 8px);
+}
+.ps-card .sp-scale[data-count="7"] { --columns: 7; }
+.ps-card .sp-scale[data-count="11"] { --columns: 11; }
+.ps-card .sp-scale span { min-height: 46px; height: 100%; }
+.ps-card .sp-scale label, .ps-card .sp-options label { min-width: 0; min-height: 46px; }
+.ps-card .sp-options label { overflow-wrap: anywhere; }
+.ps-card .sp-anchors small { min-width: 0; max-width: 48%; }
+.ps-card .sp-options input { flex-shrink: 0; }
+.ps-card .sp-actions button { min-height: 48px; }
+@container (max-width: 34rem) {
+  .ps-card .sp-scale[data-count="11"] { --columns: 6; }
+}
+@container (max-width: 21rem) {
+  .ps-card .sp-scale[data-count="7"] { --columns: 4; }
+}
+@container (max-width: 17.7rem) {
+  .ps-card .sp-scale[data-count="11"] { --columns: 4; }
+}
+@container (max-width: 14.7rem) {
+  .ps-card .sp-scale[data-count] { --columns: 3; }
+}
+@media (max-width: 40rem) {
+  .public-survey { --gutter: clamp(6px, 2vw, 12px); }
+  .public-survey .ps-card {
+    --inset: clamp(10px, 3.2vw, 20px);
+    border-radius: min(18px, var(--radius-lg));
+  }
+  .ps-card header { padding-block: .55rem; }
+  .ps-card header .sp-logo { max-width: 45%; max-height: 2.6rem; }
+  .ps-card header select { max-width: 50%; margin-left: auto; }
+  .ps-card > h1 { padding-top: .75rem; line-height: 1.4; }
+  .ps-card .sp-content { padding-top: .65rem; gap: .75rem; }
+  .ps-card .sp-visual { line-height: 1.5; }
+  .ps-card .sp-illustration[data-fit="cover"] { max-height: min(35svh, 14rem); }
+  .ps-card .sp-scale span { padding-block: .5rem; }
+  .ps-card .sp-options label { padding-inline: .65rem; }
+  .ps-card .sp-actions { gap: .5rem; margin-top: 0; padding-top: .75rem; }
+  .ps-card .sp-actions button { flex: 1 1 auto; margin: 0; padding: .7rem .75rem; }
+  .ps-card .sp-actions button:last-child { flex-grow: 3; }
+  .ps-card .sp-actions button:nth-child(3) { flex-basis: 100%; }
+  .ps-review li { gap: .5rem; }
+  .ps-review button { font-size: .9rem; }
+}
+@media (max-width: 22rem) {
+  .ps-card .sp-actions button:last-child { flex-basis: 100%; }
+  .ps-review li { grid-template-columns: minmax(0,1fr); justify-items: start; }
 }

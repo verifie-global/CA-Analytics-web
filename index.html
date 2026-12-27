@@ -6,12 +6,6 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0"
     />
-    <link
-      rel="preload"
-      as="style"
-      onload="this.onload=null;this.rel='stylesheet'"
-      href="https://admin.satisfai.cx/static/css/main.6c30b217.css"
-    />
     <style>
       /* Available before the app bundle and its styles arrive. */
       .satisfai-loader {
@@ -36,11 +30,30 @@
     <title>Call Analytics Console</title>
   </head>
   <body>
-    <div id="root">
+    <div id="root"></div>
+    <template id="console-startup">
+      <link
+        rel="preload"
+        as="style"
+        onload="this.onload=null;this.rel='stylesheet'"
+        href="https://admin.satisfai.cx/static/css/main.6c30b217.css"
+      />
       <div class="satisfai-loader satisfai-loader--screen" role="status" aria-label="Loading...">
         <img src="/src/assets/satisfai-eye.svg#loading" alt="" width="172" height="153" />
       </div>
-    </div>
+    </template>
+    <script>
+      // Keep console assets inert on public links, even before the first paint.
+      const startup = document.getElementById("console-startup");
+      if (location.hash.startsWith("#survey=")) {
+        document.documentElement.classList.add("survey-entry");
+        document.title = "Survey";
+      } else {
+        document.head.append(startup.content.querySelector("link"));
+        document.getElementById("root").append(startup.content);
+      }
+      startup.remove();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
   </html>
