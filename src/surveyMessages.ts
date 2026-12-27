@@ -1,6 +1,7 @@
 import type { LocaleCode } from "./types";
 
 const messages = {
+  imports: ["Import Monitor", "Ներմուծման մոնիտորինգ", "Мониторинг импорта"],
   analytics: ["Analytics", "Վերլուծություն", "Аналитика"],
   design: ["Design", "Կազմել", "Конструктор"],
   collection: ["Links & results", "Հղումներ և արդյունքներ", "Ссылки и результаты"],
