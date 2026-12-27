@@ -267,6 +267,50 @@ describe("Survey campaigns", () => {
     expect(writes()).toEqual([]);
   });
 
+  it("confirms the company's custom push name but starts with the exact versioned route", async () => {
+    await open();
+    const provider = "custom:7:123456781234123412341234567890ab";
+    const c = { ...draft, channel: "push" as const };
+    const routes = { pushReady: true, pushProviders: ["Infobip", provider], defaultPushProvider: provider,
+      defaultSmsProvider: "Dexatel", providerLabels: { [provider]: "Mobile banking", Infobip: "Fake" } };
+    const running = { ...c, status: "running" as const, deliveryProvider: provider };
+    api.mockResolvedValueOnce({ ...page([c]), ...routes }).mockResolvedValueOnce({ ...detail(c), ...routes })
+      .mockResolvedValueOnce(running).mockResolvedValueOnce({ ...detail(running), ...routes });
+    click("Campaigns");
+    fireEvent.click(await screen.findByRole("button", { name: c.name }));
+    const select = await screen.findByRole("combobox", { name: "Delivery provider" }) as HTMLSelectElement;
+    expect(select.value).toBe(provider);
+    expect(select.selectedOptions[0].textContent).toBe("Custom API · Mobile banking");
+    expect(screen.getByRole("option", { name: "Infobip" })).toBeTruthy();
+    click("Start campaign");
+    expect(screen.getByText(/agreed to receive/).textContent).toContain("Custom API · Mobile banking");
+    expect(screen.getByText(/agreed to receive/).textContent).not.toContain(provider);
+    expect(writes()).toEqual([]);
+    confirm("Start campaign");
+    await screen.findByRole("button", { name: "Pause" });
+    expect(screen.getByText("Custom API · Mobile banking")).toBeTruthy();
+    expect(writes()).toEqual([{ url: root + "/" + c.id + "/start", version: 2, confirmed: true,
+      startsAt: null, provider }]);
+  });
+
+  it("never substitutes a new revision or its name for a paused custom route", async () => {
+    await open();
+    const id = "123456781234123412341234567890ab";
+    const next = "custom:8:" + id;
+    const c = { ...draft, channel: "sms" as const, status: "paused" as const, deliveryProvider: "custom:7:" + id };
+    const routes = { smsReady: true, smsProviders: [next], defaultSmsProvider: next,
+      providerLabels: { [next]: "New settings" } };
+    api.mockResolvedValueOnce({ ...page([c]), ...routes }).mockResolvedValueOnce({ ...detail(c), ...routes });
+    click("Campaigns");
+    await screen.findByText(/Custom API · Unavailable/);
+    click(c.name);
+    await screen.findByText(/This provider is unavailable/);
+    expect(screen.getByText("Custom API · Unavailable")).toBeTruthy();
+    expect(screen.queryByText(/New settings/)).toBeNull();
+    expect(button("Resume").hasAttribute("disabled")).toBe(true);
+    expect(writes()).toEqual([]);
+  });
+
   it("names a single push provider before confirmation without offering an SMS route", async () => {
     await open();
     const c = { ...draft, channel: "push" as const };

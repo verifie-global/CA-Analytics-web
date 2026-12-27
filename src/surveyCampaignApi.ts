@@ -6,12 +6,19 @@ export type Channel = typeof channels[number];
 export type Integrations = {
   mailReady: boolean; smsReady: boolean; pushReady: boolean; s3Ready: boolean;
   smsProviders?: string[]; pushProviders?: string[]; defaultSmsProvider?: string | null;
+  defaultPushProvider?: string | null; providerLabels?: Record<string, string>;
 };
 export function providerNames(config: Integrations, channel: Channel) {
   if (!canDeliver(config, channel)) return [];
   return channel === "sms" ? config.smsProviders ?? [] : channel === "push" ? config.pushProviders ?? [] : [];
 }
-export function providerLabel(name: string) {
+export function providerLabel(name: string, config: Integrations, locale: LocaleCode) {
+  if (name.startsWith("custom:")) {
+    const prefix = { en: "Custom API", hy: "Անհատական API", ru: "Собственный API" }[locale];
+    // A removed route or an older revision has no current label. Never reuse the new revision's name.
+    const label = config.providerLabels?.[name]?.trim();
+    return prefix + " · " + (label || { en: "Unavailable", hy: "Անհասանելի", ru: "Недоступен" }[locale]);
+  }
   return name === "NikitaMobile" ? "Nikita Mobile" : name;
 }
 export const destination = { email: "email", sms: "phone", push: "customerId" } as const;

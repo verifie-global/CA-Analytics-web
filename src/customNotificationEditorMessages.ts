@@ -1,0 +1,105 @@
+import type { LocaleCode } from "./types";
+
+const messages = {
+  connection: ["Connection", "Կապ", "Подключение"],
+  name: ["Integration name", "Ինտեգրման անուն", "Название интеграции"],
+  channel: ["Channel", "Ալիք", "Канал"],
+  push: ["Push notification", "Push ծանուցում", "Пуш-уведомление"],
+  environment: ["Environment", "Միջավայր", "Среда"],
+  sandbox: ["Sandbox", "Փորձնական", "Тестовая"],
+  production: ["Production", "Արտադրական", "Рабочая"],
+  endpoint: ["Endpoint URL", "API հասցե", "Адрес API"],
+  secureEndpoint: [
+    "Use a public HTTPS address without credentials, query parameters or a fragment.",
+    "Նշեք հանրային HTTPS հասցե՝ առանց մուտքային տվյալների, հարցման պարամետրերի կամ հատվածի։",
+    "Укажите публичный адрес HTTPS без учётных данных, параметров запроса и фрагмента.",
+  ],
+  method: ["Method", "Մեթոդ", "Метод"],
+  timeout: ["Timeout (seconds)", "Սպասման ժամանակը (վրկ)", "Тайм-аут (секунды)"],
+  sender: ["Sender ID", "Ուղարկողի ID", "Идентификатор отправителя"],
+  optional: ["Optional", "Ոչ պարտադիր", "Необязательно"],
+  credentials: ["Authentication & headers", "Նույնականացում և վերնագրեր", "Аутентификация и заголовки"],
+  auth: ["Authentication", "Նույնականացում", "Аутентификация"],
+  none: ["None", "Առանց նույնականացման", "Нет"],
+  apiKey: ["API key", "API բանալի", "Ключ API"],
+  bearer: ["Bearer token", "Bearer տոկեն", "Токен Bearer"],
+  basic: ["Basic authentication", "Հիմնական նույնականացում", "Базовая аутентификация"],
+  headerName: ["Header name", "Վերնագրի անուն", "Имя заголовка"],
+  headerValue: ["Header value", "Վերնագրի արժեք", "Значение заголовка"],
+  username: ["Username", "Օգտանուն", "Имя пользователя"],
+  password: ["Password", "Գաղտնաբառ", "Пароль"],
+  addHeader: ["Add header", "Ավելացնել վերնագիր", "Добавить заголовок"],
+  removeHeader: ["Remove header", "Հեռացնել վերնագիրը", "Удалить заголовок"],
+  stored: ["Saved securely", "Պահված է ապահով", "Сохранено в зашифрованном виде"],
+  keep: ["Leave blank to keep saved value", "Դատարկ թողեք՝ պահված արժեքը պահպանելու համար", "Оставьте пустым, чтобы сохранить значение"],
+  secrets: [
+    "Put credentials in these fields only. Header values are encrypted and hidden in previews.",
+    "Մուտքային տվյալները նշեք միայն այս դաշտերում։ Վերնագրերի արժեքները գաղտնագրվում են և չեն երևում նախադիտման մեջ։",
+    "Вводите учётные данные только здесь. Значения заголовков шифруются и скрыты в предпросмотре.",
+  ],
+  body: ["Request body", "Հարցման մարմին", "Тело запроса"],
+  format: ["Format JSON", "Ձևաչափել JSON-ը", "Форматировать JSON"],
+  template: ["JSON template", "JSON ձևանմուշ", "Шаблон JSON"],
+  sample: ["Request preview", "Հարցման նախադիտում", "Предпросмотр запроса"],
+  invite: ["Invitation", "Հրավեր", "Приглашение"],
+  reminder: ["Reminder", "Հիշեցում", "Напоминание"],
+  kind: ["Message type", "Հաղորդագրության տեսակ", "Тип сообщения"],
+  insert: ["Insert a variable", "Տեղադրել փոփոխական", "Вставить переменную"],
+  local: [
+    "Preview uses sample data. No request is sent.",
+    "Նախադիտումն օգտագործում է օրինակային տվյալներ։ Հարցում չի ուղարկվում։",
+    "Для предпросмотра используются тестовые данные. Запрос не отправляется.",
+  ],
+  badJson: ["Enter a valid JSON object.", "Մուտքագրեք վավեր JSON օբյեկտ։", "Введите корректный объект JSON."],
+  badToken: [
+    "Use the listed variables inside JSON string values only.",
+    "Նշված փոփոխականներն օգտագործեք միայն JSON տողային արժեքներում։",
+    "Используйте перечисленные переменные только в строковых значениях JSON.",
+  ],
+  missing: ["Required variables", "Պարտադիր փոփոխականներ", "Обязательные переменные"],
+  missingSender: ["Enter a sender ID for {{senderId}}.", "Նշեք ուղարկողի ID-ն {{senderId}}-ի համար։", "Укажите идентификатор отправителя для {{senderId}}."],
+  response: ["Response mapping", "Պատասխանի դաշտեր", "Обработка ответа"],
+  accepted: ["Accepted HTTP statuses", "Ընդունելի HTTP կոդեր", "Допустимые коды HTTP"],
+  successPath: ["Success field", "Հաջողության դաշտ", "Поле успеха"],
+  successValue: ["Expected value", "Ակնկալվող արժեք", "Ожидаемое значение"],
+  idPath: ["Message ID field", "Հաղորդագրության ID-ի դաշտ", "Поле идентификатора сообщения"],
+  errorPath: ["Error field", "Սխալի դաշտ", "Поле ошибки"],
+  mapping: [
+    "Enter case-sensitive paths such as $.result.status or $.items[0].id. A configured ID must be present and a reported error takes priority.",
+    "Նշեք մեծատառերն ու փոքրատառերը հաշվի առնող ուղիներ, օրինակ՝ $.result.status կամ $.items[0].id։ Եթե նշվել է ID-ի դաշտ, այն պետք է լրացված լինի։ Սխալն ունի առաջնահերթություն։",
+    "Укажите пути с учётом регистра, например $.result.status или $.items[0].id. Если задан путь к ID, ответ должен содержать ID. Сообщение об ошибке имеет приоритет.",
+  ],
+  simulation: ["Check a sample response", "Ստուգել պատասխանի օրինակը", "Проверить пример ответа"],
+  status: ["HTTP status", "HTTP կոդ", "Код HTTP"],
+  example: ["Sample JSON response", "JSON պատասխանի օրինակ", "Пример ответа JSON"],
+  synthetic: [
+    "Use synthetic data only. CallAnalytics checks this example without contacting the provider.",
+    "Օգտագործեք միայն փորձնական տվյալներ։ CallAnalytics-ը ստուգում է օրինակը՝ առանց մատակարարին դիմելու։",
+    "Используйте только тестовые данные. CallAnalytics проверит пример без обращения к провайдеру.",
+  ],
+  responseMatch: ["Accepted by these rules", "Ընդունվում է այս կանոններով", "Ответ соответствует правилам"],
+  invalidStatuses: [
+    "Enter up to 10 unique HTTP codes from 200 to 299, separated by commas.",
+    "Նշեք առավելագույնը 10 տարբեր HTTP կոդ՝ 200-ից 299-ը՝ բաժանված ստորակետերով։",
+    "Укажите до 10 разных кодов HTTP от 200 до 299 через запятую.",
+  ],
+  mismatch: ["Response does not meet these rules.", "Պատասխանը չի համապատասխանում այս կանոններին։", "Ответ не соответствует правилам."],
+  simulate: ["Check response", "Ստուգել պատասխանը", "Проверить ответ"],
+  newCredentials: [
+    "Re-enter the credentials and header values after changing the connection or authentication.",
+    "Կապը կամ նույնականացման կարգավորումները փոխելուց հետո նորից մուտքագրեք մուտքային տվյալները և վերնագրերի արժեքները։",
+    "После изменения подключения или способа входа заново введите учётные данные и значения заголовков.",
+  ],
+  channelHint: [
+    "Changing the channel resets the JSON template.",
+    "Ալիքը փոխելիս JSON ձևանմուշը վերակայվում է։",
+    "При смене канала шаблон JSON будет сброшен.",
+  ],
+} satisfies Record<string, [string, string, string]>;
+
+export type NotificationEditorKey = keyof typeof messages;
+
+export function notificationEditorMessages(locale: LocaleCode) {
+  const index = locale === "hy" ? 1 : locale === "ru" ? 2 : 0;
+  return (key: NotificationEditorKey) => messages[key][index];
+}
