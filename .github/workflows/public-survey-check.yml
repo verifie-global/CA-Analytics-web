@@ -20,5 +20,7 @@ jobs:
       - run: npm run build
       - name: Check rendered survey on seven screen sizes with synthetic transactions
         run: |
-          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright-core@1.55.0
-          node public-survey-check.mjs
+          mkdir -p "$RUNNER_TEMP/survey-check"
+          cp public-survey-check.mjs "$RUNNER_TEMP/survey-check/"
+          npm install --prefix "$RUNNER_TEMP/survey-check" --ignore-scripts --no-audit --no-fund playwright-core@1.55.0
+          node "$RUNNER_TEMP/survey-check/public-survey-check.mjs"
