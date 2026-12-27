@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { useI18n } from "./i18n";
+import { useStudioConfirm } from "./useStudioConfirm";
 import { permits } from "./permissions";
 import { PublicationBadge } from "./PublicationBadge";
 import { surveyMessages, type SurveyText } from "./surveyMessages";
@@ -13,6 +14,7 @@ import "./surveys.css";
 
 const SurveyLinkManagement = lazy(() => import("./SurveyLinkManagement"));
 const SurveyDesigner = lazy(() => import("./SurveyDesigner"));
+const SharedSources = lazy(() => import("./NpsIntegrations").then(m => ({ default: m.NpsIntegrations })));
 const SurveyImportMonitor = lazy(() => import("./SurveyImportMonitor"));
 const SurveyAnalyticsPanel = lazy(() => import("./SurveyAnalyticsPanel"));
 const SurveyCollection = lazy(() => import("./SurveyCollection").then(m => ({ default: m.SurveyCollection })));
@@ -166,9 +168,23 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
   const manageLinks = collectionMessages(locale)("viewAllLinks");
   const [session] = useState(settings);
   const monitor = permits(session, "surveyCampaigns");
-  const [panel, setPanel] = useState<"list" | "analytics" | "imports">(() => {
+  const { discard, dialog } = useStudioConfirm();
+  const sourceDirty = useRef(false);
+  const [savingSource, setSavingSource] = useState(false);
+  function markSource(value: boolean) {
+    sourceDirty.current = value;
+    onDirtyChange?.(value);
+  }
+  useEffect(() => {
+    const leave = (event: BeforeUnloadEvent) => {
+      if (sourceDirty.current) { event.preventDefault(); event.returnValue = ""; }
+    };
+    window.addEventListener("beforeunload", leave);
+    return () => window.removeEventListener("beforeunload", leave);
+  }, []);
+  const [panel, setPanel] = useState<"list" | "analytics" | "imports" | "sources">(() => {
     const tab = new URLSearchParams(window.location.search).get("tab");
-    return tab === "analytics" || (monitor && tab === "imports") ? tab : "list";
+    return tab === "analytics" || (monitor && (tab === "imports" || tab === "sources")) ? tab : "list";
   });
   const unauthorized = useRef(onUnauthorized);
   unauthorized.current = onUnauthorized;
@@ -219,12 +235,19 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
     setNotice(undefined);
     setFilter({ ...filter, ...next });
   }
-  function showPanel(next: typeof panel) {
+  function showPanel(next: typeof panel, after?: () => void) {
+    if (savingSource || (next === "sources" && panel === next)) return;
+    discard(sourceDirty.current, () => {
+      selectPanel(next);
+      after?.();
+    });
+  }
+  function selectPanel(next: typeof panel) {
     const url = new URL(window.location.href);
     if (url.searchParams.get("tab") === "analytics" && next !== "analytics") {
       for (const key of ["from", "to"]) url.searchParams.delete(key);
     }
-    if (next === "imports") url.searchParams.set("tab", next);
+    if (next === "imports" || next === "sources") url.searchParams.set("tab", next);
     else if (url.searchParams.get("tab") !== next) url.searchParams.delete("tab");
     window.history.replaceState(window.history.state, "", url);
     setData(undefined);
@@ -232,8 +255,7 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
     setPanel(next);
   }
   function showList(status: SurveyFilter["status"]) {
-    showPanel("list");
-    change({ status, page: panel !== "list" && filter.status === status ? filter.page : 1 });
+    showPanel("list", () => change({ status, page: panel !== "list" && filter.status === status ? filter.page : 1 }));
   }
   function clearSearch() {
     setSearch("");
@@ -276,16 +298,24 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
         {write && data && !emptyActive && create}
       </div>}
     </header>
+    {dialog}
     <nav className="ac-tabs" aria-label={t("title")}>
       {(["draft", "archived"] as const).map(status =>
-        <button key={status} aria-current={panel === "list" && status === filter.status ? "page" : undefined}
+        <button key={status} disabled={savingSource} aria-current={panel === "list" && status === filter.status ? "page" : undefined}
           onClick={() => showList(status)}>{t(status === "draft" ? "active" : "archived")}</button>)}
-      <button aria-current={panel === "analytics" ? "page" : undefined}
+      <button disabled={savingSource} aria-current={panel === "analytics" ? "page" : undefined}
         onClick={() => showPanel("analytics")}>{t("analytics")}</button>
-      {monitor && <button aria-current={panel === "imports" ? "page" : undefined}
+      {monitor && <button disabled={savingSource} aria-current={panel === "sources" ? "page" : undefined}
+        onClick={() => showPanel("sources")}>{t("importSources")}</button>}
+      {monitor && <button disabled={savingSource} aria-current={panel === "imports" ? "page" : undefined}
         onClick={() => showPanel("imports")}>{t("imports")}</button>}
     </nav>
-    {panel === "imports" && monitor ? <Suspense fallback={<p role="status">{t("loading")}</p>}>
+    {panel === "sources" && monitor ? <Suspense fallback={<p role="status">{t("loading")}</p>}>
+      <div className="sc-dialog sc-campaign sv-shared-sources">
+        <SharedSources settings={session} onUnauthorized={onUnauthorized} onDirty={markSource} onSaving={setSavingSource}
+          write={write && permits(session, "surveyCampaigns", "write") && !!session.userId && !session.apiToken} />
+      </div>
+    </Suspense> : panel === "imports" && monitor ? <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <SurveyImportMonitor settings={session} onUnauthorized={onUnauthorized} />
     </Suspense> : panel === "analytics" ? <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <SurveyAnalyticsPanel settings={session} onUnauthorized={onUnauthorized} />

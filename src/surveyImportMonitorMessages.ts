@@ -47,9 +47,9 @@ const messages = {
   sources: ["Sources with errors", "Սխալներով աղբյուրներ", "Источники с ошибками"],
   empty: ["No files imported yet", "Դեռ ներմուծված ֆայլեր չկան", "Файлы ещё не импортированы"],
   setup: [
-    "Configure a server folder or S3 under Links & results → Campaigns → Import sources.",
-    "Կարգավորեք սերվերի պանակը կամ S3-ը «Հղումներ և արդյունքներ» → «Արշավներ» → «Ներմուծման աղբյուրներ» բաժնում։",
-    "Настройте папку сервера или S3 в «Ссылки и результаты» → «Кампании» → «Источники импорта».",
+    "Use Import Sources to connect one server folder or S3 location to multiple surveys.",
+    "«Ներմուծման աղբյուրներ» բաժնում մեկ սերվերային պանակ կամ S3 հասցե կապեք մի քանի հարցման հետ։",
+    "В разделе «Источники импорта» подключите одну папку сервера или S3 для нескольких опросов.",
   ],
   noRows: ["No matching rows", "Համապատասխան տողեր չկան", "Нет подходящих строк"],
   noRecords: ["No row details recorded.", "Տողերի տվյալներ չեն գրանցվել։", "Сведения о строках не записаны."],
@@ -98,7 +98,8 @@ export function useMonitorText() {
     switch (code) {
       case "created": return t("accepted");
       case "invalid": case "provider": case "duplicate": case "changed": case "unavailable": return t(code);
-      case "unknownRoute": case "quarantined": return nps(code);
+      case "unknownRoute": case "quarantined":
+      case "unmappedService": case "unmappedMethod": case "missingMethod": return nps(code);
       case "ok": case "unauthorized": case "limit": case "stale": case "rejected": return source(code);
       case "csv": case "columns": case "header": case "size": case "name": case "empty": case "email": case "phone":
       case "language": case "customerId": case "channel": case "sent": case "sending": case "pending":

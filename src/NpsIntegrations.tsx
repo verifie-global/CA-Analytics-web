@@ -13,10 +13,14 @@ import {
   type Integration, type Method, type NpsData, type Route, type Credentials,
 } from "./npsIntegrationApi";
 import type { AppSettings } from "./types";
+import "./surveyCollection.css";
+import "./surveyCampaign.css";
+import "./surveyImportSources.css";
 import "./npsIntegrations.css";
 
 type Props = {
-  settings: AppSettings; write: boolean; onBack: () => void; onImported: () => void;
+  settings: AppSettings; write: boolean; onBack?: () => void; onImported?: () => void;
+  onSaving?: (busy: boolean) => void;
   onDirty?: (value: boolean) => void; onUnauthorized?: () => void;
 };
 type Operation = "load" | "save" | "rotate" | "revoke" | "scan";
@@ -28,7 +32,8 @@ function useText() {
   const t = npsMessages(locale), source = importMessages(locale), campaign = campaignMessages(locale);
   function status(code: string) {
     switch (code) {
-      case "unknownRoute": case "quarantined": return t(code);
+      case "unknownRoute": case "quarantined":
+      case "unmappedService": case "unmappedMethod": case "missingMethod": return t(code);
       case "stale": case "invalid": case "ok": case "duplicate": case "provider": case "limit":
       case "unauthorized": case "unavailable": case "changed": case "taken": case "saved": case "revoked":
         return source(code);
@@ -98,11 +103,14 @@ function History({ data }: { data: NpsData }) {
                 <dl>{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
               </details>}
             </div>
-            <span className="sc-badge" data-status={entry.status === "created" ? "sent" :
+            {entry.status === "skipped" ? <div>
+              <span className="sc-badge" data-status="skipped">{source("skipped")}</span>
+              <small>{status(entry.code)}</small>
+            </div> : <span className="sc-badge" data-status={entry.status === "created" ? "sent" :
               entry.status === "rejected" ? "failed" : undefined}>
               {entry.status === "created" ? source("started") : entry.status === "rejected" ?
                 source("rejected") + " · " + status(entry.code) : status(entry.status)}
-            </span>
+            </span>}
           </li>;
         })}
       </ul>}
@@ -187,7 +195,7 @@ function Routing({ routes, data, update }: {
   </section>;
 }
 
-export function NpsIntegrations({ settings, write, onBack, onDirty, onImported, onUnauthorized }: Props) {
+export function NpsIntegrations({ settings, write, onBack, onDirty, onImported, onUnauthorized, onSaving }: Props) {
   const { t, source, campaign, common, status, formatNumber } = useText();
   const { ask, discard, dialog } = useStudioConfirm();
   const [data, setData] = useState<NpsData>();
@@ -237,6 +245,7 @@ export function NpsIntegrations({ settings, write, onBack, onDirty, onImported, 
     const { signal } = controller;
     active.current = controller;
     setBusy(true);
+    if (action !== "load") onSaving?.(true);
     clear();
     const api = npsApi(settings, signal);
     try {
@@ -248,7 +257,7 @@ export function NpsIntegrations({ settings, write, onBack, onDirty, onImported, 
         const result = await api.scan(saved);
         if (signal.aborted) return;
         setScan(result);
-        if (result.created > 0) onImported();
+        if (result.created > 0) onImported?.();
       } else if (action === "rotate" && saved) {
         const pair = await api.rotate(saved);
         if (signal.aborted) return;
@@ -282,6 +291,7 @@ export function NpsIntegrations({ settings, write, onBack, onDirty, onImported, 
       if (active.current === controller) {
         active.current = null;
         setBusy(false);
+        onSaving?.(false);
       }
     }
   }
@@ -305,16 +315,16 @@ export function NpsIntegrations({ settings, write, onBack, onDirty, onImported, 
   return <section className="sc-import sc-stack nps-integrations" data-i18n-skip>
     <div className="sc-row">
       <div className="sv-actions">
-        <button type="button" className="small-button secondary-button" disabled={frozen}
-          onClick={() => discard(dirty, onBack)}>← {source("title")}</button>
-        <h3>{t("title")}</h3>
+        {onBack && <button type="button" className="small-button secondary-button" disabled={frozen}
+          onClick={() => discard(dirty, onBack)}>← {source("title")}</button>}
+        <h3>{onBack ? t("title") : common("importSources")}</h3>
       </div>
       <div className="sv-actions">
         <button type="button" className="small-button secondary-button" disabled={frozen}
           onClick={() => discard(dirty, () => void run("load"))}>{common("refresh")}</button>
         {write && data && <button type="button" className="small-button" disabled={frozen || (!!draft && !saved)}
           onClick={() => discard(dirty, () => { const next = newIntegration(); choose(next.id, next); })}>
-          {t("add")}
+          {onBack ? t("add") : source("add")}
         </button>}
       </div>
     </div>
@@ -421,7 +431,7 @@ export function NpsIntegrations({ settings, write, onBack, onDirty, onImported, 
             </button>}
           </>}
         </div>}
-      </> : <small>{t("empty")}</small>}
+      </> : <small>{onBack ? t("empty") : source("empty")}</small>}
       {(!current || partner) && <Guide base={settings.baseUrl} partner/>}
       {(!current || !partner) && <Guide base={settings.baseUrl} partner={false}/>}
       <History data={data}/>
