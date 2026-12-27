@@ -12,7 +12,7 @@ import "./surveyImportSources.css";
 
 type Props = {
   settings: AppSettings; surveyId: string; surveyVersion: number; write: boolean;
-  onUnauthorized?: () => void; onImported: () => void; onDirty?: (value: boolean) => void;
+  onUnauthorized?: () => void; onImported: () => void; onDirty?: (value: boolean) => void; onBack?: () => void;
 };
 type Operation = "load" | "save" | "scan" | "rotate" | "revoke";
 const examples = { email: "alex@example.invalid", sms: "+12025550123", push: "000123" };
@@ -27,7 +27,8 @@ function reason(code: unknown): ImportText {
 }
 function validFolder(value: string) {
   return value === "" || value.length <= 240 && value.split("/").every(segment =>
-    /^[A-Za-z0-9_.-]+$/.test(segment) && segment !== "." && segment !== "..");
+    /^[A-Za-z0-9_ .-]+$/.test(segment) && segment.trim() === segment && !segment.endsWith(".") &&
+    !/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(segment.split(".")[0].trimEnd()));
 }
 
 function PartnerInstructions({ source, settings }: { source: Feed; settings: AppSettings }) {
@@ -93,7 +94,7 @@ export function SurveyImportSources(props: Props) {
   return <SourceWorkspace key={JSON.stringify(session)} {...props} write={write && !settings.apiToken}/>;
 }
 
-function SourceWorkspace({ settings, surveyId, surveyVersion, write, onUnauthorized, onImported, onDirty }: Props) {
+function SourceWorkspace({ settings, surveyId, surveyVersion, write, onUnauthorized, onImported, onDirty, onBack }: Props) {
   const { locale, formatNumber } = useI18n();
   const t = importMessages(locale);
   const campaign = campaignMessages(locale);
@@ -196,7 +197,11 @@ function SourceWorkspace({ settings, surveyId, surveyVersion, write, onUnauthori
   const creating = !saved && !!edited;
   return <section className="sc-stack sc-import" data-i18n-skip>
     <div className="sc-row">
-      <h3>{t("title")} · v{surveyVersion}</h3>
+      <div className="sv-actions">
+        {onBack && <button type="button" className="small-button secondary-button" disabled={busy}
+          onClick={onBack}>← {campaign("goBack")}</button>}
+        <h3>{t("title")} · v{surveyVersion}</h3>
+      </div>
       <div className="sv-actions">
         <button type="button" className="small-button secondary-button" disabled={busy || !!key}
           onClick={() => discard(dirty, () => void run("load"))}>{common("refresh")}</button>
