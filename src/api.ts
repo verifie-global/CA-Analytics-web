@@ -3126,6 +3126,8 @@ export async function fetchCompanyAgents(settings: AppSettings) {
   const payload = await request<unknown>(
     settings,
     `/api/companies/${settings.companyId}/agents`,
+    undefined,
+    new URLSearchParams({ directoryOnly: "true" }),
   );
   const record = asRecord(payload);
   return asArray(record.items ?? record.agents ?? payload).map(normalizeAgent);
