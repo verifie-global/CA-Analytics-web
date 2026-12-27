@@ -16,7 +16,7 @@ async function mount(grant?: "read" | "write") {
     userId: grant ? 2 : 1, userRole: grant ? "User" : "Admin", permissions: grant ? { users: grant } : undefined,
   };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) =>
-    Response.json(String(input).endsWith("/users") ? users : [])));
+    Response.json(String(input).endsWith("/users") ? users : [{ id: 42, name: "Anna", externalId: "ext-42" }])));
   render(<I18nProvider><UserManagementPage settings={settings} onUnauthorized={vi.fn()} /></I18nProvider>);
   await screen.findByText("Alex Smith");
 }
@@ -63,4 +63,14 @@ it("keeps the user list visible without mutation controls for read-only access",
   expect(screen.getByRole("cell", { name: /Alex Smith.*alex@example\.test/ })).toBeTruthy();
   expect(screen.queryByRole("columnheader", { name: "Actions" })).toBeNull();
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("requests only directory fields and makes them available for assignment", async () => {
+  await mount();
+  const paths = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+  expect(paths.filter(path => path.includes("/agents"))).toEqual([
+    "https://example.test/api/companies/8/agents?directoryOnly=true",
+  ]);
+  fireEvent.click(row(/Alex Smith/).getByRole("button", { name: "Edit" }));
+  expect(screen.getByRole("checkbox", { name: /Anna.*ext-42/ })).toBeTruthy();
 });
