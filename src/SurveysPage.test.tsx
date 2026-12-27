@@ -39,6 +39,50 @@ describe("Survey workspace", () => {
     summary: { total: 1, active: 1, expired: 0, submitted: 0, revoked: 0 },
   };
 
+  it("separates the Active tab from published, draft and edited versions", async () => {
+    const items = [
+      { ...survey, publicationStatus: "published", publishedVersion: 3 },
+      { ...survey, id: "edited", name: "Follow-up", publicationStatus: "unpublishedChanges", publishedVersion: 2 },
+      { ...survey, id: "new", name: "Feedback", publicationStatus: "draft", publishedVersion: null },
+    ];
+    api.mockResolvedValueOnce({ items, total: 3 }).mockResolvedValueOnce({
+      items: [{ ...survey, status: "archived", publicationStatus: "archived" }], total: 1,
+    });
+    render(<SurveysPage {...props} />);
+    await screen.findByRole("columnheader", { name: "Publication status" });
+    expect(button("Active").getAttribute("aria-current")).toBe("page");
+    expect(screen.queryByRole("button", { name: "Drafts" })).toBeNull();
+    expect(within(screen.getByRole("row", { name: /Counter service/ })).getByText("Published")).toBeTruthy();
+    expect(within(screen.getByRole("row", { name: /Follow-up/ })).getByText("Unpublished changes")).toBeTruthy();
+    expect(within(screen.getByRole("row", { name: /Feedback/ })).getByText("Draft")).toBeTruthy();
+    click("Follow-up");
+    const details = within(screen.getByRole("dialog"));
+    expect(details.getByText("v3")).toBeTruthy();
+    expect(details.getByText("v2")).toBeTruthy();
+    click("Close");
+    click("Archived");
+    await screen.findByRole("button", { name: "Restore" });
+    expect(within(screen.getByRole("table")).getByText("Archived")).toBeTruthy();
+    expect(mutations()).toEqual([]);
+  });
+
+  it("refreshes the publication status when returning from Links & results", async () => {
+    const draft = { ...survey, publicationStatus: "draft" };
+    const updated = { ...survey, publicationStatus: "published", publishedVersion: survey.version };
+    api.mockImplementation(async (_settings, url) => {
+      if (url === root) return { items: [api.mock.calls.filter(call => call[1] === root).length === 1 ? draft : updated], total: 1 };
+      if (url.endsWith("/design")) return { survey: draft, questions: [] };
+      if (url.endsWith("/translations")) return { version: draft.version, translations: {}, stale: false };
+      return { items: [], total: 0 };
+    });
+    render(<SurveysPage {...props} />);
+    await screen.findByText("Draft");
+    click("Links & results");
+    await screen.findByRole("dialog", {}, { timeout: 8000 });
+    fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+    expect(await screen.findByText("Published")).toBeTruthy();
+  });
+
   it("opens the selected row directly for readers and returns to its filtered list", async () => {
     const second = { ...survey, id: "bc8afcc0-aaaa-4000-bbbb-111111111111", name: "Counter follow-up" };
     const list = { items: [survey, second], total: 2 };
@@ -88,7 +132,7 @@ describe("Survey workspace", () => {
     await screen.findByRole("button", { name: "Revoke 01234567" }, { timeout: 8000 });
     rerender(<SurveysPage {...props} settings={{ ...settings, companyId: "25" }} />);
     expect(screen.queryByRole("heading", { name: "Link management" })).toBeNull();
-    await screen.findByText("No drafts yet");
+    await screen.findByText("No active surveys yet");
     expect(mutations()).toEqual([]);
   });
 
@@ -152,7 +196,7 @@ describe("Survey workspace", () => {
     rerender(<SurveysPage {...props} settings={{ ...reader, companyId: "25" }} />);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByText(survey.name)).toBeNull();
-    await screen.findByText("No drafts yet");
+    await screen.findByText("No active surveys yet");
     expect(api.mock.calls.map(call => call[1])).toEqual([root, "/api/companies/25/surveys"]);
   });
 
@@ -182,7 +226,7 @@ describe("Survey workspace", () => {
   it("validates the draft and only submits survey metadata", async () => {
     api.mockResolvedValueOnce(empty).mockResolvedValueOnce(survey).mockResolvedValueOnce(page);
     render(<SurveysPage {...props} />);
-    await screen.findByText("No drafts yet");
+    await screen.findByText("No active surveys yet");
     click("New survey");
     const name = screen.getByLabelText("Survey name");
     expect(name.getAttribute("maxlength")).toBe("160");
@@ -226,7 +270,7 @@ describe("Survey workspace", () => {
       .mockResolvedValueOnce(survey).mockResolvedValueOnce(empty);
     render(<SurveysPage {...props} />);
     if (restoring) {
-      await screen.findByText("No drafts yet");
+      await screen.findByText("No active surveys yet");
       click("Archived");
     }
     await screen.findByText(survey.name);
@@ -236,7 +280,7 @@ describe("Survey workspace", () => {
     expect(mutations()).toEqual([]);
     click(label);
     confirm(label);
-    await screen.findByText(restoring ? "No archived surveys" : "No drafts yet");
+    await screen.findByText(restoring ? "No archived surveys" : "No active surveys yet");
     expect(mutations()).toEqual([[root + "/" + survey.id + "/" + action, "POST", { version: 3 }]]);
   });
 

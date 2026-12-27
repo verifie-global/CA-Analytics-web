@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { useI18n } from "./i18n";
 import { permits } from "./permissions";
+import { PublicationBadge } from "./PublicationBadge";
 import { surveyMessages, type SurveyText } from "./surveyMessages";
 import { collectionMessages } from "./surveyCollectionMessages";
 import {
@@ -62,7 +63,7 @@ function SurveyDialog({ selection, settings, onSuccess, onClose, onDenied }: {
   const editing = mode === "create" || mode === "edit";
   const archive = item?.status === "draft";
   const title = mode === "details" ? "details" : mode === "create" ? "new" :
-    mode === "edit" ? "editDraft" : archive ? "archiveTitle" : "restoreTitle";
+    mode === "edit" ? "editSurvey" : archive ? "archiveTitle" : "restoreTitle";
   const action = mode === "create" ? "save" : mode === "edit" ? "saveChanges" : archive ? "archive" : "restore";
 
   useEffect(() => {
@@ -107,6 +108,11 @@ function SurveyDialog({ selection, settings, onSuccess, onClose, onDenied }: {
       <strong>{item.name}</strong>
       {item.description && <p>{item.description}</p>}
       <dl>
+        <dt>{t("publication")}</dt><dd><PublicationBadge survey={item} /></dd>
+        <dt>{t("savedVersion")}</dt><dd>v{item.version}</dd>
+        {item.publishedVersion != null && <>
+          <dt>{t("publishedVersion")}</dt><dd>v{item.publishedVersion}</dd>
+        </>}
         <dt>{t("language")}</dt><dd>{t(item.defaultLanguage)}</dd>
         <dt>{t("created")}</dt><dd><When value={item.createdAt} /></dd>
         <dt>{t("updated")}</dt><dd><When value={item.updatedAt} /></dd>
@@ -172,7 +178,7 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
   const [managing, setManaging] = useState(false);
   const [linkSurvey, setLinkSurvey] = useState<Survey>();
   const returningTo = useRef<string | null>(null);
-  const drafts = filter.status === "draft";
+  const active = filter.status === "draft";
 
   function denied(status: number) {
     setLinkSurvey(undefined);
@@ -233,6 +239,7 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
   if (linkSurvey) return <Suspense fallback={<p role="status">{t("loading")}</p>}>
     <SurveyLinkManagement settings={session} id={linkSurvey.id} name={linkSurvey.name}
       editable={write && linkSurvey.status === "draft"} onDenied={denied} backTo="surveys"
+      onChanged={() => change({})}
       onBack={() => { returningTo.current = linkSurvey.id; setLinkSurvey(undefined); }} />
   </Suspense>;
 
@@ -242,7 +249,7 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
     onClick={() => setSelection({ mode: "create" })}>
     <Icon name="plus" />{t("new")}
   </button>;
-  const emptyDrafts = drafts && !filter.q && data?.total === 0;
+  const emptyActive = active && !filter.q && data?.total === 0;
   return <section className={managing ? undefined : "layout sv-page"}
     style={managing ? { display: "contents" } : undefined} data-i18n-skip>
     {!managing && <>
@@ -254,13 +261,13 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
       {!analytics && <div className="sv-actions">
         <button className="secondary-button small-button button-with-icon" disabled={loading}
           onClick={() => change({})}><Icon name="refresh" />{t("refresh")}</button>
-        {write && data && !emptyDrafts && create}
+        {write && data && !emptyActive && create}
       </div>}
     </header>
     <nav className="ac-tabs" aria-label={t("title")}>
       {(["draft", "archived"] as const).map(status =>
         <button key={status} aria-current={!analytics && status === filter.status ? "page" : undefined}
-          onClick={() => showList(status)}>{t(status === "draft" ? "drafts" : "archived")}</button>)}
+          onClick={() => showList(status)}>{t(status === "draft" ? "active" : "archived")}</button>)}
       <button aria-current={analytics ? "page" : undefined} onClick={() => {
         setData(undefined);
         setNotice(undefined);
@@ -290,31 +297,34 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
       </button>}
     </div> : loading ? <p role="status">{t("loading")}</p> : null}
     {data && (data.items.length === 0 ? <div className="sv-empty">
-      <span><Icon name={filter.q ? "search" : drafts ? "survey" : "archive"} /></span>
-      <h2>{t(filter.q ? "noMatches" : drafts ? "none" : "emptyArchive")}</h2>
+      <span><Icon name={filter.q ? "search" : active ? "survey" : "archive"} /></span>
+      <h2>{t(filter.q ? "noMatches" : active ? "none" : "emptyArchive")}</h2>
       {filter.q ? <button type="button" className="secondary-button small-button" onClick={clearSearch}>
         {t("clear")}
       </button> : <>
-        <p>{t(drafts ? write ? "noneHelp" : "readOnlyHelp" : "archiveHelp")}</p>
-        {write && drafts && create}
+        <p>{t(active ? write ? "noneHelp" : "readOnlyHelp" : "archiveHelp")}</p>
+        {write && active && create}
       </>}
     </div> : <>
       <table className="sv-table">
         <thead><tr>
-          <th scope="col">{t("survey")}</th><th scope="col">{t("language")}</th>
+          <th scope="col">{t("survey")}</th>
+          <th scope="col">{t("publication")}</th>
+          <th scope="col">{t("language")}</th>
           <th scope="col">{t("updated")}</th>
           <th scope="col">{t("actions")}</th>
         </tr></thead>
         <tbody>{data.items.map(item => <tr key={item.id}>
           <td><button className="sv-name" onClick={() => setSelection({ mode: "details", item })}>{item.name}</button>
             {item.description && <p>{item.description}</p>}</td>
+          <td><PublicationBadge survey={item} /></td>
           <td><span className="sv-language">{t(item.defaultLanguage)}</span></td>
           <td><When value={item.updatedAt} /></td>
           <td><div className="sv-row-actions">
             <div className="sv-actions">
               <button className="secondary-button small-button button-with-icon sv-design-button"
                 onClick={() => setDesignId(item.id)}>
-                <Icon name="design" />{t(write && drafts ? "design" : "questions")}
+                <Icon name="design" />{t(write && active ? "design" : "questions")}
               </button>
               <button className="secondary-button small-button button-with-icon" onClick={() => setCollectionId(item.id)}>
                 <Icon name="results" />{t("collection")}
@@ -330,12 +340,12 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
                 }}>
                 <Icon name="link" />{manageLinks}
               </button>
-              {write && drafts && <button className="secondary-button small-button sv-compact" aria-label={t("edit")}
+              {write && active && <button className="secondary-button small-button sv-compact" aria-label={t("edit")}
                 title={t("edit")} onClick={() => setSelection({ mode: "edit", item })}><Icon name="edit" /></button>}
               {write && <button className="secondary-button small-button sv-compact"
-                title={t(drafts ? "archive" : "restore")} aria-label={t(drafts ? "archive" : "restore")}
+                title={t(active ? "archive" : "restore")} aria-label={t(active ? "archive" : "restore")}
                 onClick={() => setSelection({ mode: "status", item })}>
-                <Icon name={drafts ? "archive" : "restore"} />
+                <Icon name={active ? "archive" : "restore"} />
               </button>}
             </div>
           </div></td>

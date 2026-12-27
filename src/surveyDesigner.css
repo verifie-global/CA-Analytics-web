@@ -46,16 +46,23 @@
 .sd-top, .sd-row, .sd-meta { justify-content: space-between; }
 .sd-top { padding: 1rem 1.3rem; border-bottom: 1px solid var(--line-strong); }
 .sd-name { flex: 1 1 15rem; min-width: 0; }
-.sd-name > span {
-  display: block;
+.sd-heading-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem .65rem;
+  align-items: center;
   margin-bottom: .25rem;
+}
+.sd-heading-meta > .sd-eyebrow {
   color: var(--blue-ink);
   letter-spacing: .075em;
   text-transform: uppercase;
   font: 600 .72rem/1.4 var(--font-sans);
 }
 .sv-page .sd-name h2 { font-size: 1.25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sd-state { color: var(--console-muted); font-size: .82rem; }
+.sd-state { display: block; color: var(--console-muted); font-size: .82rem; }
+.sd-top .sv-actions { max-width: 100%; }
+.sd-release { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .sd-state:empty { display: none; }
 .sd-tools { gap: .3rem; }
 .sd-dialog .sd-tool { height: 2.25rem; width: 2.25rem; padding: .3rem; flex-shrink: 0; border-radius: 9px; }
@@ -157,7 +164,8 @@
   .sd-top { padding: .9rem; }
   .sd-top .sv-actions { width: 100%; }
   .sd-top .sd-tool { margin-left: auto; }
-  .sd-top .sd-state { width: 100%; }
+  .sd-release { flex: 1 1 100%; }
+  .sd-release button { flex: 1 1 auto; min-height: 2.65rem; }
   .sd-body { display: block; flex: none; }
   .sd-sidebar { gap: .75rem; padding: 1rem; border: 0; border-bottom: 1px solid var(--line); }
   .sd-sidebar ol { max-height: 10rem; overflow: auto; }
