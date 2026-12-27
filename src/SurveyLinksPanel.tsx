@@ -5,7 +5,7 @@ import { collectionMessages } from "./surveyCollectionMessages";
 import { surveyMessages } from "./surveyMessages";
 import { publicSurveyApiOrigin } from "./publicSurveyApi";
 import { CollectionData, SurveyTime } from "./SurveyCollectionData";
-import type { CollectionApi, IssuedLink } from "./surveyCollectionApi";
+import { canRevokeLink, type CollectionApi, type IssuedLink } from "./surveyCollectionApi";
 
 type Props = {
   api: CollectionApi; baseUrl: string; editable: boolean; review: boolean; empty: boolean;
@@ -86,7 +86,7 @@ export function SurveyLinksPanel(props: Props) {
               <small>{t(link.submittedAt ? "submitted" : "expires")}</small>
               <SurveyTime value={link.submittedAt ?? link.expiresAt} />
             </div>
-            {props.editable && link.status === "active" && <button className="secondary-button small-button"
+            {props.editable && canRevokeLink(link) && <button className="secondary-button small-button"
               aria-label={t("revoke") + " " + link.id.slice(0, 8)}
               onClick={() => props.revoke(link.id)}>{t("revoke")}</button>}
           </li>)}

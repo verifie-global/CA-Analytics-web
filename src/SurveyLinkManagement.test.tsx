@@ -20,11 +20,13 @@ const active: LinkRow = {
   createdAt: "2026-02-07", expiresAt: "2026-02-14", submittedAt: null,
   channel: "sms", customer: "***22", campaign: "Winter", service: "loan", branch: "North", employee: "4321", transaction: "tx-8",
 };
-const second = { ...active, id: "22222222-1234-1234-1234-123456789abc" };
+const opened: LinkRow = {
+  ...active, id: "22222222-1234-1234-1234-123456789abc", status: "opened", openedAt: "2026-02-08T10:05:00Z",
+};
 const expired: LinkRow = { ...active, id: "33333333-1234-1234-1234-123456789abc", status: "expired" };
 const page: LinkPage = {
-  total: 31, currentVersion: 4, versions: [4, 3], items: [active, second, expired],
-  summary: { total: 31, active: 29, expired: 2, submitted: 0, revoked: 0 },
+  total: 31, currentVersion: 4, versions: [4, 3], items: [active, opened, expired],
+  summary: { total: 31, active: 28, opened: 1, expired: 2, submitted: 0, revoked: 0 },
 };
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const change = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
@@ -74,9 +76,25 @@ describe("Survey link management", () => {
     expect(body(5)).toEqual(expected);
   });
 
-  it("revokes only active links on the current page and only after confirmation", async () => {
+  it("filters opened links separately and allows individual revocation until submission", async () => {
+    await open();
+    expect(screen.getByRole("button", { name: "Active 28" })).toBeTruthy();
+    api.mockResolvedValueOnce({ ...page, items: [opened], total: 1 });
+    click("Opened 1");
+    await screen.findByText("22222222");
+    expect(api.mock.calls[1][3]?.toString()).toBe("page=1&size=25&status=opened");
+    expect(screen.getByRole("button", { name: "Opened 1" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(screen.getByRole("table")).getByText("Opened").getAttribute("data-status")).toBe("opened");
+    click("Revoke 22222222");
+    api.mockResolvedValueOnce({ revoked: 1 });
+    click("Revoke");
+    await screen.findByText("Links revoked · 1");
+    expect(body(2)).toEqual({ ids: [opened.id], confirmed: true });
+  });
+
+  it("revokes active and opened links together only after confirmation", async () => {
     const { onChanged } = await open();
-    fireEvent.click(screen.getByLabelText("Select active links on this page"));
+    fireEvent.click(screen.getByLabelText("Select active and opened links on this page"));
     click("Revoke selected (2)");
     expect(api).toHaveBeenCalledTimes(1);
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
@@ -85,7 +103,7 @@ describe("Survey link management", () => {
     click("Revoke");
     await screen.findByText("Links revoked · 2");
     expect(api.mock.calls[1][1]).toBe(root + "/revoke");
-    expect(body(1)).toEqual({ ids: [active.id, second.id], confirmed: true });
+    expect(body(1)).toEqual({ ids: [active.id, opened.id], confirmed: true });
     expect(onChanged).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/Revoke selected/)).toBeNull();
   });
@@ -107,6 +125,18 @@ describe("Survey link management", () => {
     expect(JSON.stringify(api.mock.calls)).not.toContain(token);
   });
 
+  it("keeps the authorized email intact in the grid and link details", async () => {
+    const email = "branch.visitor+feedback@a-long-subdomain.example.test";
+    const row: LinkRow = { ...opened, channel: "email", customer: email };
+    api.mockResolvedValueOnce({ ...page, items: [row], total: 1 });
+    api.mockResolvedValueOnce({ ...row, delivery: null, answers: null });
+    render(<SurveyLinkManagement settings={settings} id="survey" name="Support" editable
+      onBack={vi.fn()} onDenied={vi.fn()} />);
+    await screen.findByText(email);
+    click("Link details 22222222");
+    expect(await within(screen.getByRole("dialog")).findByText(email)).toBeTruthy();
+  });
+
   it("shows only authorized data, with no write or export controls for readers", async () => {
     const { onBack } = await open({ ...settings, permissions: { surveys: "read" } });
     expect(screen.queryByText("***22")).toBeNull();
@@ -119,7 +149,9 @@ describe("Survey link management", () => {
     click("Link details 11111111");
     await screen.findByText(active.id);
     expect(screen.queryByText("North")).toBeNull();
+    expect(screen.queryByText("***22")).toBeNull();
     expect(screen.queryByText("Hidden answer")).toBeNull();
+    expect(screen.queryByText("First opened")).toBeNull();
     expect(screen.queryByText("Delivery history")).toBeNull();
     click("Close");
     click("Back to links");
@@ -128,10 +160,13 @@ describe("Survey link management", () => {
 
   it("loads delivery history and answers on demand, and forwards access denial", async () => {
     const { onDenied } = await open();
-    api.mockResolvedValueOnce({ ...active, answers: [{ question: "Q", answer: "Great" }],
+    api.mockResolvedValueOnce({ ...active, openedAt: opened.openedAt, submittedAt: "2026-02-09T09:00:00Z",
+      answers: [{ question: "Q", answer: "Great" }],
       delivery: { channel: "sms", campaign: "Winter", status: "sent", provider: "Example" } });
     click("Link details 11111111");
     await screen.findByText("Great");
+    const firstOpened = screen.getByText("First opened");
+    expect(firstOpened.nextElementSibling?.querySelector("time")?.dateTime).toBe(opened.openedAt);
     expect(screen.getByText("Example")).toBeTruthy();
     expect(api.mock.calls[1][1]).toBe(root + "/" + active.id + "/details");
     click("Close");
@@ -147,6 +182,10 @@ describe("Survey link management", () => {
     expect(csv).toContain('"\' =HYPERLINK(""link"")"');
     expect(csv).not.toMatch(/private|North|tx-8/);
     expect(linksCsv([row], false, true)).not.toContain("***22");
+    const exportText = linksCsv([opened, active], false, false);
+    expect(exportText.split("\r\n")[0]).toContain("openedAt");
+    expect(exportText.split("\r\n")[1]).toContain('"2026-02-08T10:05:00Z"');
+    expect(exportText.split("\r\n")[2].endsWith(',""')).toBe(true);
     expect(linkQuery({ branch: "North", service: "loan" }, 1, 25, true, false).toString()).toBe("page=1&size=25&service=loan");
   });
 });

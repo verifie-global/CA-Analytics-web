@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import ReactDOM from "react-dom/client";
 import PublicSurvey from "./PublicSurvey";
-import { publicSurveyApiOrigin } from "./publicSurveyApi";
+import { publicSurveyApiOrigin, recordSurveyOpen } from "./publicSurveyApi";
 import type { Question } from "./surveyDesign";
 
 const token = "a".repeat(43);
@@ -56,8 +56,8 @@ it("uses anonymous POSTs, submits the reviewed path only, and clears the answers
   await screen.findByText("Recommend?");
   const options = { credentials: "omit", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer",
     method: "POST", headers: { "Content-Type": "application/json" } };
-  expect(request).toHaveBeenCalledWith(publicSurveyApiOrigin + "/api/public/surveys/open",
-    expect.objectContaining({ ...options, body: JSON.stringify({ token }) }));
+  expect(request).toHaveBeenCalledWith(publicSurveyApiOrigin + "/api/public/surveys/start",
+    expect.objectContaining({ ...options, headers: { "Content-Type": "text/plain" }, body: token }));
   click("Next");
   expect(screen.getByRole("alert")).toBeTruthy();
   choose("0");
@@ -224,6 +224,57 @@ it("keeps HTML literal and ignores remote, SVG, missing and invalid snapshot art
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+it("waits for a visible questionnaire, records once and tolerates a failed receipt", async () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const request = vi.fn().mockResolvedValueOnce(opened(question("Satisfied?", "yesNo")))
+    .mockRejectedValueOnce(new Error("Receipt unavailable"));
+  vi.stubGlobal("fetch", request);
+  try {
+    render(<PublicSurvey token={token} onOpened={recordSurveyOpen} />);
+    await screen.findByText("Satisfied?");
+    expect(request).toHaveBeenCalledTimes(1);
+    visibility.mockReturnValue("visible");
+    fireEvent(document, new Event("visibilitychange"));
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    expect(request).toHaveBeenLastCalledWith(publicSurveyApiOrigin + "/api/public/surveys/opened",
+      expect.objectContaining({ method: "POST", body: token, credentials: "omit", cache: "no-store",
+        headers: { "Content-Type": "text/plain" }, redirect: "error", referrerPolicy: "no-referrer", keepalive: true }));
+    fireEvent(document, new Event("visibilitychange"));
+    choose("Yes");
+    click("Review answers");
+    expect(screen.getByText("Submit answers")).toBeTruthy();
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally {
+    visibility.mockRestore();
+  }
+});
+
+it("doesn't count an unavailable survey as opened", async () => {
+  const confirm = vi.fn();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response(null, { status: 410 })));
+  render(<PublicSurvey token={token} onOpened={confirm} />);
+  await screen.findByText("This link is unavailable.");
+  expect(confirm).not.toHaveBeenCalled();
+});
+
+it("handles a legacy API and only accepts WebP images with a matching container header", async () => {
+  const webp = "data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA";
+  const request = vi.fn().mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(Response.json({
+      defaultLanguage: "en", versions: { en: { name: "Feedback", questions: [question("q", "yesNo")] } },
+      images: { art: webp, bad: "data:image/webp;base64," + btoa("RIFF1234WAVEdata") },
+      appearance: { logo: { id: "art", alt: "Company" }, blocks: [
+        { id: "b", anchor: "welcome", kind: "image", image: { id: "bad", alt: "Bad" } },
+      ] },
+    }));
+  vi.stubGlobal("fetch", request);
+  render(<PublicSurvey token={token} />);
+  expect((await screen.findByAltText("Company")).getAttribute("src")).toBe(webp);
+  expect(screen.queryByAltText("Bad")).toBeNull();
+  expect(request).toHaveBeenLastCalledWith(publicSurveyApiOrigin + "/api/public/surveys/open",
+    expect.objectContaining({ body: JSON.stringify({ token }) }));
+});
+
 it("consumes a fragment without mounting the staff console or leaving the token in the address bar", async () => {
   history.replaceState(null, "", "/#survey=" + token);
   const container = document.createElement("div");
@@ -238,14 +289,15 @@ it("consumes a fragment without mounting the staff console or leaving the token 
     }
   });
   observer.observe(container, { childList: true, subtree: true });
-  const request = vi.fn(() => Promise.resolve(opened(question("Resolved?", "yesNo"))));
+  const request = vi.fn((url: string) => Promise.resolve(url.endsWith("/opened")
+    ? new Response(null, { status: 204 }) : opened(question("Resolved?", "yesNo"))));
   vi.stubGlobal("fetch", request);
   try {
     await act(async () => { await import("./main"); });
     await screen.findByText("Resolved?", undefined, { timeout: 5000 });
     expect(location.hash).toBe("");
     expect(loaders).toHaveLength(0);
-    expect(request.mock.calls.length).toBeGreaterThan(0);
+    expect(request.mock.calls.filter(([url]) => url.endsWith("/start"))).toHaveLength(1);
     expect(localStorage.length).toBe(0);
     expect(screen.queryByText("Sign in")).toBeNull();
   } finally {

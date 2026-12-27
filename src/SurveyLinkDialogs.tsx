@@ -46,6 +46,7 @@ function Details({ row, data, campaigns, responses }: {
   const c = collectionMessages(locale);
   const campaign = campaignMessages(locale);
   const { delivery, answers } = data;
+  const openedAt = data.openedAt ?? row.openedAt;
   const status = deliveryStatuses.find(key => key === delivery?.status);
   return <>
     <small>{t("utc")}</small>
@@ -53,11 +54,14 @@ function Details({ row, data, campaigns, responses }: {
       <Field label={t("link")}>{data.id}</Field>
       <Field label={c("version")}>v{data.version}</Field>
       <Field label={common("created")}><LinkTime value={data.createdAt} /></Field>
+      {openedAt && <Field label={t("firstOpened")}><LinkTime value={openedAt} /></Field>}
       <Field label={c("expires")}><LinkTime value={data.expiresAt} /></Field>
       {data.submittedAt && <Field label={c("submitted")}><LinkTime value={data.submittedAt} /></Field>}
       {data.revokedAt && <Field label={c("revoked")}><LinkTime value={data.revokedAt} /></Field>}
       {data.language && <Field label={t("language")}>{data.language.toUpperCase()}</Field>}
-      {campaigns && row.customer && <Field label={t("customer")}>{row.customer}</Field>}
+      {campaigns && row.customer && <Field label={t("customer")}>
+        <bdi data-channel={row.channel}>{row.customer}</bdi>
+      </Field>}
       {campaigns && row.channel && <Field label={t("channel")}>{t(row.channel)}</Field>}
       {campaigns && visibleFields(responses).map(key => row[key] && <Field key={key} label={t(key)}>{row[key]}</Field>)}
     </dl>

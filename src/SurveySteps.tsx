@@ -43,16 +43,22 @@ export const labels = (locale: LocaleCode) =>
 type Step = { index: number; answer: Answer };
 
 // Images come only from the current design or the link's frozen snapshot. Never load a supplied URL.
-function surveyPng(image?: SurveyImage, images?: SurveyImages) {
+function surveyImageSource(image?: SurveyImage, images?: SurveyImages) {
   const src = image && images && Object.hasOwn(images, image.id) ? images[image.id] : undefined;
-  return typeof src === "string" && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(src)
-    ? src : undefined;
+  if (typeof src !== "string") return;
+  if (/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(src)) return src;
+  const prefix = "data:image/webp;base64,";
+  if (/^data:image\/webp;base64,UklGR[A-Za-z0-9+/]{11,}={0,2}$/.test(src)) {
+    // Inspect only the RIFF signature and WEBP marker, without decoding the full image twice.
+    const header = atob(src.slice(prefix.length, prefix.length + 16));
+    if (header.startsWith("RIFF") && header.endsWith("WEBP")) return src;
+  }
 }
 
 export const SurveyPicture = memo(function SurveyPicture({ image, images, className, fallback }: {
   image?: SurveyImage; images?: SurveyImages; className: string; fallback?: ReactNode;
 }) {
-  const src = surveyPng(image, images);
+  const src = surveyImageSource(image, images);
   if (!src || !image) return fallback ?? null;
   return <img className={className} alt={image.alt ?? ""} src={src}
     data-fit={image.fit === "cover" ? "cover" : "contain"} decoding="async" />;

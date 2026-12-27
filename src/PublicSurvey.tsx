@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { AnswerField, labels, SurveyPicture, useSurveySteps } from "./SurveySteps";
 import { QuestionLead, SurveyBlocks, surveyTheme, type SurveyArtwork } from "./SurveyVisuals";
-import { openSurvey, submitSurvey, type SurveySnapshot } from "./publicSurveyApi";
+import { openSurvey, submitSurvey, validSurveyToken, type SurveySnapshot } from "./publicSurveyApi";
 import type { Answer, Question } from "./surveyDesign";
 import type { LocaleCode } from "./types";
 import "./publicSurvey.css";
@@ -121,7 +121,13 @@ function Questionnaire({ token, language, questions, finish, sending, setSending
 
 type State = "loading" | "failed" | "unavailable" | SurveySnapshot | (SurveyArtwork & { submitted: true });
 
-export default function PublicSurvey({ token }: { token: string }) {
+type PublicSurveyProps = {
+  token: string;
+  initial?: Promise<SurveySnapshot>;
+  onOpened?: (token: string) => void;
+};
+
+export default function PublicSurvey({ token, initial, onOpened }: PublicSurveyProps) {
   const [state, setState] = useState<State>("loading");
   const [attempt, retry] = useState(0);
   const [sending, setSending] = useState(false);
@@ -141,13 +147,14 @@ export default function PublicSurvey({ token }: { token: string }) {
   }, [language]);
 
   useEffect(() => {
-    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
+    if (!validSurveyToken(token)) {
       setState("unavailable");
       return;
     }
     const controller = new AbortController();
     setState("loading");
-    openSurvey(token, controller.signal).then(snapshot => {
+    const opening = attempt === 0 && initial ? initial : openSurvey(token, controller.signal);
+    opening.then(snapshot => {
       if (controller.signal.aborted) return;
       setLanguage(snapshot.defaultLanguage);
       setState(snapshot);
@@ -155,7 +162,29 @@ export default function PublicSurvey({ token }: { token: string }) {
       if (!controller.signal.aborted) setState(unavailable(error) || error === 400 ? "unavailable" : "failed");
     });
     return () => controller.abort();
-  }, [token, attempt]);
+  }, [token, attempt, initial]);
+
+  const recorded = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!form || !onOpened || recorded.current === token) return;
+    // Don't attribute a background load, prerender, failed link or builder preview to a customer.
+    let frame = 0;
+    const confirm = () => {
+      cancelAnimationFrame(frame);
+      if (document.visibilityState !== "visible") return;
+      frame = requestAnimationFrame(() => {
+        if (document.visibilityState !== "visible" || recorded.current === token) return;
+        recorded.current = token;
+        onOpened(token);
+      });
+    };
+    document.addEventListener("visibilitychange", confirm);
+    confirm();
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("visibilitychange", confirm);
+    };
+  }, [form, token, onOpened]);
 
   // The first visible content belongs to this survey, including its own branding.
   if (state === "loading") return <main className="public-survey" aria-busy="true" />;

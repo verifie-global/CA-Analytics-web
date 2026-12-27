@@ -7,6 +7,7 @@ const messages = {
   back: ["Back to links", "Վերադառնալ հղումներին", "К списку ссылок"],
   total: ["All links", "Բոլոր հղումները", "Все ссылки"],
   status: ["Status", "Կարգավիճակ", "Статус"],
+  firstOpened: ["First opened", "Առաջին բացումը", "Первое открытие"],
   link: ["Link ID", "Հղման ID", "ID ссылки"],
   channel: ["Channel", "Ալիք", "Канал"],
   customer: ["Customer", "Հաճախորդ", "Клиент"],
@@ -34,7 +35,11 @@ const messages = {
   failed: ["Could not load links.", "Չհաջողվեց բեռնել հղումները։", "Не удалось загрузить ссылки."],
   noMatches: ["No links match your filters", "Զտիչներին համապատասխանող հղումներ չկան", "Нет ссылок по заданным фильтрам"],
   perPage: ["Rows per page", "Տողերի քանակը էջում", "Строк на странице"],
-  selectPage: ["Select active links on this page", "Ընտրել այս էջի ակտիվ հղումները", "Выбрать активные ссылки на странице"],
+  selectPage: [
+    "Select active and opened links on this page",
+    "Ընտրել այս էջի ակտիվ և բացված հղումները",
+    "Выбрать активные и открытые ссылки на странице",
+  ],
   select: ["Select", "Ընտրել", "Выбрать"],
   selected: ["Revoke selected", "Չեղարկել ընտրվածները", "Отозвать выбранные"],
   confirm: [

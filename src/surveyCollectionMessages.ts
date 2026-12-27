@@ -30,6 +30,7 @@ const messages = {
   viewAllLinks: ["Manage survey links", "Կառավարել հարցման հղումները", "Управлять ссылками опроса"],
   none: ["No links yet", "Հղումներ դեռ չկան", "Ссылок пока нет"],
   active: ["Active", "Ակտիվ", "Активна"],
+  opened: ["Opened", "Բացված", "Открыта"],
   expired: ["Expired", "Ժամկետանց", "Истекла"],
   revoked: ["Revoked", "Չեղարկված", "Отозвана"],
   submitted: ["Submitted", "Լրացված", "Заполнена"],

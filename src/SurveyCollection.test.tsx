@@ -76,6 +76,20 @@ describe("Survey collection", () => {
     expect(JSON.stringify(api.mock.calls)).not.toContain(token);
   });
 
+  it("shows the opened badge and allows revocation from recent links", async () => {
+    await open();
+    const opened = { ...link, status: "opened", openedAt: "2026-01-03T12:00:00Z" };
+    api.mockResolvedValueOnce({ items: [opened], total: 1 });
+    click("Refresh");
+    expect((await screen.findByText("Opened")).getAttribute("data-status")).toBe("opened");
+    click("Revoke 12345678");
+    api.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ items: [{ ...opened, status: "revoked" }], total: 1 });
+    click("Revoke");
+    await screen.findByText("Revoked");
+    expect(screen.queryByRole("button", { name: "Revoke 12345678" })).toBeNull();
+    expect(writes()).toEqual([{ method: "POST", url: root + "/links/" + link.id + "/revoke" }]);
+  });
+
   it("prevents link creation across different public and staff API origins", async () => {
     await open({ ...settings, baseUrl: "https://other.test" });
     expect(screen.getByRole("alert").textContent).toMatch(/different API/);

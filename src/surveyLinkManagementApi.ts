@@ -3,7 +3,7 @@ import type { AppSettings } from "./types";
 import type { IssuedLink, SurveyLink } from "./surveyCollectionApi";
 
 export const channels = ["manual", "email", "sms", "push"] as const;
-export const statuses = ["active", "submitted", "expired", "revoked"] as const;
+export const statuses = ["active", "opened", "submitted", "expired", "revoked"] as const satisfies readonly SurveyLink["status"][];
 export const dateFields = ["createdFrom", "createdTo", "submittedFrom", "submittedTo"] as const;
 export const personalFields = ["branch", "employee", "transaction"] as const;
 export const campaignFields = ["campaign", "service", ...personalFields] as const;
@@ -17,10 +17,10 @@ export type LinkFilters = Partial<Record<"q" | "version" | "channel" | "status" 
 export type LinkRow = SurveyLink & Record<"customer" | CampaignField, string | null> & { channel: Channel | null };
 export type LinkPage = {
   items: LinkRow[]; total: number;
-  summary: Record<"total" | SurveyLink["status"], number>;
+  summary: Record<"total" | Exclude<SurveyLink["status"], "opened">, number> & { opened?: number };
   versions: number[]; currentVersion: number;
 };
-export type LinkDetails = Pick<SurveyLink, "id" | "version" | "createdAt" | "expiresAt" | "submittedAt"> & {
+export type LinkDetails = Pick<SurveyLink, "id" | "version" | "createdAt" | "openedAt" | "expiresAt" | "submittedAt"> & {
   revokedAt: string | null; language: string | null;
   delivery: null | {
     channel: Channel; campaign: string; provider: string | null; status: string;
@@ -68,7 +68,7 @@ export function managementApi(settings: AppSettings, id: string) {
   };
 }
 
-function csvCell(value: string | number | null) {
+function csvCell(value: string | number | null | undefined) {
   const clean = String(value ?? "").replace(/[\r\n\t]/g, " ");
   const safe = /^[\s\u0000-\u001f\u200B-\u200F]*[=+@\-＝＋＠－]/u.test(clean) ? "'" + clean : clean;
   return '"' + safe.replaceAll('"', '""') + '"';
@@ -76,7 +76,7 @@ function csvCell(value: string | number | null) {
 
 // Whitelist columns by permission. Raw URLs, tokens, and response content never belong in this export.
 export function linksCsv(rows: LinkRow[], campaigns: boolean, responses: boolean) {
-  const keys: (keyof LinkRow)[] = ["id", "version", "status", "createdAt", "expiresAt", "submittedAt"];
+  const keys: (keyof LinkRow)[] = ["id", "version", "status", "createdAt", "expiresAt", "submittedAt", "openedAt"];
   if (campaigns) keys.push("customer", "channel", ...visibleFields(responses));
   return "\uFEFF" + [keys.join(","), ...rows.map(row => keys.map(key => csvCell(row[key])).join(","))].join("\r\n") + "\r\n";
 }
