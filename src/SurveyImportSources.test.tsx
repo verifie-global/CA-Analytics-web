@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SurveyImportSources } from "./SurveyImportSources";
+import { SurveyCampaignPanel } from "./SurveyCampaignPanel";
 import { newSource, type Feed, type Sources } from "./surveyImportApi";
 import { I18nProvider, LOCALE_STORAGE_KEY } from "./i18n";
 import type { AppSettings } from "./types";
@@ -35,6 +36,21 @@ afterEach(() => {
   localStorage.removeItem(LOCALE_STORAGE_KEY);
 });
 
+it("renders one import heading inside Campaigns and returns to the campaign list", async () => {
+  const list = { ...data, items: [], total: 0 };
+  const send = mock(list).mockResolvedValueOnce(json({ ...data, items: [] })).mockResolvedValueOnce(json(list));
+  render(<SurveyCampaignPanel settings={settings} id="survey-1" version={7} languages={["en"]}
+    ready editable dirty={false} onDenied={vi.fn()} onDirty={vi.fn()} setBusy={vi.fn()} ask={vi.fn()}
+    discard={(_, proceed) => proceed()}/>);
+  await screen.findByText("No campaigns yet");
+  click("Import sources");
+  await screen.findByText("No import sources yet.");
+  expect(screen.getAllByRole("heading", { name: "Import sources · v7" })).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: /All campaigns/ }));
+  await screen.findByText("No campaigns yet");
+  expect(send).toHaveBeenCalledTimes(3);
+});
+
 it("creates a disabled S3 feed with a new ID, validates paths and expiry and refreshes the source list", async () => {
   const send = mock({ items: [] }).mockResolvedValueOnce(json(folder)).mockResolvedValueOnce(json(data));
   render(<SurveyImportSources {...props}/>);
@@ -49,11 +65,11 @@ it("creates a disabled S3 feed with a new ID, validates paths and expiry and ref
   expect(field("Delivery provider").value).toBe("");
   expect(field("Enable source").disabled).toBe(true);
   change("Delivery provider", "Twilio");
-  for (const invalid of ["/absolute", "../file", "a//b", "a/./b", "x/", "x?y"]) {
+  for (const invalid of ["/absolute", "../file", "a//b", "a/./b", "x/", "x?y", "a/ b", "north./x", "CON", "a/LPT3.csv"]) {
     change("Subfolder", invalid);
     expect(button("Save source").disabled).toBe(true);
   }
-  change("Subfolder", "north/branch_1");
+  change("Subfolder", "north region/branch_1");
   fireEvent.click(field("Send one reminder"));
   change("Days after invitation", "7");
   expect(button("Save source").disabled).toBe(true);
@@ -64,7 +80,7 @@ it("creates a disabled S3 feed with a new ID, validates paths and expiry and ref
   expect(send.mock.calls[1][1].method).toBe("PUT");
   expect(JSON.parse(send.mock.calls[1][1].body)).toEqual({
     kind: "s3", version: 0, surveyVersion: 7, enabled: false, channel: "sms", provider: "Twilio",
-    folder: "north/branch_1", format: "satisfai", name: "Recent visits", intervalMinutes: 15,
+    folder: "north region/branch_1", format: "satisfai", name: "Recent visits", intervalMinutes: 15,
     expiresInDays: 7, reminderAfterDays: 2,
   });
 });
