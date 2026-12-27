@@ -1,0 +1,92 @@
+name: Test publication in desktop and mobile Chrome
+on:
+  push:
+    branches: ['checks/survey-publication-261227-pubsmoke1']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm install --no-save --ignore-scripts --no-fund --no-audit playwright-core@1.56.1
+      - run: |
+          node --input-type=module <<'JS'
+          import { createServer } from "vite";
+          import { chromium } from "playwright-core";
+          import assert from "node:assert/strict";
+          import { writeFileSync } from "node:fs";
+          writeFileSync("survey-check.html", '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><div class="app-shell"><div id="root" style="min-width:0;padding:1rem"></div></div><script type="module" src="/survey-check.tsx"></script>');
+          writeFileSync("survey-check.tsx", `
+          import React from 'react';
+          import {createRoot} from 'react-dom/client';
+          import './src/styles.css';
+          import './src/administration.css';
+          import './src/console.css';
+          import {I18nProvider} from './src/i18n';
+          import {SurveysPage} from './src/SurveysPage';
+          const settings={ baseUrl:location.origin, companyId:'24', userId:1,userRole:'User',apiToken:'',accessToken:'synthetic',permissions:{surveys:'write'}};
+          createRoot(document.getElementById('root')!).render(<I18nProvider><SurveysPage settings={settings} onUnauthorized={()=>{}}/></I18nProvider>);
+          `);
+          const server=await createServer({server:{host:'127.0.0.1',port:5173,strictPort:true,hmr:false}});
+          await server.listen();
+          const browser=await chromium.launch({channel:'chrome',headless:true});
+          try {
+            for (const width of [1280, 375]) {
+              const page=await browser.newPage({ viewport:{width,height:840}, locale:'en-US' });
+              page.on("pageerror",e=>console.error("PAGE",e.message));
+              const item={id:'3316c400-aaaa-4000-bbbb-111111111111',status:'draft',name:'Branch visit',version:3,publicationStatus:'draft',description:'Service feedback',defaultLanguage:'en',createdAt:'2026-12-24T09:00:00Z',updatedAt:'2026-12-26T10:00:00Z'};
+              const question={id:'3356c400-aaaa-4000-bbbb-000000000000',type:'yesNo',prompt:'Was your issue resolved?',options:[],required:true,rules:[],next:'next'};
+              const posts=[];
+              await page.route('**/*',async route=>{
+                const req=route.request(),u=new URL(req.url());
+                if(u.hostname!=='127.0.0.1') return route.abort();
+                if(!u.pathname.startsWith('/api/'))return route.continue();
+                if(req.method()==='POST')posts.push([u.pathname,req.postDataJSON()]);
+                if(u.pathname.endsWith('/design'))return route.fulfill({json:{survey:item,questions:[question],appearance:{},images:{}}});
+                if(u.pathname.endsWith('/publish')){
+                  Object.assign(item,{publishedVersion:3,publicationStatus:'published'});
+                  return route.fulfill({json:item});
+                }
+                if(u.pathname.endsWith('/surveys'))return route.fulfill({json:{items:[item,{...item,id:'mock2',name:'Phone assistance',publicationStatus:'unpublishedChanges',publishedVersion:2},{...item,id:'mock3',name:'App support',publicationStatus:'published',publishedVersion:3}],total:3}});
+                return route.fulfill({status:404});
+              });
+              await page.goto('http://127.0.0.1:5173/survey-check.html');
+              const btn=(name,where=page)=>where.getByRole('button',{name,exact:true});
+              await btn('Active').waitFor();
+              await page.getByText('Unpublished changes',{exact:true}).waitFor();
+              const metrics=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,grid:document.querySelector('.sv-table').getBoundingClientRect().width}));
+              console.log("GRID",metrics);
+              assert(metrics.scroll<=width+1);
+              const row=page.locator('tbody tr').filter({hasText:'Branch visit'});
+              await btn('Design',row).click();
+              const panel=page.getByRole('dialog',{name:'Branch visit',exact:true});
+              const publish=btn('Publish',panel);
+              await publish.waitFor();
+              const pos=await publish.boundingBox();
+              const dims=await panel.evaluate(el=>({client:el.clientWidth,scroll:el.scrollWidth}));
+              console.log("DESIGNER",dims,"PUBLISH",pos);
+              assert(pos && pos.x>=0 && pos.x+pos.width<=width+1 && pos.height>24);
+              assert(dims.scroll<=dims.client+1);
+              assert(await publish.isEnabled());
+              await publish.click();
+              const confirm=page.getByRole('dialog',{name:'Publish',exact:true});
+              await btn('Publish',confirm).click();
+              await panel.getByText('Published',{exact:true}).waitFor();
+              assert(await publish.isDisabled());
+              await btn('Close',panel).click();
+              await row.getByText('Published',{exact:true}).waitFor();
+              assert.deepEqual(posts,[['/api/companies/24/surveys/'+item.id+'/publish',{version:3}]]);
+              console.log('PUBLISH FLOW PASSED',width);
+              await page.close();
+            }
+          } finally { await browser.close(); await server.close(); }
+          
+          JS
