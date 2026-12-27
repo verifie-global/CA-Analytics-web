@@ -1,5 +1,6 @@
 import { request } from "./api";
 import type { Question } from "./surveyDesign";
+import type { SurveyAppearance, SurveyImages, SurveyUploads } from "./surveyAppearance";
 import type { AppSettings, LocaleCode } from "./types";
 
 export type SurveyDraft = {
@@ -23,7 +24,7 @@ export const surveyPageSize = 25;
 const root = (settings: AppSettings) =>
   `/api/companies/${encodeURIComponent(settings.companyId)}/surveys`;
 
-export type SurveyDesign = { survey: Survey; questions: Question[] };
+export type SurveyDesign = { survey: Survey; questions: Question[]; appearance?: SurveyAppearance; images?: SurveyImages };
 const designPath = (settings: AppSettings, id: string) =>
   `${root(settings)}/${encodeURIComponent(id)}/design`;
 
@@ -31,11 +32,12 @@ export function getDesign(settings: AppSettings, id: string, signal: AbortSignal
   return request<SurveyDesign>(settings, designPath(settings, id), { signal, cache: "no-store" });
 }
 
-export function saveDesign(settings: AppSettings, survey: Survey, questions: Question[]) {
+export function saveDesign(settings: AppSettings, survey: Survey, questions: Question[],
+  appearance?: SurveyAppearance, uploads?: SurveyUploads) {
   return request<SurveyDesign>(settings, designPath(settings, survey.id), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ version: survey.version, questions }),
+    body: JSON.stringify({ version: survey.version, questions, appearance, uploads }),
   });
 }
 

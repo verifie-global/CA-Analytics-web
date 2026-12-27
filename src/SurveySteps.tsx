@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { nextIndex, scale, type Answer, type Question } from "./surveyDesign";
+import type { QuestionStyle, SurveyImage, SurveyImages } from "./surveyAppearance";
 import type { LocaleCode } from "./types";
 import "./surveyPreview.css";
 
@@ -9,6 +10,7 @@ const messages = {
   restart: ["Start over", "Սկսել նորից", "Начать заново"],
   local: ["Preview answers are never sent or saved.", "Նախադիտման պատասխանները չեն ուղարկվում կամ պահպանվում։", "Ответы в режиме предпросмотра не отправляются и не сохраняются."],
   question: ["Question", "Հարց", "Вопрос"],
+  progress: ["Survey progress", "Հարցման ընթացք", "Ход опроса"],
   required: ["Required", "Պարտադիր", "Обязательно"],
   optional: ["Optional", "Ոչ պարտադիր", "Необязательно"],
   missing: ["Please answer this question to continue.", "Շարունակելու համար պատասխանեք այս հարցին։", "Ответьте на вопрос, чтобы продолжить."],
@@ -40,9 +42,42 @@ export const labels = (locale: LocaleCode) =>
 
 type Step = { index: number; answer: Answer };
 
-export function AnswerField({ question, answer, change, t, promptId }: {
+// Images come only from the current design or the link's frozen snapshot. Never load a supplied URL.
+function surveyPng(image?: SurveyImage, images?: SurveyImages) {
+  const src = image && images && Object.hasOwn(images, image.id) ? images[image.id] : undefined;
+  return typeof src === "string" && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(src)
+    ? src : undefined;
+}
+
+export const SurveyPicture = memo(function SurveyPicture({ image, images, className, fallback }: {
+  image?: SurveyImage; images?: SurveyImages; className: string; fallback?: ReactNode;
+}) {
+  const src = surveyPng(image, images);
+  if (!src || !image) return fallback ?? null;
+  return <img className={className} alt={image.alt ?? ""} src={src}
+    data-fit={image.fit === "cover" ? "cover" : "contain"} decoding="async" />;
+});
+
+function ScoreIcon({ kind, position, marked }: {
+  kind: "stars" | "faces"; position: number; marked: boolean;
+}) {
+  // The expression changes gradually along all three supported rating ranges.
+  const smile = 12 + 9 * position;
+  return <svg viewBox="0 0 24 24" aria-hidden="true" className="sp-score-icon" width="26" height="26"
+    fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
+    {kind === "stars"
+      ? <path d="M12 2.6l3 6.1 6.7 1-4.85 4.72L18 21.1l-6-3.15L6 21.1l1.15-6.68L2.3 9.7l6.7-1Z"
+          fill={marked ? "currentColor" : "none"} />
+      : <>
+        <circle cx="12" cy="12" r="9.5" />
+        <path d={`M8.5 9.5h.1m6.8 0h.1M8.3 15.5 Q12 ${smile} 15.7 15.5`} />
+      </>}
+  </svg>;
+}
+
+export function AnswerField({ question, answer, change, t, promptId, visual, images }: {
   question: Question; answer: Answer; change: (value: Answer) => void;
-  t: ReturnType<typeof labels>; promptId: string;
+  t: ReturnType<typeof labels>; promptId: string; visual?: QuestionStyle; images?: SurveyImages;
 }) {
   const { type, options } = question;
   if (type === "text") return <textarea aria-labelledby={promptId} rows={4} maxLength={2000}
@@ -51,13 +86,15 @@ export function AnswerField({ question, answer, change, t, promptId }: {
   if (type === "single" || type === "multiple" || type === "yesNo") {
     const choices = type === "yesNo" ? [{ id: "yes", label: t("yes") }, { id: "no", label: t("no") }] : options;
     const selected = Array.isArray(answer) ? answer : [];
-    return <div className="sp-options">
+    return <div className="sp-options" data-layout={visual?.layout === "cards" ? "cards" : undefined}>
       {type === "multiple" && <small>{t("select")}</small>}
       {choices.map(({ id, label }) => <label key={id}>
         {type === "multiple" ?
-          <input type="checkbox" checked={selected.includes(id)}
+          <input type="checkbox" checked={selected.includes(id)} aria-label={visual?.choices?.[id] ? label : undefined}
             onChange={e => change(e.target.checked ? [...selected, id] : selected.filter(v => v !== id))} /> :
-          <input type="radio" name={promptId} checked={answer === id} onChange={() => change(id)} />}
+          <input type="radio" name={promptId} checked={answer === id} aria-label={visual?.choices?.[id] ? label : undefined}
+            onChange={() => change(id)} />}
+        <SurveyPicture image={visual?.choices?.[id]} images={images} className="sp-choice-picture" />
         {label}
       </label>)}
     </div>;
@@ -65,12 +102,14 @@ export function AnswerField({ question, answer, change, t, promptId }: {
 
   const numbers = scale(type);
   const [low, high] = anchors[type];
+  const skin = visual?.scale === "stars" || visual?.scale === "faces" ? visual.scale : undefined;
   return <div>
-    <div className="sp-scale" data-count={numbers.length}>
-      {numbers.map(value => <label key={value}>
+    <div className="sp-scale" data-count={numbers.length} data-skin={skin}>
+      {numbers.map((value, i) => <label key={value}>
         <input type="radio" name={promptId} checked={answer === String(value)}
           onChange={() => change(String(value))} />
-        <span>{value}</span>
+        <span>{skin && <ScoreIcon kind={skin} position={i / (numbers.length - 1)}
+          marked={value > 0 && value <= Number(answer)} />}{value}</span>
       </label>)}
     </div>
     <div className="sp-anchors">

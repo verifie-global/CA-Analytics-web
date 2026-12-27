@@ -1,8 +1,14 @@
 import type { Answer, Question } from "./surveyDesign";
+import type { SurveyAppearance, SurveyImages } from "./surveyAppearance";
 import type { LocaleCode } from "./types";
 
 type Form = { name: string; questions: Question[] };
-export type SurveySnapshot = { defaultLanguage: LocaleCode; versions: Partial<Record<LocaleCode, Form>> };
+export type SurveySnapshot = {
+  defaultLanguage: LocaleCode;
+  versions: Partial<Record<LocaleCode, Form>>;
+  appearance?: SurveyAppearance;
+  images?: SurveyImages;
+};
 export type SurveyAnswer = { questionId: string; value: Answer };
 
 // Respondents have no signed-in session. A link can only target the API selected at build time.
@@ -41,6 +47,8 @@ async function request(action: "open" | "submit", body: object, signal?: AbortSi
 export async function openSurvey(token: string, signal: AbortSignal) {
   const snapshot = await request("open", { token }, signal);
   if (!snapshot?.versions?.[snapshot.defaultLanguage]?.questions?.length) throw new Error("Unavailable form");
+  // Older publications return an empty design. Preserve their original layout.
+  if (snapshot.appearance && !Object.keys(snapshot.appearance).length) delete snapshot.appearance;
   return snapshot;
 }
 
