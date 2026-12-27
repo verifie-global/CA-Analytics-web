@@ -56,6 +56,12 @@ const messages = {
   list: ["List", "Ցանկ", "Список"],
   cards: ["Cards", "Քարտեր", "Карточки"],
   themeReset: ["Reset theme", "Վերակայել թեման", "Сбросить тему"],
+  resetAll: ["Reset visual design", "Վերակայել ձևավորումը", "Сбросить оформление"],
+  confirmReset: [
+    "Remove the draft’s styling, blocks and images? Questions and branching stay unchanged. You can undo this before saving.",
+    "Հեռացնե՞լ սևագրի ձևավորումը, բլոկները և նկարները։ Հարցերը և անցումները չեն փոխվի։ Մինչև պահելը կարող եք հետարկել։",
+    "Удалить оформление, блоки и изображения черновика? Вопросы и переходы сохранятся. До сохранения действие можно отменить.",
+  ],
   choose: ["Choose a question in the outline to style it.", "Ընտրեք հարցը ցանկից՝ այն ձևավորելու համար։", "Выберите вопрос в списке, чтобы его оформить."],
 } satisfies Record<string, [string, string, string]>;
 

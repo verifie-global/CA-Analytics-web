@@ -13,7 +13,7 @@ type Props = {
   survey: Survey; questions: Question[]; index: number; appearance: SurveyAppearance;
   images: SurveyImages; change: (appearance: SurveyAppearance) => void;
   addAsset: (id: string, preview: string, upload: SurveyUpload) => void;
-  readOnly: boolean; lock: (locked: boolean) => void;
+  readOnly: boolean; lock: (locked: boolean) => void; resetDesign: () => void;
 };
 const themes = [
   ["blue", "#2563eb", "#f4f7fc", "#172339"],
@@ -90,7 +90,7 @@ function ImageField({ value, onChange, label, appearance, images, lock, addAsset
   </div>;
 }
 
-export function SurveyAppearanceEditor({ survey, questions, index, appearance, images, change, addAsset, readOnly, lock }: Props) {
+export function SurveyAppearanceEditor({ survey, questions, index, appearance, images, change, addAsset, readOnly, lock, resetDesign }: Props) {
   const t = appearanceMessages(useI18n().locale);
   const [tab, setTab] = useState<"brand" | "welcome" | "question" | "done">("brand");
   const [phone, setPhone] = useState(false);
@@ -140,6 +140,8 @@ export function SurveyAppearanceEditor({ survey, questions, index, appearance, i
           <label className="va-progress"><input type="checkbox" checked={appearance.progress ?? false}
             onChange={e => patch({ progress: e.target.checked })}/>{t("progress")}</label>
           {imageField(appearance.logo, logo => patch({logo}), t("logo"), 480)}
+          {!readOnly && Object.keys(appearance).length > 0 &&
+            <button type="button" className="secondary-button small-button" onClick={resetDesign}>{t("resetAll")}</button>}
         </>}
         {tab === "question" && current && <>
           <h3>{index + 1}. {current.prompt || t("question")}</h3>

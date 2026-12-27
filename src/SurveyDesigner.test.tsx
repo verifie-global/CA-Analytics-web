@@ -250,6 +250,41 @@ describe("Visual survey editor", () => {
     ]);
   });
 
+  it("closes through the discard prompt without writing visual changes", async () => {
+    await open([first]);
+    fireEvent.click(button("Visual design"));
+    fireEvent.click(button("Jade"));
+    fireEvent.click(button("Close"));
+    fireEvent.click(button("Discard changes"));
+    expect(writes()).toHaveLength(0);
+    expect(screen.queryByRole("dialog", { name: draft.name })).toBeNull();
+  });
+
+  it("confirms a full design reset, allows undo and saves only the original questions and empty appearance", async () => {
+    await open([first]);
+    fireEvent.click(button("Visual design"));
+    fireEvent.click(button("Jade"));
+    api.mockResolvedValueOnce({ survey: { ...draft, version: 5 }, questions: [first], appearance: {
+      accent: "#047857", progress: true, logo: { id: crypto.randomUUID(), alt: "Test" },
+      blocks: [{ id: crypto.randomUUID(), anchor: first.id, kind: "heading", text: "Test block" }],
+      questions: { [first.id]: { scale: "stars" } },
+    } });
+    fireEvent.click(button("Save changes"));
+    await screen.findByText("Draft saved.");
+    fireEvent.click(button("Reset visual design"));
+    const confirm = screen.getByRole("dialog", { name: "Reset visual design" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Reset visual design" }));
+    expect(screen.queryByText("Test block")).toBeNull();
+    fireEvent.click(button("Undo"));
+    expect(screen.getByText("Test block")).toBeTruthy();
+    fireEvent.click(button("Redo"));
+    expect(writes()).toHaveLength(1);
+    api.mockResolvedValueOnce({ survey: { ...draft, version: 6 }, questions: [first], appearance: {} });
+    fireEvent.click(button("Save changes"));
+    await screen.findByText("Draft saved.");
+    expect(writes()[1]).toEqual({ url: path, version: 5, questions: [first], appearance: {} });
+  });
+
   it("opens the prompt editor when adding a question from the visual pane", async () => {
     await open([first]);
     fireEvent.click(button("Visual design"));
