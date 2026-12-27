@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import { permits } from "./permissions";
 import { useStudioConfirm } from "./useStudioConfirm";
@@ -17,7 +17,10 @@ import { campaignMessages } from "./surveyCampaignMessages";
 import type { AppSettings } from "./types";
 import "./surveyCollection.css";
 
+const SurveyLinkManagement = lazy(() => import("./SurveyLinkManagement"));
+
 type Props = {
+  managing?: boolean; onManage?: (active: boolean) => void;
   settings: AppSettings; id: string; onClose: () => void;
   onDenied: (status: number) => void; onDirtyChange?: (dirty: boolean) => void;
 };
@@ -26,7 +29,7 @@ const tabs = ["links", "languages", "campaigns", "results", "feedback"] as const
 type Tab = typeof tabs[number];
 type Snapshot = { design: SurveyDesign; languages: Languages };
 
-export function SurveyCollection({ settings, id, onClose, onDenied, onDirtyChange }: Props) {
+export function SurveyCollection({ settings, id, onClose, onDenied, onDirtyChange, managing, onManage }: Props) {
   const { locale } = useI18n();
   const common = surveyMessages(locale);
   const designer = designerMessages(locale);
@@ -55,11 +58,12 @@ export function SurveyCollection({ settings, id, onClose, onDenied, onDirtyChang
   changed.current = onDirtyChange;
 
   useLayoutEffect(() => {
+    if (managing) return;
     const el = modal.current!;
     if (el.showModal) el.showModal();
     else el.open = true;
     return () => el.close?.();
-  }, []);
+  }, [managing]);
 
   useEffect(() => {
     changed.current?.(dirty);
@@ -134,6 +138,13 @@ export function SurveyCollection({ settings, id, onClose, onDenied, onDirtyChang
       });
     });
   }
+  if (managing && survey) {
+    return <SurveyLinkManagement settings={settings} id={id} name={survey.name} editable={editable}
+      onDenied={onDenied} onBack={() => onManage?.(false)} onChanged={() => {
+        setIssued(undefined);
+        setRevision(value => value + 1);
+      }} />;
+  }
   return <dialog ref={modal} className="modal-card sc-dialog" aria-labelledby="sc-title" data-i18n-skip
     onCancel={event => {
       if (event.target !== event.currentTarget) return;
@@ -167,7 +178,7 @@ export function SurveyCollection({ settings, id, onClose, onDenied, onDirtyChang
     {snapshot && <fieldset key={tab} className="sc-stack sc-view" disabled={busy || problem === "missing" || problem === "conflict"}>
       {tab === "links" && <>
         {snapshot.languages.stale && <div role="alert">{t("stale")}</div>}
-        <SurveyLinksPanel api={api} baseUrl={settings.baseUrl} editable={editable} review={dirty || snapshot.languages.stale}
+        <SurveyLinksPanel viewAll={() => onManage?.(true)} api={api} baseUrl={settings.baseUrl} editable={editable} review={dirty || snapshot.languages.stale}
           empty={!snapshot.design.questions.length} issued={issued} revision={revision} onDenied={onDenied}
           issue={days => void mutate(() => api.issue(snapshot.languages.version, days), result => {
             setIssued(result);

@@ -165,9 +165,11 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
   const [selection, setSelection] = useState<Selection>();
   const [designId, setDesignId] = useState<string>();
   const [collectionId, setCollectionId] = useState<string>();
+  const [managing, setManaging] = useState(false);
   const drafts = filter.status === "draft";
 
   function denied(status: number) {
+    setManaging(false);
     setCollectionId(undefined);
     setDesignId(undefined);
     setSelection(undefined);
@@ -227,7 +229,8 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
     <Icon name="plus" />{t("new")}
   </button>;
   const emptyDrafts = drafts && !filter.q && data?.total === 0;
-  return <section className="layout sv-page" data-i18n-skip>
+  return <div className={managing ? undefined : "layout sv-page"} data-i18n-skip>
+    {!managing && <>
     <header className="dashboard-head">
       <div className="dashboard-head-title">
         <span className="dashboard-head-icon"><Icon name="survey" /></span>
@@ -322,14 +325,16 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
     </>)}
     {selection && <SurveyDialog selection={selection} settings={session} onDenied={denied}
       onSuccess={saved} onClose={refresh => { setSelection(undefined); if (refresh) change({}); }} />}
-    {collectionId && <Suspense fallback={<p role="status">{t("loading")}</p>}>
-      <SurveyCollection settings={session} id={collectionId} onDenied={denied} onDirtyChange={onDirtyChange}
-        onClose={() => { setCollectionId(undefined); change({}); }} />
-    </Suspense>}
     {designId && <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <SurveyDesigner settings={session} id={designId} onDenied={denied} onDirtyChange={onDirtyChange}
         onClose={() => { setDesignId(undefined); change({}); }} />
     </Suspense>}
     </>}
-  </section>;
+    </>}
+    {collectionId && <Suspense fallback={<p role="status">{t("loading")}</p>}>
+      <SurveyCollection settings={session} id={collectionId} onDenied={denied} onDirtyChange={onDirtyChange}
+        managing={managing} onManage={setManaging}
+        onClose={() => { setCollectionId(undefined); change({}); }} />
+    </Suspense>}
+  </div>;
 }
