@@ -27,7 +27,7 @@ const messages = {
   manual: ["Select and copy the link manually.", "Ընտրեք և պատճենեք հղումը ձեռքով։", "Выделите и скопируйте ссылку вручную."],
   hide: ["Hide link", "Թաքցնել հղումը", "Скрыть ссылку"],
   history: ["Latest 10 links", "Վերջին 10 հղումները", "Последние 10 ссылок"],
-  viewAllLinks: ["View all links", "Բոլոր հղումները", "Все ссылки"],
+  viewAllLinks: ["Manage survey links", "Կառավարել հարցման հղումները", "Управлять ссылками опроса"],
   none: ["No links yet", "Հղումներ դեռ չկան", "Ссылок пока нет"],
   active: ["Active", "Ակտիվ", "Активна"],
   expired: ["Expired", "Ժամկետանց", "Истекла"],

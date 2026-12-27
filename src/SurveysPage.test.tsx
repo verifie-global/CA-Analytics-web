@@ -48,7 +48,7 @@ describe("Survey workspace", () => {
     expect(recent).toHaveLength(10);
     expect(recent[9].textContent).toContain("00000009");
     expect(query()?.toString()).toBe("limit=10");
-    click("View all links");
+    click("Manage survey links");
     await screen.findByRole("heading", { name: "Link management" }, { timeout: 8000 });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("button", { name: "Links & results" })).toBeNull();
