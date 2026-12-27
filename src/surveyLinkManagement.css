@@ -6,7 +6,7 @@
 }
 .slm .dashboard-head-title > div { min-width: 0; flex: 1; }
 .slm .dashboard-head-title p { margin-top: .2rem; }
-.slm-totals { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .6rem; }
+.slm-totals { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .6rem; }
 .slm-totals button {
   display: grid;
   justify-items: start;
@@ -37,6 +37,7 @@
 }
 .slm-totals [data-status="total"] span::before { display: none; }
 .slm-totals [data-status="active"] span::before { background: var(--blue); }
+.slm-totals [data-status="opened"] span::before { background: var(--purple-ink); }
 .slm-totals [data-status="submitted"] span::before { background: #299661; }
 .slm-totals [data-status="expired"] span::before { background: #cf8c30; }
 .slm-totals [data-status="revoked"] span::before { background: #bd5463; }
@@ -128,15 +129,16 @@
 .slm-dialog h3 { margin: 0; font: 600 1rem/1.4 var(--font-sans); }
 .slm-dialog dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: .85rem; }
 .slm-dialog dt { font-size: .8rem; }
+.slm-dialog dl > div:has(bdi[data-channel="email"]) { grid-column: 1 / -1; }
+.slm bdi { overflow-wrap: anywhere; }
 .slm-dialog .slm-answers { grid-template-columns: minmax(0, 1fr); white-space: pre-wrap; }
 .slm-dialog .slm-answers div { border-top: 1px solid var(--line); padding-top: .75rem; }
 .slm-dialog .sv-actions { justify-content: flex-end; }
 .slm-ids { font-family: var(--font-mono); max-height: 9rem; overflow: auto; }
 
 @container (max-width: 52rem) {
-  .slm-totals { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; }
+  .slm-totals { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
   .slm-totals button { padding: .7rem; }
-  .slm-totals button:first-child { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; }
   .slm-scroll { max-height: none; overflow: visible; }
   .slm-scroll :is(table, tbody) { display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem; }
   .slm-scroll thead, .slm-scroll thead tr { display: block; }
@@ -168,5 +170,11 @@
   .slm-totals button { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; }
   .slm-filters :is(input[type="search"], .sv-actions label) { flex: 1 1 100%; }
   .slm-filters button { flex: 1 1 auto; }
+  .slm-scroll tr td[data-channel="email"] {
+    flex-direction: column;
+    gap: .15rem;
+    text-align: left;
+  }
+  .slm-scroll td[data-channel="email"] > span { max-width: 100%; }
   .slm .grid-pager { gap: .45rem; justify-content: center; }
 }

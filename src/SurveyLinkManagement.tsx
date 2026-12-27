@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import { permits } from "./permissions";
 import { surveyMessages } from "./surveyMessages";
+import { canRevokeLink } from "./surveyCollectionApi";
 import { collectionMessages } from "./surveyCollectionMessages";
 import { linkMessages } from "./surveyLinkManagementMessages";
 import { publicSurveyApiOrigin } from "./publicSurveyApi";
@@ -96,8 +97,8 @@ function LinkTable({ items, campaigns, editable, selected, select, open, current
   const t = linkMessages(locale);
   const c = collectionMessages(locale);
   const common = surveyMessages(locale);
-  const active = items.filter(row => row.status === "active").map(row => row.id);
-  const all = selected.length > 0 && selected.length === active.length;
+  const revocable = items.filter(canRevokeLink).map(row => row.id);
+  const all = selected.length > 0 && selected.length === revocable.length;
   return <>
     {selected.length > 0 && <div className="sv-actions">
       <button className="small-button" onClick={() => open({ mode: "revoke", ids: selected })}>
@@ -110,7 +111,7 @@ function LinkTable({ items, campaigns, editable, selected, select, open, current
         <thead><tr>
           {editable && <th scope="col" data-title={t("selectPage")}><input type="checkbox" aria-label={t("selectPage")} checked={all}
             ref={el => { if (el) el.indeterminate = !!selected.length && !all; }}
-            disabled={!active.length} onChange={() => select(all ? [] : active)} /></th>}
+            disabled={!revocable.length} onChange={() => select(all ? [] : revocable)} /></th>}
           <th scope="col">{t("link")} · {c("version")}</th>
           <th scope="col">{t("status")}</th>
           {campaigns && <th scope="col">{t("customer")} · {t("channel")}</th>}
@@ -124,15 +125,15 @@ function LinkTable({ items, campaigns, editable, selected, select, open, current
           const key = row.id.slice(0, 8);
           const checked = selected.includes(row.id);
           return <tr key={row.id} className={checked ? "slm-selected" : undefined}>
-            {editable && <td className="slm-pick">{row.status === "active" &&
+            {editable && <td className="slm-pick">{canRevokeLink(row) &&
               <input type="checkbox" aria-label={t("select") + " " + key} checked={checked} onChange={() =>
                 select(checked ? selected.filter(value => value !== row.id) : [...selected, row.id])} />}
             </td>}
             <td className="slm-link"><button title={row.id} aria-label={t("details") + " " + key}
               onClick={() => open({ mode: "details", row })}>{key}</button> <small>v{row.version}</small></td>
             <td className="slm-status"><span className="sc-badge" data-status={row.status}>{c(row.status)}</span></td>
-            {campaigns && <td data-label={t("customer") + " · " + t("channel")}>
-              <span>{row.customer}<small>{row.channel ? t(row.channel) : "—"}</small></span>
+            {campaigns && <td data-label={t("customer") + " · " + t("channel")} data-channel={row.channel}>
+              <span>{row.customer && <bdi>{row.customer}</bdi>}<small>{row.channel ? t(row.channel) : "—"}</small></span>
             </td>}
             {campaigns && <td data-label={t("campaign") + " · " + t("service")}>
               <span>{row.campaign || "—"}<small>{row.service}</small></span>
@@ -141,7 +142,7 @@ function LinkTable({ items, campaigns, editable, selected, select, open, current
             <td data-label={c("expires")}><LinkTime value={row.expiresAt} /></td>
             <td data-label={c("submitted")}><LinkTime value={row.submittedAt} /></td>
             {editable && <td className="slm-action">
-              {row.status === "active" && <button className={secondary} aria-label={c("revoke") + " " + key}
+              {canRevokeLink(row) && <button className={secondary} aria-label={c("revoke") + " " + key}
                 onClick={() => open({ mode: "revoke", ids: [row.id] })}>{c("revoke")}</button>}
               {row.status === "expired" && <button className={secondary} aria-label={t("reissue") + " " + key}
                 disabled={!matching} title={matching ? undefined : c("mismatch")}
@@ -299,11 +300,17 @@ function Grid({ settings, id, name, editable, campaigns, responses, onDenied, on
       </div>
     </header>
     <div className="slm-totals" role="group" aria-label={t("status")}>
-      {summaryKeys.map(key => <button key={key} aria-pressed={(filters.status || "total") === key}
-        data-status={key} onClick={() => change({ filters: { ...filters, status: key === "total" ? "" : key }, page: 1 })}>
-        <span>{key === "total" ? t("total") : c(key)}</span>
-        <strong>{data && !loading ? formatNumber(data.summary[key]) : "—"}</strong>
-      </button>)}
+      {summaryKeys.map(key => {
+        const count = data?.summary[key];
+        const label = key === "total" ? t("total") : c(key);
+        const value = count != null && !loading ? formatNumber(count) : "—";
+        return <button key={key} aria-label={label + " " + value} aria-pressed={(filters.status || "total") === key}
+          disabled={key === "opened" && count == null} data-status={key}
+          onClick={() => change({ filters: { ...filters, status: key === "total" ? "" : key }, page: 1 })}>
+          <span>{label}</span>
+          <strong>{value}</strong>
+        </button>;
+      })}
     </div>
     <SearchBar filters={filters} campaigns={campaigns} responses={responses} versions={data?.versions ?? []}
       apply={values => change({ page: 1, filters: values })} />

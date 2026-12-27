@@ -75,6 +75,7 @@
   font-size: .76rem;
 }
 .sc-badge[data-status="active"] { color: var(--blue-ink); background: var(--blue-soft); }
+.sc-badge[data-status="opened"] { color: var(--purple-ink); background: var(--purple-soft); }
 .sc-badge[data-status="submitted"] { color: #216139; background: #ebf8f1; }
 .sc-language-bar {
   position: sticky;
