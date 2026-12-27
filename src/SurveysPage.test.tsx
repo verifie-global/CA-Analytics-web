@@ -304,3 +304,15 @@ describe("Survey workspace", () => {
     await waitFor(() => expect(props.onUnauthorized).toHaveBeenCalledOnce());
   });
 });
+
+it("searches the company customer directory with the quarantine filter", async () => {
+  api.mockResolvedValueOnce(page).mockResolvedValue({ items: [{ contactKey: "ana@example.test", name: "Ana" }], more: false });
+  render(<SurveysPage {...props} settings={{ ...settings, permissions: { surveys: "read", surveyCampaigns: "read" } }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Customers" }));
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "ana" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Quarantined only" }));
+  expect(await screen.findByText("ana@example.test")).toBeTruthy();
+  expect(api.mock.calls.at(-1)?.[1]).toBe(root + "/customers");
+  expect(query()?.get("q")).toBe("ana");
+  expect(query()?.get("active")).toBe("true");
+});

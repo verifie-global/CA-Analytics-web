@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { customerText } from "./SurveyCustomers";
 import { useI18n } from "./i18n";
 import { surveyMessages } from "./surveyMessages";
 import { campaignMessages } from "./surveyCampaignMessages";
@@ -275,6 +276,9 @@ export function SurveyCampaignPanel(props: Props) {
             {c.deliveryProvider && <span className="sc-badge">{providerLabel(c.deliveryProvider, data, locale)}</span>}
             {c.startsAt && <small>{t("time")} · <SurveyTime value={c.startsAt} /></small>}
             <small>{t("expiry")} · {c.expiresInDays}</small>
+            <small>{customerText(locale)[c.skipQuarantined === false ? 13 : 1]}</small>
+            {!!c.quarantineMinutes && <small>{customerText(locale)[2]} · {customerText(locale)[3]} {c.quarantineMinutes}</small>}
+            {!!c.quarantined && <small>{customerText(locale)[12]} · {c.quarantined}</small>}
             <small>{c.reminderAfterDays ? t("afterDays") + " · " + c.reminderAfterDays : t("noReminder")}</small>
           </div>
           <dl className="sc-metrics">

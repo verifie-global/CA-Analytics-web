@@ -30,6 +30,7 @@ export function canDeliver(config: Integrations, channel: Channel = "email") {
 }
 
 export type Campaign = {
+  skipQuarantined?: boolean; quarantineMinutes?: number; quarantined?: number;
   id: string; name: string; surveyVersion: number; channel?: Channel; deliveryProvider?: string | null;
   status: "draft" | "scheduled" | "running" | "paused" | "cancelled" | "completed";
   expiresInDays: number; reminderAfterDays: number | null;
@@ -48,7 +49,7 @@ export type Preview = {
     "email" | "phone" | "customerId" | "channel" | "duplicate" | "name" | "language" }[];
 };
 type Source = { csv: string; s3Key?: never } | { s3Key: string; csv?: never };
-type Draft = { name: string; surveyVersion: number; channel: Channel; expiresInDays: number; reminderAfterDays: number | null } &
+type Draft = { skipQuarantined?: boolean; quarantineMinutes?: number; name: string; surveyVersion: number; channel: Channel; expiresInDays: number; reminderAfterDays: number | null } &
   ({ csv: string; s3Key?: never; sourceVersion?: never } | { s3Key: string; sourceVersion: string; csv?: never });
 type Page<T> = Integrations & { items: T[]; total: number };
 export type Details = Page<Delivery> & { campaign: Campaign };

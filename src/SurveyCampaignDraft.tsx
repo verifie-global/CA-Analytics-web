@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { customerText } from "./SurveyCustomers";
 import { useI18n } from "./i18n";
 import { surveyMessages } from "./surveyMessages";
 import { campaignMessages } from "./surveyCampaignMessages";
@@ -62,6 +63,10 @@ export function SurveyCampaignDraft({ api, version, languages, integrations, onS
   const common = surveyMessages(locale);
   const [name, setName] = useState("");
   const [lifetime, setLifetime] = useState("7");
+  const labelsQ = customerText(locale);
+  const [skip, setSkip] = useState(true);
+  const [apply, setApply] = useState(false);
+  const [minutes, setMinutes] = useState("15");
   const [reminder, setReminder] = useState(false);
   const [days, setDays] = useState("3");
   const [channel, setChannel] = useState<Channel>("email");
@@ -83,7 +88,7 @@ export function SurveyCampaignDraft({ api, version, languages, integrations, onS
     !tooLarge && !fileError && !!(mode === "manual" ? address : source).trim();
   const validReminder = !reminder || (Number.isInteger(+days) && +days >= 1 && +days < +lifetime);
   const canCreate = !!name.trim() && Number.isInteger(+lifetime) && +lifetime >= 1 && +lifetime <= 90 &&
-    validReminder && preview && !preview.errors.length && preview.total > 0 &&
+    validReminder && (!apply || (Number.isInteger(+minutes) && +minutes >= 1 && +minutes <= 525600)) && preview && !preview.errors.length && preview.total > 0 &&
     preview.total === preview.recipients.length && (mode !== "s3" || !!preview.sourceVersion);
 
   function changed() {
@@ -110,6 +115,7 @@ export function SurveyCampaignDraft({ api, version, languages, integrations, onS
   function save() {
     if (!canCreate) return;
     const fields = { name: name.trim(), surveyVersion: version, channel,
+      ...(!skip && { skipQuarantined: false }), ...(apply && { quarantineMinutes: +minutes }),
       expiresInDays: +lifetime, reminderAfterDays: reminder ? +days : null };
     if (mode === "s3") {
       const sourceVersion = preview?.sourceVersion;
@@ -151,6 +157,12 @@ export function SurveyCampaignDraft({ api, version, languages, integrations, onS
         <input type="number" min={1} max={+lifetime - 1} required value={days} aria-invalid={!validReminder}
           onChange={e => { onDirty(true); setDays(e.target.value); }} />
       </label>}
+    </div>
+    <div className="sc-campaign-fields">
+      <label><input type="checkbox" checked={skip} onChange={e => { onDirty(true); setSkip(e.target.checked); }} /> {labelsQ[1]}</label>
+      <label><input type="checkbox" checked={apply} onChange={e => { onDirty(true); setApply(e.target.checked); }} /> {labelsQ[2]}</label>
+      {apply && <label>{labelsQ[3]}<input type="number" required min={1} max={525600} value={minutes}
+        onChange={e => { onDirty(true); setMinutes(e.target.value); }} /></label>}
     </div>
     {reminder && <small role={validReminder ? undefined : "alert"}>{t("reminderHelp")}</small>}
     <div className="sc-stack sc-question">
@@ -217,7 +229,7 @@ export function SurveyCampaignDraft({ api, version, languages, integrations, onS
     <details className="sc-response">
       <summary>{t("apiExample")}</summary>
       <pre className="sc-campaign-sample">{"POST " + api.root + "\n\n" + JSON.stringify({
-        surveyVersion: version, channel, name: "Survey", expiresInDays: 7, reminderAfterDays: null,
+        surveyVersion: version, channel, name: "Survey", skipQuarantined: skip, quarantineMinutes: apply ? +minutes : 0, expiresInDays: 7, reminderAfterDays: null,
         contacts: [{ [destination[channel]]: examples[channel], name: "Alex", language: languages[0] }],
       }, null, 2)}</pre>
     </details>

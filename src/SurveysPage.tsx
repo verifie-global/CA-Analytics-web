@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { useI18n } from "./i18n";
 import { useStudioConfirm } from "./useStudioConfirm";
+import { SurveyCustomers, customerText } from "./SurveyCustomers";
 import { permits } from "./permissions";
 import { PublicationBadge } from "./PublicationBadge";
 import { surveyMessages, type SurveyText } from "./surveyMessages";
@@ -182,9 +183,9 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
     window.addEventListener("beforeunload", leave);
     return () => window.removeEventListener("beforeunload", leave);
   }, []);
-  const [panel, setPanel] = useState<"list" | "analytics" | "imports" | "sources">(() => {
+  const [panel, setPanel] = useState<"list" | "analytics" | "imports" | "sources" | "customers">(() => {
     const tab = new URLSearchParams(window.location.search).get("tab");
-    return tab === "analytics" || (monitor && (tab === "imports" || tab === "sources")) ? tab : "list";
+    return tab === "analytics" || (monitor && (tab === "imports" || tab === "sources" || tab === "customers")) ? tab : "list";
   });
   const unauthorized = useRef(onUnauthorized);
   unauthorized.current = onUnauthorized;
@@ -247,7 +248,7 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
     if (url.searchParams.get("tab") === "analytics" && next !== "analytics") {
       for (const key of ["from", "to"]) url.searchParams.delete(key);
     }
-    if (next === "imports" || next === "sources") url.searchParams.set("tab", next);
+    if (next === "imports" || next === "sources" || next === "customers") url.searchParams.set("tab", next);
     else if (url.searchParams.get("tab") !== next) url.searchParams.delete("tab");
     window.history.replaceState(window.history.state, "", url);
     setData(undefined);
@@ -309,8 +310,11 @@ function Workspace({ settings, onUnauthorized, write, onDirtyChange }: Props & {
         onClick={() => showPanel("sources")}>{t("importSources")}</button>}
       {monitor && <button disabled={savingSource} aria-current={panel === "imports" ? "page" : undefined}
         onClick={() => showPanel("imports")}>{t("imports")}</button>}
+      {monitor && <button disabled={savingSource} aria-current={panel === "customers" ? "page" : undefined}
+        onClick={() => showPanel("customers")}>{customerText(locale)[0]}</button>}
     </nav>
-    {panel === "sources" && monitor ? <Suspense fallback={<p role="status">{t("loading")}</p>}>
+    {panel === "customers" && monitor ? <SurveyCustomers settings={session} /> :
+      panel === "sources" && monitor ? <Suspense fallback={<p role="status">{t("loading")}</p>}>
       <div className="sc-dialog sc-campaign sv-shared-sources">
         <SharedSources settings={session} onUnauthorized={onUnauthorized} onDirty={markSource} onSaving={setSavingSource}
           write={write && permits(session, "surveyCampaigns", "write") && !!session.userId && !session.apiToken} />
