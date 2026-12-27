@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { duplicateQuestion, newQuestion } from "./surveyDesign";
 import {
-  duplicateAppearance, imageIds, maxSurveyImages, maxSurveyPixels, prepareSurveyImage,
+  imageUploadSizes, packImage, duplicateAppearance, imageIds, maxSurveyImages, maxSurveyPixels, prepareSurveyImage,
   reconcileAppearance, remainingPixels, usedUploads, type SurveyAppearance, type SurveyImage,
 } from "./surveyAppearance";
 
@@ -112,7 +112,28 @@ describe("Image preparation", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  it("losslessly compresses large canvas uploads, including transparent pixels", async () => {
+    const pixels = Uint8ClampedArray.from({ length: 480 * 144 * 4 }, (_, n) => n % 251);
+    const packed = await packImage(480, 144, pixels);
+    expect(packed.encoding).toEqual("zlib");
+    const bytes = Uint8Array.from(atob(packed.rgba), x => x.charCodeAt(0));
+    const decoded = await new Response(new Response(bytes).body!.pipeThrough(new DecompressionStream("deflate"))).arrayBuffer();
+    expect(btoa(String.fromCharCode(...new Uint8Array(decoded).subarray(0, 1024))))
+      .toBe(btoa(String.fromCharCode(...pixels.subarray(0, 1024))));
+    expect(new Uint8Array(decoded).every((x, n) => x === pixels[n])).toBe(true);
+    expect(decoded.byteLength).toBe(pixels.length);
+    const sizes = imageUploadSizes(packed);
+    expect(sizes.after).toBe(JSON.stringify(packed).length);
+    expect(sizes.after).toBeLessThan(sizes.before);
+  });
+
+  it("leaves small images in the legacy upload format", async () => {
+    const result = await packImage(1, 1, new Uint8ClampedArray([20, 40, 60, 255]));
+    expect(result).toEqual(pixel);
+  });
+
   it("scales within the budget and preserves all RGBA bytes across encoding chunks", async () => {
+    vi.stubGlobal("CompressionStream", undefined);
     const bitmap = { width: 256, height: 128, close: vi.fn() };
     vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue(bitmap));
     const bytes = Uint8ClampedArray.from({ length: 128 * 64 * 4 }, (_, i) => i % 251);

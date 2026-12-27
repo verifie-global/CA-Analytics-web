@@ -342,7 +342,7 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
               {t("questionNumber")} {invalid[0].index + 1}
             </button>{t(invalid[0].code)}
           </div>}
-          <SurveyAppearanceEditor {...{ survey, questions, index, appearance, images, readOnly }}
+          <SurveyAppearanceEditor {...{ survey, questions, index, appearance, images, uploads, readOnly }}
             change={next => update(questions, index, next)} lock={setProcessingImage}
             resetDesign={() => ask(art("confirmReset"), art("resetAll"), () => update(questions, index, {}))}
             addAsset={(id, preview, upload) => {

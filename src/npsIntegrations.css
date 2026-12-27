@@ -31,3 +31,13 @@
   .nps-integrations .nps-fields { grid-template-columns: minmax(0, 1fr); }
   .nps-integrations .nps-rule { padding: .65rem; }
 }
+
+.sv-page .sc-dialog.sv-shared-sources {
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  margin: 0;
+  overflow: visible;
+}
+.sv-shared-sources .sc-import { min-width: 0; }
+.sv-shared-sources .sc-row { flex-wrap: wrap; }

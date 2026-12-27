@@ -5,13 +5,13 @@ import { SurveyBlocksEditor } from "./SurveyBlocksEditor";
 import type { Survey } from "./surveysApi";
 import { scale, type Question } from "./surveyDesign";
 import { appearanceMessages, type AppearanceKey } from "./surveyAppearanceMessages";
-import { imageIds, maxSurveyImages, prepareSurveyImage, remainingPixels, type QuestionStyle,
+import { imageUploadSizes, imageIds, maxSurveyImages, prepareSurveyImage, remainingPixels, type QuestionStyle,
   type SurveyAppearance, type SurveyImage, type SurveyImages, type SurveyUpload } from "./surveyAppearance";
 import "./surveyAppearanceEditor.css";
 
 type Props = {
   survey: Survey; questions: Question[]; index: number; appearance: SurveyAppearance;
-  images: SurveyImages; change: (appearance: SurveyAppearance) => void;
+  images: SurveyImages; uploads?: Record<string, SurveyUpload>; change: (appearance: SurveyAppearance) => void;
   addAsset: (id: string, preview: string, upload: SurveyUpload) => void;
   readOnly: boolean; lock: (locked: boolean) => void; resetDesign: () => void;
 };
@@ -25,11 +25,18 @@ const themes = [
 type ImageFieldProps = {
   value?: SurveyImage; onChange: (next?: SurveyImage) => void; label: string;
   appearance: SurveyAppearance; images: SurveyImages; lock: Props["lock"];
-  addAsset: Props["addAsset"]; size: number; readOnly: boolean;
+  uploadInfo?: SurveyUpload; addAsset: Props["addAsset"]; size: number; readOnly: boolean;
 };
 
-function ImageField({ value, onChange, label, appearance, images, lock, addAsset, size, readOnly }: ImageFieldProps) {
-  const t = appearanceMessages(useI18n().locale);
+function ImageField({ value, onChange, label, appearance, images, lock, addAsset, size, readOnly, uploadInfo }: ImageFieldProps) {
+  const { locale, intlLocale } = useI18n();
+  const t = appearanceMessages(locale);
+  const info = uploadInfo && imageUploadSizes(uploadInfo);
+  function formatSize(bytes: number) {
+    const unit = bytes < 1000 ? "byte" : bytes < 1000000 ? "kilobyte" : "megabyte";
+    const scale = unit === "byte" ? 1 : unit === "kilobyte" ? 1000 : 1000000;
+    return (bytes / scale).toLocaleString(intlLocale, { style: "unit", unit, maximumFractionDigits: 2 });
+  }
   const [problem, setProblem] = useState<"invalid" | "limit">();
   const [drag, setDrag] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -78,6 +85,11 @@ function ImageField({ value, onChange, label, appearance, images, lock, addAsset
           onClick={() => { setProblem(undefined); onChange(undefined); }}>{t("remove")}</button>}
       </>}
     </div>
+    {value && uploadInfo && info && !readOnly && <small role="status" className="va-transfer">
+      {uploadInfo.width} × {uploadInfo.height} px · {t("uploadSize")}{" "}
+      {info.after < info.before && <>{formatSize(info.before)} → </>}
+      <strong>{formatSize(info.after)}</strong>
+    </small>}
     {problem && <p role="alert" className="sd-notice">{t(problem)}</p>}
     {value && <div className="va-image-properties">
       <label>{t("alt")}<input type="text" maxLength={180} value={value.alt}
@@ -90,7 +102,7 @@ function ImageField({ value, onChange, label, appearance, images, lock, addAsset
   </div>;
 }
 
-export function SurveyAppearanceEditor({ survey, questions, index, appearance, images, change, addAsset, readOnly, lock, resetDesign }: Props) {
+export function SurveyAppearanceEditor({ survey, questions, index, appearance, images, uploads, change, addAsset, readOnly, lock, resetDesign }: Props) {
   const t = appearanceMessages(useI18n().locale);
   const [tab, setTab] = useState<"brand" | "welcome" | "question" | "done">("brand");
   const [phone, setPhone] = useState(false);
@@ -100,7 +112,7 @@ export function SurveyAppearanceEditor({ survey, questions, index, appearance, i
   const questionStyle = (next: Partial<QuestionStyle>) =>
     patch({ questions: { ...appearance.questions, [current.id]: { ...style, ...next } } });
   const imageField = (value: SurveyImage | undefined, onChange: ImageFieldProps["onChange"], label: string, size = 1200): ReactNode =>
-    <ImageField {...{ value, onChange, label, appearance, images, lock, addAsset, size, readOnly }}/>;
+    <ImageField uploadInfo={value && uploads?.[value.id]} {...{ value, onChange, label, appearance, images, lock, addAsset, size, readOnly }}/>;
   function options<T extends AppearanceKey>(label: AppearanceKey, values: readonly T[], value: T, set: (next: T) => void) {
     return <label>{t(label)}<select value={value} onChange={e => set(e.target.value as T)}>
       {values.map(key => <option key={key} value={key}>{t(key)}</option>)}

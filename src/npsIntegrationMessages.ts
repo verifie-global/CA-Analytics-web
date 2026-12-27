@@ -40,6 +40,13 @@ const messages = {
     "После приглашения пропускать этого клиента для того же опроса во всех источниках и каналах NPS. Укажите 0, чтобы отключить карантин.",
   ],
   quarantined: ["In quarantine", "Կարանտինում", "На карантине"],
+  unmappedService: ["Unmapped service", "Ծառայությունը կարգավորված չէ", "Для услуги нет правил"],
+  unmappedMethod: [
+    "No delivery rule for this service",
+    "Այս ծառայության համար առաքման կանոն չկա",
+    "Для услуги нет правила с этим способом доставки",
+  ],
+  missingMethod: ["Missing delivery method", "Առաքման եղանակը նշված չէ", "Не указан способ доставки"],
   unknownRoute: ["No matching rule", "Համապատասխան կանոն չկա", "Нет подходящего правила"],
   history: ["Transaction history", "Գործարքների պատմություն", "История транзакций"],
   branch: ["Branch", "Մասնաճյուղ", "Филиал"],
@@ -74,9 +81,9 @@ const messages = {
   secret: ["Secret", "Գաղտնիք", "Секрет"],
   csv: ["NPS transaction CSV", "NPS գործարքների CSV", "CSV транзакций NPS"],
   csvHelp: [
-    "Use semicolons and no header. The first nine positions are required. Method defaults to SMS and language to Armenian. One file may contain several services and methods.",
-    "Օգտագործեք կետ-ստորակետ, առանց վերնագրի։ Առաջին ինը դիրքերը պարտադիր են։ Լռելյայն եղանակը SMS է, լեզուն՝ հայերեն։ Մեկ ֆայլում կարող են լինել տարբեր ծառայություններ և եղանակներ։",
-    "Разделитель — точка с запятой, без заголовка. Первые девять позиций обязательны. По умолчанию используются SMS и армянский язык. В одном файле могут быть разные услуги и способы доставки.",
+    "Separate fields with semicolons and omit the header. The first ten fields are required. Set distributionMethod (field 10) to 1, 2 or 3. Rows are skipped if the method is missing, blank or zero, or if no rule matches the service and method. The default language is Armenian. One file may contain several services and methods.",
+    "Դաշտերն առանձնացրեք կետ-ստորակետով և մի ավելացրեք վերնագրի տող։ Առաջին տասը դաշտերը պարտադիր են։ distributionMethod դաշտում (10-րդ դաշտ) նշեք 1, 2 կամ 3։ Տողը բաց է թողնվում, եթե եղանակը բացակայում է, դաշտը դատարկ է կամ 0 է, կամ եթե ծառայության և եղանակի համար համապատասխան կանոն չկա։ Լռելյայն լեզուն հայերենն է։ Մեկ ֆայլում կարող են լինել տարբեր ծառայություններ և եղանակներ։",
+    "Разделяйте поля точкой с запятой и не добавляйте строку заголовков. Первые десять полей обязательны. В поле 10 (distributionMethod) укажите 1, 2 или 3. Строка пропускается, если поле отсутствует, пустое или равно нулю, либо для услуги и способа доставки нет подходящего правила. По умолчанию используется армянский язык. В одном файле могут быть разные услуги и способы доставки.",
   ],
 } as const;
 
