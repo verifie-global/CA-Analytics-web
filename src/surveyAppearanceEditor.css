@@ -76,6 +76,12 @@
   .sd-dialog[data-visual] .sd-work, .va-editor { display: block; overflow: visible; }
   .va-inspector, .va-preview { overflow: visible; }
   .sd-dialog .sd-top .sv-actions { flex-wrap: wrap; gap: .4rem; }
-  .sd-dialog .sd-top .sd-tool { margin-left: 0; }
+  .sd-dialog .sd-top { position: relative; }
+  .sd-dialog .sd-name { padding-inline-end: 3.25rem; }
+  .sd-dialog .sd-top .sd-tool { position: absolute; top: .85rem; right: .9rem; margin: 0; }
   .va-inspector > .va-tabs, .va-preview > .va-row { position: static; }
 }
+
+/* Keep native controls hidden behind the visual score tiles, even while editing is locked. */
+.sd-dialog .sp-canvas .sp-scale input[type=radio] { opacity: 0; }
+.sd-dialog .sp-canvas :is(fieldset, .sp-scale label, .sp-scale span) { opacity: 1; }

@@ -231,7 +231,7 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
             {art(visual && !showTemplates ? "edit" : "visual")}</button>}
           <button className="secondary-button small-button" disabled={locked || !questions.length || !!invalid.length || !!missingImage}
             onClick={() => setPreview(true)}><DesignIcon name="preview" />{t("preview")}</button>
-          {editable && !problem && <button className="small-button" onClick={save} disabled={locked || !dirty || !!invalid.length || !!missingImage}>
+          {editable && !problem && <button type="button" className="small-button" onClick={save} disabled={locked || !dirty || !!invalid.length || !!missingImage}>
             {common(busy ? "saving" : "saveChanges")}
           </button>}
         </>}
@@ -307,6 +307,7 @@ export default function SurveyDesigner({ settings, id, onClose, onDirtyChange, o
           </div>}
           <SurveyAppearanceEditor {...{ survey, questions, index, appearance, images, readOnly }}
             change={next => update(questions, index, next)} lock={setProcessingImage}
+            resetDesign={() => ask(art("confirmReset"), art("resetAll"), () => update(questions, index, {}))}
             addAsset={(id, preview, upload) => {
               // This edit discards redo and retains 40 revisions. Release any older pixels.
               const retained = new Set([...past.slice(-39), current].flatMap(item => [...imageIds(item.appearance)]));
