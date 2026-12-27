@@ -7,6 +7,9 @@ import { surveyMessages } from "./surveyMessages";
 import { SurveyTime } from "./SurveyCollectionData";
 import { importMessages, type ImportText } from "./surveyImportMessages";
 import { newSource, sourceApi, type Feed, type ScanResult, type Source, type Sources } from "./surveyImportApi";
+import { NpsIntegrations } from "./NpsIntegrations";
+import { npsMessages } from "./npsIntegrationMessages";
+import { validImportFolder } from "./npsIntegrationApi";
 import type { AppSettings } from "./types";
 import "./surveyImportSources.css";
 
@@ -24,11 +27,6 @@ function reason(code: unknown): ImportText {
     case "duplicate": case "changed": case "limit": case "provider": return code;
     default: return "failed";
   }
-}
-function validFolder(value: string) {
-  return value === "" || value.length <= 240 && value.split("/").every(segment =>
-    /^[A-Za-z0-9_ .-]+$/.test(segment) && segment.trim() === segment && !segment.endsWith(".") &&
-    !/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(segment.split(".")[0].trimEnd()));
 }
 
 function PartnerInstructions({ source, settings }: { source: Feed; settings: AppSettings }) {
@@ -91,10 +89,17 @@ function History({ data }: { data: Sources }) {
 export function SurveyImportSources(props: Props) {
   const { settings, surveyId, surveyVersion, write } = props;
   const session = [settings.baseUrl, settings.companyId, settings.userId, settings.accessToken, surveyId, surveyVersion, write];
-  return <SourceWorkspace key={JSON.stringify(session)} {...props} write={write && !settings.apiToken}/>;
+  return <ImportView key={JSON.stringify(session)} {...props} write={write && !settings.apiToken}/>;
 }
 
-function SourceWorkspace({ settings, surveyId, surveyVersion, write, onUnauthorized, onImported, onDirty, onBack }: Props) {
+function ImportView(props: Props) {
+  const [nps, setNps] = useState(false);
+  return nps ? <NpsIntegrations {...props} onBack={() => setNps(false)}/> :
+    <SourceWorkspace {...props} onNps={() => setNps(true)}/>;
+}
+
+function SourceWorkspace({ settings, surveyId, surveyVersion, write, onUnauthorized, onImported, onDirty, onBack, onNps }:
+  Props & { onNps: () => void }) {
   const { locale, formatNumber } = useI18n();
   const t = importMessages(locale);
   const campaign = campaignMessages(locale);
@@ -190,21 +195,23 @@ function SourceWorkspace({ settings, surveyId, surveyVersion, write, onUnauthori
     return () => { active.current?.abort(); active.current = null; };
   }, []);
   useEffect(() => {
-    onDirty?.(dirty);
-    return () => { if (dirty) onDirty?.(false); };
-  }, [dirty]);
+    onDirty?.(dirty || !!key);
+    return () => { if (dirty || key) onDirty?.(false); };
+  }, [dirty, key]);
 
   const creating = !saved && !!edited;
   return <section className="sc-stack sc-import" data-i18n-skip>
     <div className="sc-row">
       <div className="sv-actions">
-        {onBack && <button type="button" className="small-button secondary-button" disabled={busy}
+        {onBack && <button type="button" className="small-button secondary-button" disabled={busy || !!key}
           onClick={onBack}>← {campaign("goBack")}</button>}
         <h3>{t("title")} · v{surveyVersion}</h3>
       </div>
       <div className="sv-actions">
         <button type="button" className="small-button secondary-button" disabled={busy || !!key}
           onClick={() => discard(dirty, () => void run("load"))}>{common("refresh")}</button>
+        {data && <button type="button" className="small-button secondary-button" disabled={busy || !!key}
+          onClick={() => discard(dirty, onNps)}>{npsMessages(locale)("title")}</button>}
         {write && data && <button type="button" className="small-button" disabled={busy || !!key || creating}
           onClick={() => discard(dirty, () => {
             const next = newSource(surveyVersion);
@@ -287,7 +294,7 @@ function SourceForm({ source, saved, data, write, busy, dirty, stale, change, re
   const ready = channel === "email" ? data.mailReady : providers.includes(provider);
   const storage = partner || (kind === "folder" ? data.folderReady : data.s3Ready);
   const validName = !!source.name.trim() && source.name.trim().length <= 80 && !/[\p{Cc}<>]/u.test(source.name);
-  const validPath = partner || validFolder(source.folder);
+  const validPath = partner || validImportFolder(source.folder);
   const validExpiry = Number.isInteger(expiresInDays) && expiresInDays >= 1 && expiresInDays <= 90;
   const validReminder = reminderAfterDays == null ||
     Number.isInteger(reminderAfterDays) && reminderAfterDays >= 1 && reminderAfterDays < expiresInDays;

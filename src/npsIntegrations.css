@@ -1,0 +1,33 @@
+.nps-integrations :is(fieldset, section, details, .nps-fields, .nps-fields > label) { min-width: 0; }
+.nps-integrations .nps-rule {
+  gap: .65rem;
+  padding: .85rem;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+.nps-integrations .nps-rule legend {
+  padding: 0 .4rem;
+  color: var(--blue-ink);
+  font-weight: 600;
+  font-size: .8rem;
+}
+.nps-integrations .nps-rule button { justify-self: start; }
+.nps-integrations .nps-fields {
+  display: grid;
+  align-items: end;
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1.1fr);
+  gap: .8rem;
+}
+.nps-integrations .sc-campaign-rows li { align-items: start; }
+.nps-integrations .sc-campaign-rows dl { display: grid; gap: .5rem; margin: 0; }
+.nps-integrations .sc-campaign-rows dt { color: var(--ink-soft); font-size: .76rem; }
+.nps-integrations .sc-campaign-rows dd { margin: 0; }
+@container (max-width: 50rem) {
+  .nps-integrations .nps-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 35rem) {
+  .nps-integrations .nps-fields { grid-template-columns: minmax(0, 1fr); }
+  .nps-integrations .nps-rule { padding: .65rem; }
+}
