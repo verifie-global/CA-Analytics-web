@@ -12,22 +12,52 @@ export const customerText = (locale: LocaleCode) => locale === "hy"
   ? ["Клиенты","Пропускать клиентов на карантине","Назначать карантин после отправки","Длительность (мин)","Имя, почта, телефон или ID","Только на карантине","Клиент","Последняя отправка","Карантин до","Нет клиентов","Загрузка…","Ошибка загрузки","Пропущено","Игнорировать карантин","Назад","Далее"]
   : ["Customers","Skip quarantined customers","Quarantine after sending","Duration (minutes)","Name, email, phone or ID","Quarantined only","Customer","Last sent","Quarantined until","No customers found","Loading…","Could not load customers","Skipped in quarantine","Bypass quarantine","Previous","Next"];
 
+const icons = {
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6",
+  history: "M4 10a8 8 0 1 1 2 8M4 4v6h6M12 8v5l3 2",
+  set: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM10 9v6m4-6v6",
+  release: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM8 12l3 3 5-6",
+  close: "M6 6l12 12M6 18 18 6",
+  user: "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2",
+};
+function Icon({ name }: { name: keyof typeof icons }) {
+  return <svg aria-hidden="true" viewBox="0 0 24 24"><path d={icons[name]} /></svg>;
+}
+
+function Contact({ customer }: { customer: Customer }) {
+  return <div className="sv-contact">
+    <span className="svc-avatar" aria-hidden="true">{customer.name.trim().slice(0, 1).toUpperCase() || <Icon name="user" />}</span>
+    <div><strong>{customer.name || customer.contactKey}</strong>
+      {customer.name && <small>{customer.contactKey}</small>}</div>
+  </div>;
+}
+
+function Stamp({ value }: { value?: string | null }) {
+  const { intlLocale } = useI18n();
+  if (!value) return <span className="svc-missing">—</span>;
+  const date = new Date(value);
+  return <time className="svc-time" dateTime={value} title={date.toLocaleString(intlLocale)}>
+    {date.toLocaleDateString(intlLocale, { dateStyle: "medium" })}
+    <small>{date.toLocaleTimeString(intlLocale, { timeStyle: "short" })}</small>
+  </time>;
+}
+
 const labels = {
-  en: { history: "Sent surveys", set: "Quarantine", release: "Remove from quarantine", actions: "Actions",
+  en: { status: "Status", available: "Active", held: "Quarantined", history: "Sent surveys", set: "Quarantine", release: "Remove from quarantine", actions: "Actions",
     survey: "Survey", campaign: "Campaign", channel: "Channel", sent: "Sent", reminder: "Reminder",
     none: "No surveys have been sent to this customer.", failed: "Could not load sent surveys.",
     confirm: "Allow future campaigns to reach this customer again? Previously skipped surveys will stay skipped.",
     hint: "Campaigns that respect quarantine will skip this customer until the selected time has elapsed.",
     conflict: "The quarantine changed or a delivery is in progress. Close and try again.",
     error: "Could not update quarantine.", added: "Customer quarantined.", removed: "Quarantine removed." },
-  hy: { history: "Ուղարկված հարցումներ", set: "Կարանտին սահմանել", release: "Հանել կարանտինից", actions: "Գործողություններ",
+  hy: { status: "Կարգավիճակ", available: "Ակտիվ", held: "Կարանտինում", history: "Ուղարկված հարցումներ", set: "Կարանտին սահմանել", release: "Հանել կարանտինից", actions: "Գործողություններ",
     survey: "Հարցում", campaign: "Արշավ", channel: "Ալիք", sent: "Ուղարկվել է", reminder: "Հիշեցում",
     none: "Այս հաճախորդին դեռ հարցում չի ուղարկվել։", failed: "Չհաջողվեց բեռնել ուղարկված հարցումները։",
     confirm: "Թույլատրե՞լ նոր հարցումների ուղարկումը։ Նախկինում բաց թողնված հարցումները չեն ուղարկվի։",
     hint: "Կարանտինը հաշվի առնող արշավները նշված ժամանակահատվածում բաց կթողնեն այս հաճախորդին։",
     conflict: "Կարանտինը փոխվել է կամ ուղարկումն ընթացքի մեջ է։ Փակեք և կրկին փորձեք։",
     error: "Չհաջողվեց փոխել կարանտինը։", added: "Կարանտինը սահմանված է։", removed: "Կարանտինը հանված է։" },
-  ru: { history: "Отправленные опросы", set: "В карантин", release: "Снять карантин", actions: "Действия",
+  ru: { status: "Статус", available: "Активен", held: "На карантине", history: "Отправленные опросы", set: "В карантин", release: "Снять карантин", actions: "Действия",
     survey: "Опрос", campaign: "Кампания", channel: "Канал", sent: "Отправлено", reminder: "Напоминание",
     none: "Этому клиенту ещё не отправляли опросы.", failed: "Не удалось загрузить отправленные опросы.",
     confirm: "Снова разрешить отправку опросов? Пропущенные опросы не будут отправлены повторно.",
@@ -92,22 +122,22 @@ function CustomerDialog({ settings, selection, close }: { settings: AppSettings;
   return <dialog className={"modal-card sv-dialog sv-customer-dialog " + (action === "history" ? "sv-sent" : "")}
     ref={ref} aria-labelledby="customer-action" onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
     <header className="modal-heading">
-      <h2 id="customer-action">{l[action]}</h2>
-      <button className="secondary-button sv-icon" aria-label={common("close")} disabled={busy} onClick={() => close()}>×</button>
+      <h2 id="customer-action"><Icon name={action} />{l[action]}</h2>
+      <button className="secondary-button sv-icon" aria-label={common("close")} disabled={busy} onClick={() => close()}><Icon name="close" /></button>
     </header>
-    <div className="sv-contact"><strong>{customer.name}</strong><div>{customer.contactKey}</div></div>
+    <Contact customer={customer} />
     {action === "history" ? <>
       {!history?.items.length ? <p role="status">{history === null ? l.failed : history ? l.none : t[10]}</p> :
         <div className="sv-sent-scroll"><table>
           <thead><tr><th>{l.survey}</th><th>{l.campaign}</th><th>{l.channel}</th><th>{l.sent}</th><th>{l.reminder}</th></tr></thead>
           <tbody>{history.items.map(item => <tr key={item.id}>
-            <td>{item.survey} · v{item.surveyVersion}</td><td>{item.campaign}</td><td>{item.channel}</td>
-            <td>{time(item.sentAt)}</td><td>{time(item.remindedAt)}</td>
+            <td>{item.survey} · v{item.surveyVersion}</td><td>{item.campaign}</td><td><span className="sv-language">{item.channel}</span></td>
+            <td><Stamp value={item.sentAt} /></td><td><Stamp value={item.remindedAt} /></td>
           </tr>)}</tbody>
         </table></div>}
       {(page > 1 || history?.more) && <footer className="sv-actions">
-        <button disabled={page === 1} onClick={() => go(page - 1)}>{t[14]}</button>{page}
-        <button disabled={!history?.more} onClick={() => go(page + 1)}>{t[15]}</button>
+        <button className="secondary-button small-button" disabled={page === 1} onClick={() => go(page - 1)}>{t[14]}</button>{page}
+        <button className="secondary-button small-button" disabled={!history?.more} onClick={() => go(page + 1)}>{t[15]}</button>
       </footer>}
     </> : <form onSubmit={e => { e.preventDefault(); void submit(); }}>
       {action === "set" ? <>
@@ -156,15 +186,16 @@ export function SurveyCustomers({ settings }: { settings: AppSettings }) {
     const timer = window.setTimeout(() => tick(x => x + 1), Math.min(2147483647, expiry - Date.now() + 100));
     return () => clearTimeout(timer);
   }, [data]);
-  const time = (value?: string) => value ? new Date(value).toLocaleString(intlLocale) : "—";
   function jump(n: number) { go(n); set(undefined); notify(""); }
-  return <section>
-    <div className="sv-actions">
-      <input type="search" style={{width:"min(100%, 24rem)"}} aria-label={t[4]} placeholder={t[4]} maxLength={254}
+  return <section className="svc">
+    <div className="svc-tools">
+      <div className="svc-search"><Icon name="search" />
+      <input type="search" aria-label={t[4]} placeholder={t[4]} maxLength={254}
         value={q} onChange={e => { search(e.target.value); jump(1); }} />
-      <label><input type="checkbox" checked={active} onChange={e => { filter(e.target.checked); jump(1); }} /> {t[5]}</label>
+      </div>
+      <label className="svc-filter"><input type="checkbox" checked={active} onChange={e => { filter(e.target.checked); jump(1); }} /> {t[5]}</label>
     </div>
-    {notice && <p role="status">{notice}</p>}
+    {notice && <p role="status" className="sv-saved">{notice}</p>}
     {selection && <CustomerDialog settings={settings} selection={selection} close={message => {
       choose(undefined);
       if (selection.action !== "history") {
@@ -173,24 +204,37 @@ export function SurveyCustomers({ settings }: { settings: AppSettings }) {
         tick(x => x + 1);
       }
     }} />}
-    {!data?.items.length ? <p role="status">{data === null ? t[11] : data ? t[9] : t[10]}</p> :
-      <div style={{overflowX:"auto"}}><table className="sv-table">
-        <thead><tr><th>{t[6]}</th><th>{t[7]}</th><th>{t[8]}</th><th>{l.actions}</th></tr></thead>
-        <tbody>{data.items.map(c => <tr key={c.contactKey}>
-          <td><strong>{c.name}</strong><div>{c.contactKey}</div></td><td>{time(c.lastSentAt)}</td>
-          <td>{c.quarantineUntil && Date.parse(c.quarantineUntil) > Date.now()
-            ? <span className="sc-badge">{time(c.quarantineUntil)}</span> : "—"}</td>
-          <td><div className="sv-actions">
-            <button className="secondary-button" onClick={() => choose({ customer: c, action: "history" })}>{l.history}</button>
-            {canWrite && (c.quarantineUntil && Date.parse(c.quarantineUntil) > Date.now()
-              ? <button className="secondary-button" onClick={() => choose({ customer: c, action: "release" })}>{l.release}</button>
-              : <button className="sv-design-button" onClick={() => choose({ customer: c, action: "set" })}>{l.set}</button>)}
-          </div></td>
-        </tr>)}</tbody>
-      </table></div>}
-    {(page > 1 || data?.more) && <div className="sv-actions">
-      <button disabled={page === 1} onClick={() => jump(page-1)}>{t[14]}</button>{page}
-      <button disabled={!data?.more} onClick={() => jump(page+1)}>{t[15]}</button>
+    {!data?.items.length ? <p className="sv-empty" role="status">{data === null ? t[11] : data ? t[9] : t[10]}</p> :
+      <table className="sv-table svc-grid">
+        <thead><tr><th scope="col">{t[6]}</th><th scope="col">{t[7]}</th>
+          <th scope="col">{l.status}</th><th scope="col">{l.actions}</th></tr></thead>
+        <tbody>{data.items.map(c => {
+          const held = !!c.quarantineUntil && Date.parse(c.quarantineUntil) > Date.now();
+          const action = held ? "release" : "set";
+          return <tr key={c.contactKey}>
+            <td><Contact customer={c} /></td>
+            <td><small className="svc-mobile-label">{t[7]}</small><Stamp value={c.lastSentAt} /></td>
+            <td><small className="svc-mobile-label">{l.status}</small>
+              <span className="svc-status" data-held={held}>{held ? l.held : l.available}</span>
+              {held && <small className="svc-until">{t[8]} · {new Date(c.quarantineUntil!).toLocaleString(intlLocale,
+                { dateStyle: "medium", timeStyle: "short" })}</small>}
+            </td>
+            <td><div className="sv-actions">
+              <button className="secondary-button small-button button-with-icon sv-design-button"
+                onClick={() => choose({ customer: c, action: "history" })}>
+                <Icon name="history" />{l.history}
+              </button>
+              {canWrite && <button className="secondary-button small-button button-with-icon"
+                onClick={() => choose({ customer: c, action })}>
+                <Icon name={action} />{l[action]}
+              </button>}
+            </div></td>
+          </tr>;
+        })}</tbody>
+      </table>}
+    {(page > 1 || data?.more) && <div className="sv-actions sv-pagination">
+      <button className="secondary-button small-button" disabled={page === 1} onClick={() => jump(page-1)}>{t[14]}</button>{page}
+      <button className="secondary-button small-button" disabled={!data?.more} onClick={() => jump(page+1)}>{t[15]}</button>
     </div>}
   </section>;
 }
