@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n";
+import { SurveyAiTranslation, type TranslationField } from "./SurveyAiTranslation";
+import { translationMessages } from "./surveyTranslationMessages";
+import type { Suggestions } from "./surveyTranslationApi";
 import { campaignMessages } from "./surveyCampaignMessages";
 import { surveyMessages } from "./surveyMessages";
 import { templateMessages } from "./surveyTemplateMessages";
@@ -106,6 +109,31 @@ export function SurveyMessageTemplates({ initial, api, languages, editable, onDi
   const visible: TextField[] = sms ? [reminder ? "smsReminder" : "sms"] :
     reminder ? ["reminderSubject", "heading", "reminderBody", "footer"] : ["subject", "heading", "body", "button", "footer"];
   const active = visible.includes(focused) ? focused : visible[0];
+  const source = baseline.sourceLanguage ?? languages[0] ?? "en";
+  const sourceDirty = JSON.stringify(changes[source]) !== JSON.stringify(overrides(baseline.templates)[source]);
+  function translationFields(target: LocaleCode): TranslationField[] {
+    const originals = { ...baseline.defaults[source], ...baseline.templates[source] };
+    return fields.filter((key): key is TextField => key !== "accent" && !!originals[key]).map(key => ({
+      key, label: t(key), source: originals[key], current: changes[target]?.[key] ?? "", limit: limits[key],
+      channel: isSms(key) ? "sms" : "email",
+      changed: !!baseline.changed?.[target]?.includes(key) && changes[target]?.[key] === baseline.templates[target]?.[key],
+    }));
+  }
+  function applyTranslations(suggestions: Partial<Record<LocaleCode, Suggestions>>) {
+    const next = { ...draft };
+    for (const target of locales) {
+      if (suggestions[target]) next[target] = { ...next[target], ...suggestions[target] };
+    }
+    setDraft(next);
+    const first = locales.find(code => suggestions[code]);
+    if (first) {
+      setLanguage(first);
+      const keys = Object.keys(suggestions[first]!);
+      setSms(keys.some(key => key.startsWith("sms")));
+      setReminder(false);
+    }
+    setStatus(undefined);
+  }
 
   useEffect(() => {
     mounted.current = true;
@@ -185,9 +213,13 @@ export function SurveyMessageTemplates({ initial, api, languages, editable, onDi
         <select aria-label={t("language")} value={language} onChange={e => setLanguage(e.target.value as LocaleCode)}>
           {locales.map(code => <option key={code} value={code}>{common(code)}{code === languages[0] ? " · " + common("language") : ""}</option>)}
         </select>
+        {editable && <SurveyAiTranslation templates version={baseline.version} source={source} initial={language}
+          disabled={sourceDirty || status === "conflict"} preview={api.previewTranslation}
+          fields={translationFields} onApply={applyTranslations} onDenied={onDenied} />}
         {editable && <button type="button" className="small-button" disabled={!dirty || !!invalid.length || status === "conflict"}
           onClick={() => void save()}>{common("saveChanges")}</button>}
       </div>
+      {editable && sourceDirty && <small>{translationMessages(locale)("sourceFirst")}</small>}
       {status === "saved" && <div role="status">{t("saved")}</div>}
       {(status === "conflict" || status === "failed" || status === "invalid") &&
         <div role="alert" className="sv-actions">

@@ -1,0 +1,53 @@
+.sta-dialog {
+  width: min(51rem, calc(100vw - 2rem));
+  max-height: min(48rem, calc(100dvh - 2rem));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 0;
+  margin: auto;
+  color: var(--ink);
+  background: var(--panel);
+  font: 400 .9rem/1.5 var(--font-sans);
+  box-shadow: 0 20px 60px rgba(18, 32, 60, .16);
+}
+.sta-dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
+.sta-dialog::backdrop { background: rgba(17, 24, 39, .36); }
+.sta-dialog :is(header, footer) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+.sta-dialog footer { justify-content: flex-end; border-bottom: 0; border-top: 1px solid var(--line); }
+.sta-dialog h2 { margin: 0; font: 600 1.12rem/1.4 var(--font-sans); }
+.sta-dialog small, .sta-dialog p { color: var(--console-muted, #536075); margin: 0; }
+.sta-dialog .sta-body { overflow: auto; overscroll-behavior: contain; padding: 1.25rem; }
+.sta-body, .sta-dialog fieldset, .sta-dialog label { display: grid; gap: 1rem; min-width: 0; }
+.sta-dialog fieldset { margin: 0; padding: 0; border: none; }
+.sta-dialog label, .sta-dialog legend { font-weight: 600; gap: .4rem; }
+.sta-dialog legend { padding: 0 0 .45rem; }
+.sta-dialog :is(select,textarea) { min-width: 0; width: 100%; font: 400 .9rem/1.5 var(--font-sans); padding: .55rem .75rem; }
+.sta-dialog textarea { resize: vertical; min-height: 4.5rem; }
+.sta-dialog input[type=checkbox] { width: 1rem; height: 1rem; margin: 0; accent-color: var(--blue); }
+.sta-targets, .sta-targets label, .sta-dialog .sta-choice { display: flex; gap: .55rem; align-items: center; flex-wrap: wrap; }
+.sta-targets label { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .55rem .8rem; cursor: pointer; }
+.sta-targets label:has(:checked) { background: var(--blue-row, #edf4ff); color: var(--blue-ink); }
+.sta-dialog .sta-row { padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+.sta-pair { margin-top: .6rem; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 1rem; }
+.sta-pair p { white-space: pre-wrap; color: var(--ink); }
+.sta-pair p + small { display: block; margin-top: .65rem; }
+.sta-pair label small { font-weight: 400; text-align: end; }
+.sta-dialog [aria-invalid="true"] { border-color: var(--pink-ink); }
+.sta-dialog [role=alert] { padding: .7rem 1rem; background: var(--pink-row); color: #932436; }
+.sta-dialog :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.sc-dialog .sta-trigger { color: var(--blue-ink); }
+@media (max-width: 36rem) {
+  .sta-dialog { width: calc(100vw - 1rem); max-height: calc(100dvh - 1rem); }
+  .sta-dialog :is(.sta-body,header,footer) { padding: .8rem; }
+  .sta-pair { grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+  .sta-dialog footer button { flex: 1 1 auto; white-space: normal; }
+  .sta-dialog :is(textarea,select) { font-size: 1rem; }
+}

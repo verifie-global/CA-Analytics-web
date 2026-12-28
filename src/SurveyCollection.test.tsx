@@ -180,3 +180,64 @@ describe("Survey collection", () => {
     await waitFor(() => expect(onDenied).toHaveBeenCalledWith(403));
   });
 });
+
+it("previews saved field IDs, edits suggestions and only persists on Save changes", async () => {
+  await open();
+  click("Languages");
+  click("Translate with AI");
+  const fields = ["name", "q:" + choice.id, ...choice.options.map(o => "o:" + choice.id + ":" + o.id)];
+  const texts = Object.fromEntries(fields.map((f, i) => [f, ["Այց", "Կապի ո՞ր միջոցը։", "Մասնաճյուղ", "Հեռախոս"][i]]));
+  fireEvent.change(screen.getByRole("combobox", { name: "Tone" }), { target: { value: "banking" } });
+  api.mockResolvedValueOnce({ version: 4, target: "hy", texts });
+  click("Generate preview · 4");
+  await screen.findByRole("dialog", { name: "Review translations" });
+  expect(writes()).toEqual([{ method: "POST", url: root + "/translations/preview",
+    version: 4, source: "en", target: "hy", style: "banking", fields }]);
+  change("Armenian · Survey name", "Աջակցություն");
+  click("Apply to draft · 4");
+  expect(screen.getByDisplayValue("Աջակցություն")).toBeTruthy();
+  expect(writes()).toHaveLength(1);
+  api.mockImplementationOnce(async (_, __, init) => ({ ...JSON.parse(String(init?.body)), version: 5, stale: false }));
+  click("Save changes");
+  await waitFor(() => expect(writes()).toHaveLength(2));
+  expect(writes()[1]).toMatchObject({ url: root + "/translations", method: "PUT", version: 4, translations: {
+    hy: { name: "Աջակցություն", questions: [{ id: choice.id, prompt: texts[fields[1]],
+      options: choice.options.map((o, i) => ({ id: o.id, label: texts[fields[i + 2]] })) }] },
+  } });
+});
+
+it("keeps manual edits, skips unchanged translations and handles version conflicts without applying", async () => {
+  const key = "q:" + choice.id;
+  await open(settings, { ...languages, stale: true, changed: { hy: ["name", key] },
+    translations: { hy: { name: "Այց", questions: [{ id: choice.id, prompt: "Հարց", options:
+      choice.options.map((o, i) => ({ id: o.id, label: "Տարբերակ " + i })) }] } } });
+  click("Languages");
+  change("Survey name · Support", "Իմ տարբերակը");
+  click("Translate with AI");
+  api.mockRejectedValueOnce({ status: 409 });
+  click("Generate preview · 1");
+  await screen.findByText("The original changed. Refresh before translating.");
+  expect(writes()[0].fields).toEqual([key]);
+  expect(button("Generate preview · 1").hasAttribute("disabled")).toBe(true);
+  click("Cancel");
+  expect(screen.getByDisplayValue("Իմ տարբերակը")).toBeTruthy();
+  expect(writes()).toHaveLength(1);
+});
+
+it("discards cancelled previews and does not apply partial language batches", async () => {
+  await open();
+  click("Languages");
+  click("Translate with AI");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Russian" }));
+  api.mockImplementationOnce(async (_, __, init) => {
+    const input = JSON.parse(String(init?.body));
+    return { ...input, texts: Object.fromEntries(input.fields.map((key: string) => [key, "Հայ"])) };
+  }).mockImplementationOnce(async () => new Promise(() => {}));
+  click("Generate preview · 8");
+  await waitFor(() => expect(writes()).toHaveLength(2));
+  const signal = api.mock.calls.at(-1)?.[2]?.signal;
+  click("Cancel");
+  expect(signal?.aborted).toBe(true);
+  expect(button("Add translation")).toBeTruthy();
+  expect(writes().map(row => row.target)).toEqual(["hy", "ru"]);
+});
