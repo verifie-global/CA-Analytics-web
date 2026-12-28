@@ -46,6 +46,12 @@
 .iv-scroll :is(th,td){padding:14px 10px;border-bottom:1px solid #e7eaf2}
 .iv-scroll small{display:block;margin-top:4px;color:#66728a}
 .iv-scroll td button{font-size:12px;padding:6px 10px;margin:0 5px 5px 0}
+.iv-group{display:grid;justify-items:start;gap:6px;min-width:110px;overflow-wrap:anywhere}
+.iv-group-edit{width:206px}
+.iv-group-edit select{box-sizing:border-box;min-width:0;width:100%;padding:8px;border:1px solid var(--line-strong,#d8deeb);border-radius:9px;background:white;color:inherit;font:inherit}
+.iv-group-edit small{margin:0;line-height:1.45}
+.iv-group-edit div{display:flex;flex-wrap:wrap}
+.iv-scroll details pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:320px}
 .iv-state{display:inline-block;padding:5px 10px;border-radius:12px;background:#eff2f7;color:#45536c}
 .iv-state.pending{background:#fff5d9;color:#875006}.iv-state.accepted{background:#ddf8ee;color:#10654a}.iv-state.failed,.iv-state.expired{background:#ffebea;color:#a32a32}
 .iv-notice,.iv-roster:not(:empty){padding:14px;border-radius:10px;background:#eff4ff;max-height:160px;overflow:auto;white-space:pre-line;overflow-wrap:anywhere;margin:12px 0}
