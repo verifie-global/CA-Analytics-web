@@ -114,7 +114,7 @@ describe("Survey link management", () => {
     change("Valid for (days)", "91");
     expect(screen.getByRole("button", { name: "Create link" }).hasAttribute("disabled")).toBe(true);
     change("Valid for (days)", "12");
-    const token = "f".repeat(22);
+    const token = "f".repeat(13);
     api.mockResolvedValueOnce({ token, link: { ...active, version: 4 } });
     click("Create link");
     await screen.findByDisplayValue(location.origin + "/s#" + token);

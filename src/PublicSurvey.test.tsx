@@ -316,15 +316,15 @@ it("consumes a fragment without mounting the staff console or leaving the token 
 });
 
 it("accepts only the full legacy token or an alphanumeric compact code", () => {
+  expect(validSurveyToken("Z8".repeat(6) + "a")).toBe(true);
   expect(validSurveyToken("Z8".repeat(11))).toBe(true);
   expect(validSurveyToken("X".repeat(41) + "-_")).toBe(true);
-  for (const bad of ["", "x".repeat(21), "x".repeat(23), "x".repeat(21) + "_", "x".repeat(42),
+  for (const bad of ["", "x".repeat(12), "x".repeat(14), "x".repeat(12) + "-", "x".repeat(21), "x".repeat(23), "x".repeat(21) + "_", "x".repeat(42),
       "x".repeat(44), "x".repeat(21) + "/", "x".repeat(21) + "#"])
     expect(validSurveyToken(bad)).toBe(false);
 });
 
-it("uses the same anonymous submission flow for a compact invitation", async () => {
-  const compact = "AaZ9012345678901234567";
+it.each(["AaZ9012345678", "AaZ9012345678901234567"])("submits the exact compact invitation code %s", async compact => {
   const request = vi.fn().mockResolvedValueOnce(opened(question("Resolved?", "yesNo")))
     .mockResolvedValueOnce(new Response());
   vi.stubGlobal("fetch", request);

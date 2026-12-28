@@ -77,9 +77,11 @@ describe("Survey collection", () => {
     expect(JSON.stringify(api.mock.calls)).not.toContain(token);
   });
 
-  it("requests a compact manual link, hides it and keeps custom installations on their own host", async () => {
+  it.each([
+    { token: "Az03".repeat(3) + "q", length: 38 },
+    { token: "Az03".repeat(5) + "qZ", length: 47 },
+  ])("handles a $length-character manual link and keeps custom installations on their own host", async ({ token, length }) => {
     await open();
-    const token = "Az03".repeat(5) + "qZ";
     api.mockResolvedValueOnce({ token, link }).mockResolvedValueOnce({ items: [link], total: 1 });
     click("Create link");
     const local = location.origin + "/s#" + token;
@@ -87,7 +89,7 @@ describe("Survey collection", () => {
     expect(writes()[0].url).toBe(root + "/links?compact=true");
     const web = "https://ca-analytics.satisfai.cx", apiHost = "https://ca.satisfai.cx";
     expect(privateSurveyUrl(token, web, apiHost)).toBe(apiHost + "/s#" + token);
-    expect(privateSurveyUrl(token, web, apiHost)).toHaveLength(47);
+    expect(privateSurveyUrl(token, web, apiHost)).toHaveLength(length);
     expect(privateSurveyUrl(token, web, "https://api.example.org")).toBe(web + "/s#" + token);
     expect(privateSurveyUrl(token, "https://bank.example.org", apiHost)).toBe("https://bank.example.org/s#" + token);
     click("Hide link");
