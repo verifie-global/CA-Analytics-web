@@ -114,14 +114,14 @@ describe("Survey link management", () => {
     change("Valid for (days)", "91");
     expect(screen.getByRole("button", { name: "Create link" }).hasAttribute("disabled")).toBe(true);
     change("Valid for (days)", "12");
-    const token = "f".repeat(43);
+    const token = "f".repeat(22);
     api.mockResolvedValueOnce({ token, link: { ...active, version: 4 } });
     click("Create link");
-    await screen.findByDisplayValue(location.origin + "/#survey=" + token);
-    expect(api.mock.calls.map(call => call[1])).toEqual([root + "/manage", root + "/" + expired.id + "/reissue", root + "/manage"]);
+    await screen.findByDisplayValue(location.origin + "/s#" + token);
+    expect(api.mock.calls.map(call => call[1])).toEqual([root + "/manage", root + "/" + expired.id + "/reissue?compact=true", root + "/manage"]);
     expect(body(1)).toEqual({ version: 4, expiresInDays: 12, confirmed: true });
     click("Hide link");
-    expect(screen.queryByDisplayValue(/#survey=/)).toBeNull();
+    expect(screen.queryByDisplayValue(/\/s#/)).toBeNull();
     expect(JSON.stringify(api.mock.calls)).not.toContain(token);
   });
 

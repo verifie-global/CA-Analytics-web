@@ -14,10 +14,17 @@ type Props = {
   revoke: (id: string) => void; languages: () => void; viewAll: () => void;
 };
 
+// A custom installation must never give a private invitation to a different host.
+export function privateSurveyUrl(token: string, site = window.location.origin, api = publicSurveyApiOrigin) {
+  if (!/^[A-Za-z0-9]{22}$/.test(token)) return site + "/#survey=" + token;
+  const hosted = site === "https://ca-analytics.satisfai.cx" && api === "https://ca.satisfai.cx";
+  return (hosted ? api : site) + "/s#" + token;
+}
+
 export function PrivateLink({ issued, hide }: { issued: IssuedLink; hide: () => void }) {
   const t = collectionMessages(useI18n().locale);
   const [state, setState] = useState<"copied" | "manual">();
-  const url = window.location.origin + "/#survey=" + issued.token;
+  const url = privateSurveyUrl(issued.token);
   async function copy() {
     try {
       await navigator.clipboard.writeText(url);

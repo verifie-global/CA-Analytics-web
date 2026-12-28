@@ -55,7 +55,7 @@ function Preview({ language, values, sms, reminder }: {
   const t = templateMessages(useI18n().locale), sample = templateMessages(language);
   const tokens = {
     company: sample("company"), name: sample("name"), survey: sample("survey"),
-    link: "https://example.test/#survey=sample", expires: "2030-05-10 12:00 UTC",
+    link: "https://ca.satisfai.cx/s#ExampleSurveyLink12345", expires: "2030-05-10 12:00 UTC",
   };
   function fill(key: TextField) {
     return values[key].replace(/\{\{(company|name|survey|link|expires)\}\}/g,

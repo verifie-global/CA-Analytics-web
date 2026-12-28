@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { request } from "./api";
 import { SurveyCollection } from "./SurveyCollection";
+import { privateSurveyUrl } from "./SurveyLinksPanel";
 import { newQuestion } from "./surveyDesign";
 import { publicSurveyApiOrigin } from "./publicSurveyApi";
 import type { Languages } from "./surveyCollectionApi";
@@ -62,7 +63,7 @@ describe("Survey collection", () => {
     change("Valid for (days)", "14");
     click("Create link");
     await screen.findByDisplayValue(location.origin + "/#survey=" + token);
-    expect(writes()).toEqual([{ method: "POST", url: root + "/links", version: 4, expiresInDays: 14 }]);
+    expect(writes()).toEqual([{ method: "POST", url: root + "/links?compact=true", version: 4, expiresInDays: 14 }]);
     expect(screen.queryByText("Create link")).toBeNull();
     click("Copy link");
     await screen.findByText("Select and copy the link manually.");
@@ -73,6 +74,24 @@ describe("Survey collection", () => {
     await screen.findByText("Revoked");
     expect(writes()[1]).toEqual({ method: "POST", url: root + "/links/" + link.id + "/revoke" });
     expect(screen.queryByDisplayValue(/#survey=/)).toBeNull();
+    expect(JSON.stringify(api.mock.calls)).not.toContain(token);
+  });
+
+  it("requests a compact manual link, hides it and keeps custom installations on their own host", async () => {
+    await open();
+    const token = "Az03".repeat(5) + "qZ";
+    api.mockResolvedValueOnce({ token, link }).mockResolvedValueOnce({ items: [link], total: 1 });
+    click("Create link");
+    const local = location.origin + "/s#" + token;
+    await screen.findByDisplayValue(local);
+    expect(writes()[0].url).toBe(root + "/links?compact=true");
+    const web = "https://ca-analytics.satisfai.cx", apiHost = "https://ca.satisfai.cx";
+    expect(privateSurveyUrl(token, web, apiHost)).toBe(apiHost + "/s#" + token);
+    expect(privateSurveyUrl(token, web, apiHost)).toHaveLength(47);
+    expect(privateSurveyUrl(token, web, "https://api.example.org")).toBe(web + "/s#" + token);
+    expect(privateSurveyUrl(token, "https://bank.example.org", apiHost)).toBe("https://bank.example.org/s#" + token);
+    click("Hide link");
+    expect(screen.queryByDisplayValue(local)).toBeNull();
     expect(JSON.stringify(api.mock.calls)).not.toContain(token);
   });
 

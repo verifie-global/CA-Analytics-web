@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import ReactDOM from "react-dom/client";
 import PublicSurvey from "./PublicSurvey";
-import { publicSurveyApiOrigin, recordSurveyOpen } from "./publicSurveyApi";
+import { publicSurveyApiOrigin, recordSurveyOpen, validSurveyToken } from "./publicSurveyApi";
 import type { Question } from "./surveyDesign";
 
 const token = "a".repeat(43);
@@ -313,4 +313,30 @@ it("consumes a fragment without mounting the staff console or leaving the token 
     create.mockRestore();
     container.remove();
   }
+});
+
+it("accepts only the full legacy token or an alphanumeric compact code", () => {
+  expect(validSurveyToken("Z8".repeat(11))).toBe(true);
+  expect(validSurveyToken("X".repeat(41) + "-_")).toBe(true);
+  for (const bad of ["", "x".repeat(21), "x".repeat(23), "x".repeat(21) + "_", "x".repeat(42),
+      "x".repeat(44), "x".repeat(21) + "/", "x".repeat(21) + "#"])
+    expect(validSurveyToken(bad)).toBe(false);
+});
+
+it("uses the same anonymous submission flow for a compact invitation", async () => {
+  const compact = "AaZ9012345678901234567";
+  const request = vi.fn().mockResolvedValueOnce(opened(question("Resolved?", "yesNo")))
+    .mockResolvedValueOnce(new Response());
+  vi.stubGlobal("fetch", request);
+  render(<PublicSurvey token={compact} />);
+  await screen.findByText("Resolved?");
+  expect(request.mock.calls[0][1].body).toBe(compact);
+  expect(request.mock.calls[0][0]).not.toContain(compact);
+  choose("Yes");
+  click("Review answers");
+  click("Submit answers");
+  await waitFor(() => expect(request.mock.calls).toHaveLength(2));
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({
+    token: compact, language: "en", answers: [{ questionId: "Resolved?", value: "yes" }],
+  });
 });

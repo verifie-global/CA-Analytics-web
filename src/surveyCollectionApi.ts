@@ -38,7 +38,7 @@ export function surveyCollectionApi(settings: AppSettings, id: string) {
     previewTranslation: translationPreview(settings, root + "/translations/preview"),
     languages: (signal: AbortSignal) => get<Languages>("/translations", signal),
     save: (version: number, translations: Translations) => send<Languages>("/translations", "PUT", { version, translations }),
-    issue: (version: number, expiresInDays: number) => send<IssuedLink>("/links", "POST", { version, expiresInDays }),
+    issue: (version: number, expiresInDays: number) => send<IssuedLink>("/links?compact=true", "POST", { version, expiresInDays }),
     revoke: (linkId: string) => send<void>(`/links/${encodeURIComponent(linkId)}/revoke`, "POST", {}),
     links: (signal: AbortSignal) => get<Page<SurveyLink>>("/links", signal, { limit: "10" }),
     results: (signal: AbortSignal, version?: number) =>

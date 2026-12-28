@@ -17,7 +17,7 @@ const fields = {
   accent: "#5146cc", reminderSubject: "Reminder", reminderBody: "Open your first invitation",
 };
 const data = { version: 0, sourceLanguage: "en", templates: {}, defaults: { en: fields, hy: fields, ru: fields } };
-const link = "https://example.test/#survey=sample";
+const link = "https://ca.satisfai.cx/s#ExampleSurveyLink12345";
 const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => fireEvent.click(button(name));
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });

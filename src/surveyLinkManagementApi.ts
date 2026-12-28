@@ -64,7 +64,7 @@ export function managementApi(settings: AppSettings, id: string) {
     details: (linkId: string, signal: AbortSignal) => get<LinkDetails>("/" + encodeURIComponent(linkId) + "/details", signal),
     revoke: (ids: string[]) => post<{ revoked: number }>("/revoke", { ids, confirmed: true }),
     reissue: (linkId: string, version: number, expiresInDays: number) =>
-      post<IssuedLink>("/" + encodeURIComponent(linkId) + "/reissue", { version, expiresInDays, confirmed: true }),
+      post<IssuedLink>("/" + encodeURIComponent(linkId) + "/reissue?compact=true", { version, expiresInDays, confirmed: true }),
   };
 }
 
