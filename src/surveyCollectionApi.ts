@@ -1,10 +1,11 @@
 import { request } from "./api";
+import { translationPreview, type Changes } from "./surveyTranslationApi";
 import type { Answer, Question } from "./surveyDesign";
 import type { AppSettings, LocaleCode } from "./types";
 
-export type Translation = { name: string; questions: Pick<Question, "id" | "prompt" | "options">[] };
+export type Translation = { name: string; blocks?: Record<string, string>; questions: Pick<Question, "id" | "prompt" | "options">[] };
 export type Translations = Partial<Record<LocaleCode, Translation>>;
-export type Languages = { version: number; translations: Translations; stale: boolean };
+export type Languages = { version: number; translations: Translations; stale: boolean; changed?: Changes };
 export type SurveyLink = {
   id: string; version: number; createdAt: string; expiresAt: string; submittedAt: string | null;
   openedAt?: string | null;
@@ -34,6 +35,7 @@ export function surveyCollectionApi(settings: AppSettings, id: string) {
       cache: "no-store", method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
   return {
+    previewTranslation: translationPreview(settings, root + "/translations/preview"),
     languages: (signal: AbortSignal) => get<Languages>("/translations", signal),
     save: (version: number, translations: Translations) => send<Languages>("/translations", "PUT", { version, translations }),
     issue: (version: number, expiresInDays: number) => send<IssuedLink>("/links", "POST", { version, expiresInDays }),

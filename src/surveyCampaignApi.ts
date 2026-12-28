@@ -1,4 +1,5 @@
 import { request } from "./api";
+import { translationPreview, type Changes } from "./surveyTranslationApi";
 import type { AppSettings, LocaleCode } from "./types";
 
 export const channels = ["email", "sms", "push"] as const;
@@ -61,6 +62,7 @@ export type MessageFields = {
 };
 export type TemplateOverrides = Partial<Record<LocaleCode, Partial<MessageFields>>>;
 export type CampaignTemplates = {
+  sourceLanguage?: LocaleCode; changed?: Changes;
   version: number; templates: TemplateOverrides; defaults: Record<LocaleCode, MessageFields>;
 };
 
@@ -77,12 +79,13 @@ export function surveyCampaignApi(settings: AppSettings, surveyId: string) {
   }
   return {
     root,
+    previewTranslation: translationPreview(settings, root + "/templates/preview-translation"),
     templates: (signal: AbortSignal) =>
       request<CampaignTemplates>(settings, root + "/templates", { cache: "no-store", signal }),
-    saveTemplates: (version: number, templates: TemplateOverrides) =>
+    saveTemplates: (version: number, templates: TemplateOverrides, sourceLanguage?: LocaleCode) =>
       request<CampaignTemplates>(settings, root + "/templates", {
         method: "PUT", cache: "no-store", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ version, templates }),
+        body: JSON.stringify({ version, templates, sourceLanguage }),
       }),
     list: (page: number, signal: AbortSignal) => get<Page<Campaign>>("", page, signal),
     details: (id: string, page: number, signal: AbortSignal) => get<Details>("/" + encodeURIComponent(id), page, signal),

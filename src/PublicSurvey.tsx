@@ -136,8 +136,13 @@ export default function PublicSurvey({ token, initial, onOpened }: PublicSurveyP
   const text = translate(language);
   const snapshot = typeof state === "object" && "versions" in state ? state : undefined;
   const done = typeof state === "object" && "submitted" in state;
-  const { appearance, images } = typeof state === "object" ? state : {};
+  const { appearance: layout, images } = typeof state === "object" ? state : {};
   const form = snapshot?.versions[language];
+  const localized = form?.blocks;
+  const appearance = localized && layout?.blocks ? {
+    ...layout, blocks: layout.blocks.map(block => localized[block.id]
+      ? { ...block, text: localized[block.id] } : block),
+  } : layout;
   const available = (Object.keys(languages) as LocaleCode[]).filter(code =>
     snapshot ? snapshot.versions[code] : true);
 
