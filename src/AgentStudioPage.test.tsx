@@ -54,6 +54,23 @@ afterEach(() => {
 });
 
 describe("Agent Studio", () => {
+  it("saves speech recognition and a separate OpenRouter model on the draft", async () => {
+    let saved: Record<string, unknown> | undefined;
+    mount((_, init) => {
+      if (init.method !== "PUT") return json([initial]);
+      saved = JSON.parse(String(init.body));
+      return json({ ...initial, revision: 4, draft: saved });
+    });
+    await screen.findByDisplayValue("Help desk");
+    click("Settings");
+    change("Speech recognition (ASR)", "tinyasr");
+    change("Workflow + LLM · OpenRouter", "qwen/qwen3-30b-a3b-instruct-2507");
+    click("Save draft");
+    await waitFor(() => expect(saved).toMatchObject({
+      asrEngine: "tinyasr", phoneModel: "qwen/qwen3-30b-a3b-instruct-2507", model: "",
+    }));
+  });
+
   it("opens the phone simulator for a saved agent and releases its ringing session on return", async () => {
     const root = "/api/companies/7/agent-studio/agents";
     const chat = root + "/" + initial.id + "/chat";

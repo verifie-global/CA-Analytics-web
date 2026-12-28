@@ -33,7 +33,7 @@ const copy = {
   setup: ["Use a dedicated employee account. Route the test number in the PBX after registration.", "Используйте отдельного сотрудника. После регистрации направьте на него тестовый номер в АТС.", "Օգտագործեք առանձին աշխատակցի հաշիվ։ Գրանցումից հետո փորձնական համարը կապեք նրա հետ հեռախոսակայանում։"],
   approved: ["The gateway administrator must approve this server and any operator extension.", "Администратор шлюза должен разрешить сервер и номер оператора.", "Կապի ադմինիստրատորը պետք է թույլատրի սերվերն ու օպերատորի համարը։"],
   testOnly: ["Test only · Incoming calls are off", "Проверка · Приём звонков выключен", "Փորձարկում · Մուտքային զանգերն անջատված են"],
-  consent: ["Callers press 1 to consent.", "Для согласия нажмите 1.", "Համաձայնելու համար զանգահարողը սեղմում է 1։"],
+  consent: ["Callers press 1 unless consent is collected separately for this line.", "Если согласие не получено заранее, звонящий нажимает 1.", "Եթե համաձայնությունը նախապես չի ստացվել, զանգահարողը սեղմում է 1։"],
   handoff: ["Press 0 for staff.", "Для связи с сотрудником нажмите 0.", "Աշխատակցին միանալու համար սեղմեք 0։"],
   remove: ["Unassign this SIP account and delete its saved credentials?", "Отвязать SIP-аккаунт и удалить сохранённые данные входа?", "Անջատե՞լ SIP հաշիվն ու ջնջել մուտքի պահված տվյալները։"],
   abandon: ["Disconnect this SIP account and stop forwarding?", "Отключить SIP-аккаунт и остановить переадресацию?", "Անջատե՞լ SIP հաշիվը և դադարեցնել վերահասցեավորումը։"],

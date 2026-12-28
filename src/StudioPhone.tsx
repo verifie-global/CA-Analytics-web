@@ -10,7 +10,7 @@ import { chatText } from "./studioChatMessages";
 import { studioChatApi, type ChatOptions, type ChatReply } from "./studioChatApi";
 import { StudioVoice, VoiceConsent, type SpeechMetrics, type VoiceControls, type VoiceMetric } from "./StudioVoice";
 import { EarlyModelNote, QuickReplyNote, StudioPhoneCheck } from "./StudioPhoneCheck";
-import { earlyModelTiming, geminiRoute, studioPhoneApi, type CallDirection, type EarlyModelTiming,
+import { earlyModelTiming, isPhoneRoute, studioPhoneApi, type CallDirection, type EarlyModelTiming,
   type PhoneCall, type PhoneEvent, type PhoneStart } from "./studioPhoneApi";
 import { phoneText, type PhoneLabel } from "./studioPhoneMessages";
 import { hasPhonePcm } from "./studioPhonePcm";
@@ -197,13 +197,13 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
   const pocket = options?.voiceEngine === "pocket";
   const withVoice = voiceAllowed && voice && !!options?.voiceReady && (!hybrid || pocket);
   const guidedSpeech = !conversation && withVoice && pocket;
-  const gemini = options?.provider === "openrouter" && options.model === "google/gemini-3.5-flash-lite" &&
-    options.consentRoute === geminiRoute;
-  const streamSpeech = withVoice && external && consent && pocket && gemini;
+  const phoneRouter = options?.provider === "openrouter" && isPhoneRoute(options.consentRoute) &&
+    options.consentRoute === "openrouter/" + options.model;
+  const streamSpeech = withVoice && external && consent && pocket && phoneRouter;
   const canConverse = permits(settings, "studioChat", "write");
   const canPhone = validAgent && permits(settings, "agentStudio") && permits(settings, "studioPhone", "write");
   const canHybrid = canPhone && canConverse && options.workflowValid && options.workflowRevision > 0 &&
-    options.llmReady && options.external && gemini;
+    options.llmReady && options.external && phoneRouter;
   const canStart = hybrid ? canHybrid && consent : canPhone &&
     (conversation ? canConverse && (useLlm ? !!options.llmReady && (!external || consent) : !!options.knowledgeReady)
       : !!options.workflowValid);
@@ -364,7 +364,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
           direction, language, agentRevision: options.agentRevision, voiceConsent: withVoice,
           ...(prepareWorkflow ? { prepareWorkflow: true as const } : {}),
           ...(hybrid ? { mode: "hybrid" as const, workflowRevision: options.workflowRevision,
-            useLlm: true as const, externalConsent: true as const, consentRoute: geminiRoute,
+            useLlm: true as const, externalConsent: true as const, consentRoute: options.consentRoute!,
             ...(earlyModel ? { earlyModel: true as const } : {}) } :
             conversation ? { mode: "conversation" as const, workflowRevision: 0 as const, useLlm,
             externalConsent: external && consent,

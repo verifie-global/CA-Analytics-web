@@ -6,7 +6,7 @@ import { studioMessages } from "./agentStudioMessages";
 import { studioChatApi, type SpeechTiming } from "./studioChatApi";
 import { phoneText } from "./studioPhoneMessages";
 import type { AsrRelayTiming } from "./studioAsr";
-import { checkOnServer, earlyModelTiming, geminiRoute, studioPhoneApi, type EarlyModelTiming,
+import { checkOnServer, earlyModelTiming, geminiRoute, isPhoneRoute, studioPhoneApi, type EarlyModelTiming,
   type QuickProbe, type ServerCheckResult } from "./studioPhoneApi";
 import { locales } from "./studioFlowModel";
 import { samplesOf } from "./studioSpeechCheck";
@@ -45,9 +45,9 @@ const strings = {
   workflow: ["This check sends a synthesized phrase through speech recognition and the saved workflow without a microphone or language model. Speech charges may apply.",
     "Синтезированная фраза проходит распознавание и сохранённый сценарий без микрофона и языковой модели. Возможна плата за обработку речи.",
     "Սինթեզված խոսքը ճանաչվում է և փոխանցվում պահպանված սցենարին՝ առանց խոսափողի կամ լեզվային մոդելի։ Խոսքի մշակումը կարող է վճարովի լինել։"],
-  hybrid: ["This check sends a synthesized phrase through speech recognition and the saved workflow with Gemini. Voice and model charges may apply.",
-    "Синтезированная фраза проходит распознавание и сохранённый сценарий с Gemini. Возможна плата за обработку речи и модель.",
-    "Սինթեզված խոսքը ճանաչվում է և փոխանցվում Gemini-ով աշխատող պահպանված սցենարին։ Խոսքի և մոդելի ծառայությունները կարող են վճարովի լինել։"],
+  hybrid: ["This check sends a synthesized phrase through speech recognition and the saved workflow with the selected model. Voice and model charges may apply.",
+    "Синтезированная фраза проходит распознавание и сохранённый сценарий с выбранной моделью. Возможна плата за обработку речи и модель.",
+    "Սինթեզված խոսքը ճանաչվում է և փոխանցվում ընտրված մոդելով աշխատող պահպանված սցենարին։ Խոսքի և մոդելի ծառայությունները կարող են վճարովի լինել։"],
   localParse: ["The workflow identified the device and issue locally. Reply audio verified.",
     "Сценарий определил устройство и проблему локально. Озвучка ответа проверена.",
     "Սցենարը տեղային եղանակով ճանաչեց սարքն ու խնդիրը։ Պատասխանի ձայնը ստուգված է։"],
@@ -136,9 +136,9 @@ const strings = {
   skipped: ["The model did not start early.", "Модель не запускалась заранее.", "Մոդելը նախապես չի գործարկվել։"],
   unavailable: ["Early generation was unavailable.", "Предварительная генерация была недоступна.",
     "Պատասխանի նախնական պատրաստումն անհասանելի էր։"],
-  finalUsed: ["The agent used the reply Gemini started after recognition finished.",
-    "Агент использовал ответ, который Gemini начал готовить после завершения распознавания.",
-    "Օգնականն օգտագործեց այն պատասխանը, որը Gemini-ն սկսեց պատրաստել խոսքի ճանաչման ավարտից հետո։"],
+  finalUsed: ["The agent used the reply the model started after recognition finished.",
+    "Агент использовал ответ, который агент начал готовить после завершения распознавания.",
+    "Օգնականն օգտագործեց այն պատասխանը, որը մոդելը սկսեց պատրաստել խոսքի ճանաչման ավարտից հետո։"],
   modelPause: ["The server detected {ms} ms of silence at launch.",
     "К моменту запуска сервер зафиксировал {ms} мс тишины.",
     "Գործարկման պահին սերվերը գրանցել էր {ms} մվ լռություն։"],
@@ -174,12 +174,12 @@ const reasons = {
 } as const satisfies Record<NonNullable<EarlyModelTiming["earlyModelReason"]>, Localized>;
 
 const triggers = {
-  pause: ["Gemini started during a pause in speech.", "Gemini запустился во время паузы в речи.",
-    "Gemini-ն գործարկվեց խոսքի դադարի ընթացքում։"],
-  endpoint: ["Gemini started when audio input ended.", "Gemini запустился в момент окончания передачи звука.",
-    "Gemini-ն գործարկվեց ձայնի փոխանցման ավարտին։"],
-  final: ["Gemini started after recognition finished.", "Gemini запустился после завершения распознавания.",
-    "Gemini-ն գործարկվեց խոսքի ճանաչման ավարտից հետո։"],
+  pause: ["The model started during a pause in speech.", "Модель запустилась во время паузы в речи.",
+    "Մոդելը գործարկվեց խոսքի դադարի ընթացքում։"],
+  endpoint: ["The model started when audio input ended.", "Модель запустилась в момент окончания передачи звука.",
+    "Մոդելը գործարկվեց ձայնի փոխանցման ավարտին։"],
+  final: ["The model started after recognition finished.", "Модель запустилась после завершения распознавания.",
+    "Մոդելը գործարկվեց խոսքի ճանաչման ավարտից հետո։"],
 } as const satisfies Record<NonNullable<EarlyModelTiming["earlyModelTrigger"]>, Localized>;
 
 const changes = {
@@ -299,7 +299,7 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
   const workflowProbe = hybrid && quickProbe === "detailedIssue" ? "detailedIssue" : "deviceIssue";
   const probe = guided ? workflowProbe : quickProbe;
   const modelMode = !guided || hybrid;
-  const authorized = streamSpeech && externalConsent && consentRoute === geminiRoute;
+  const authorized = streamSpeech && externalConsent && isPhoneRoute(consentRoute);
   if (hybrid && (!guided || workflowRevision <= 0 || !authorized)) throw new Error("Invalid hybrid check");
   const early = modelMode && earlyModel && authorized;
   const start = { agentRevision: revision, direction: "inbound", language, voiceConsent: true } as const;
@@ -307,7 +307,7 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     ...start, workflowRevision,
     ...(prepareWorkflow ? { prepareWorkflow: true as const } : {}),
     ...(hybrid ? { mode: "hybrid" as const, quickProbe: workflowProbe, useLlm: true as const,
-      externalConsent: true as const, consentRoute: geminiRoute, ...(early ? { earlyModel: true as const } : {}) }
+      externalConsent: true as const, consentRoute: consentRoute!, ...(early ? { earlyModel: true as const } : {}) }
       : { mode: "workflow" as const, quickProbe: "deviceIssue" as const }),
   } : { ...start, mode: "conversation", workflowRevision: 0, useLlm: true, externalConsent,
     ...(quickProbe && quickProbe !== "detailedIssue" ? { quickProbe } : {}),

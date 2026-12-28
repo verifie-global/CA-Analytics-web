@@ -25,8 +25,17 @@ export type AgentDraft = {
   recordingPolicy: "off" | "explicitConsent";
   processingMode: "localOnly" | "approvedExternal";
   voiceEngine: "company" | "pocket" | "higgs";
+  asrEngine?: "default" | "tinyasr" | null;
+  phoneModel?: keyof typeof phoneModels | null;
   model: string;
 };
+
+export const phoneModels = {
+  "google/gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite",
+  "google/gemini-3.5-flash": "Gemini 3.5 Flash",
+  "openai/gpt-5.4-mini": "GPT-5.4 Mini",
+  "qwen/qwen3-30b-a3b-instruct-2507": "Qwen3 30B A3B Instruct",
+} as const;
 
 export type StudioAgent = {
   id: string; companyId: number; revision: number; archived: boolean;

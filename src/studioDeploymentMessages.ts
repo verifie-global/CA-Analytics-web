@@ -70,6 +70,7 @@ const copy = {
   mode: ["Conversation mode", "Режим диалога", "Զրույցի ռեժիմ"],
   conversation: ["Free conversation", "Свободный разговор", "Ազատ զրույց"],
   workflow: ["Workflow", "Сценарий", "Սցենար"],
+  hybrid: ["Workflow + LLM", "Сценарий + LLM", "Սցենար + LLM"],
   model: ["Language model", "Языковая модель", "Լեզվական մոդել"],
   local: ["Local model", "Локальная модель", "Տեղային մոդել"],
   external: ["External processing requires visitor consent and may incur charges.", "Внешняя обработка требует согласия посетителя и может быть платной.", "Արտաքին մշակումն անհրաժեշտ է համաձայնեցնել այցելուի հետ։ Այն կարող է վճարովի լինել։"],

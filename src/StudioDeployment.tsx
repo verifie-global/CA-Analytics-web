@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import { isCompanyAdmin } from "./permissions";
 import type { AppSettings } from "./types";
-import { StudioError, type StudioAgent } from "./agentStudioApi";
+import { phoneModels, StudioError, type StudioAgent } from "./agentStudioApi";
 import { studioMessages } from "./agentStudioMessages";
 import { flowText } from "./studioFlowMessages";
 import { useStudioConfirm } from "./useStudioConfirm";
@@ -165,7 +165,7 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange, ini
           <button disabled={busy} onClick={() => leave(() => setTab("channels"))}>{t("channels")} →</button>
         </div>
       </div>}
-      {tab === "releases" && <Releases {...panel} key={panel.data.revision} />}
+      {tab === "releases" && <Releases {...panel} agent={agent} key={panel.data.revision} />}
       {tab === "channels" && (panel.data.version == null ? <div className="as-body"><p className="as-hint">{t("empty")}</p></div> :
         <ChannelPanel {...panel} key={panel.data.revision} base={settings.baseUrl}
           secret={secret} setSecret={setSecret} setDirty={setDirty} />)}
@@ -176,7 +176,7 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange, ini
   </div>;
 }
 
-function Releases({api, data, busy, run, ask, update}: Panel) {
+function Releases({api, data, busy, run, ask, update, agent}: Panel & { agent: StudioAgent }) {
   const {t, s, flow, date} = useLabels();
   const {revision, agentRevision, workflowRevision} = data;
   const current = data.versions.find(row => row.version === data.version);
@@ -200,18 +200,24 @@ function Releases({api, data, busy, run, ask, update}: Panel) {
       </div>
       <fieldset className="as-fields" disabled={busy}>
         <label>{t("mode")}
-          <select value={candidate.mode} onChange={event => change({
-            mode: event.target.value as Release["mode"], allowTools: false,
-          })}>
+          <select value={candidate.mode === "workflow" && candidate.useLlm ? "hybrid" : candidate.mode}
+            onChange={event => change({
+              mode: event.target.value === "conversation" ? "conversation" : "workflow",
+              useLlm: event.target.value === "hybrid" || (event.target.value === "conversation" && candidate.useLlm),
+              allowTools: false,
+            })}>
             <option value="workflow">{t("workflow")}</option>
+            <option value="hybrid">{t("hybrid")}</option>
             <option value="conversation">{t("conversation")}</option>
           </select>
         </label>
         <div className="sd-option">
-          <label className="as-check">
+          {candidate.mode === "conversation" && <label className="as-check">
             <input type="checkbox" checked={candidate.useLlm} onChange={e => change({ useLlm: e.target.checked })} />
             {t("model")}
-          </label>
+          </label>}
+          {agent.draft.asrEngine && <small>ASR · {agent.draft.asrEngine === "tinyasr" ? "TinyASR" : s("asrDefault")}</small>}
+          {candidate.useLlm && agent.draft.phoneModel && <small>OpenRouter · {phoneModels[agent.draft.phoneModel]}</small>}
           {candidate.useLlm && <small>{t("external")}</small>}
         </div>
         {candidate.mode === "workflow" && <div className="sd-option">

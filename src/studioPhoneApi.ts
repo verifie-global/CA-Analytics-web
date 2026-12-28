@@ -6,12 +6,16 @@ import type { AppSettings } from "./types";
 export type CallDirection = "inbound" | "outbound";
 type ConversationProbe = "greeting" | "soundCheck" | "deviceIssue";
 export type QuickProbe = ConversationProbe | "detailedIssue";
+import { phoneModels } from "./agentStudioApi";
+
+export const isPhoneRoute = (route?: string | null) => !!route &&
+  Object.keys(phoneModels).some(model => route === "openrouter/" + model);
 export const geminiRoute = "openrouter/google/gemini-3.5-flash-lite";
 export type PhoneStart = {
   agentRevision: number; workflowRevision: number; language: StudioLanguage;
   direction: CallDirection; voiceConsent: boolean;
 } & ({ mode?: "workflow"; useLlm?: false; externalConsent?: false; quickProbe?: "deviceIssue"; prepareWorkflow?: true } |
-  { mode: "hybrid"; useLlm: true; externalConsent: true; consentRoute: typeof geminiRoute;
+  { mode: "hybrid"; useLlm: true; externalConsent: true; consentRoute: string;
     earlyModel?: true; quickProbe?: "deviceIssue" | "detailedIssue"; prepareWorkflow?: true } |
   { mode: "conversation"; workflowRevision: 0; useLlm: boolean; externalConsent: boolean; consentRoute?: string;
     earlyModel?: true; quickProbe?: ConversationProbe });

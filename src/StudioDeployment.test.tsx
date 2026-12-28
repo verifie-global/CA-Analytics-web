@@ -56,6 +56,24 @@ function mount(session = settings) {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
 
 describe("Agent Studio deployment", () => {
+  it("validates Workflow + LLM without enabling tools or publishing", async () => {
+    const writes: unknown[] = [];
+    stub((path, init) => {
+      if (path === root) return json(empty);
+      if (path === root + "/validate") {
+        writes.push(JSON.parse(String(init.body)));
+        return json({ valid:true, issues:[], tools:[], validationId:"ready", externalProvider:"openrouter" });
+      }
+      throw new Error("Unexpected release mutation");
+    });
+    mount();
+    fireEvent.change(await screen.findByLabelText("Conversation mode"), {target:{value:"hybrid"}});
+    click("Validate");
+    await waitFor(() => expect(writes).toEqual([expect.objectContaining({
+      mode:"workflow", useLlm:true, allowTools:false,
+    })]));
+  });
+
   it("enters from a saved agent without publishing, then returns to its draft", async () => {
     const api = stub(path => {
       if (path === "/api/companies/7/agent-studio/companies") return json([{id:7,name:"Home"}]);

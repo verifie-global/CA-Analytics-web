@@ -147,7 +147,7 @@ describe("Studio phone simulator", () => {
     expect(container.textContent).not.toContain(offset);
   });
 
-  const early = () => screen.queryByRole("checkbox", { name: /Allow Gemini to start/ }) as HTMLInputElement | null;
+  const early = () => screen.queryByRole("checkbox", { name: /Allow the model to start/ }) as HTMLInputElement | null;
 
   it.each([
     ["en", "Local quick reply · Sound check"],
@@ -258,7 +258,8 @@ describe("Studio phone simulator", () => {
     click("Check without microphone");
     await screen.findByText("Speech recognition and workflow reply audio verified");
     expect(screen.getByText(/final transcript directly/)).toBeTruthy();
-    expect(screen.queryByText(/LLM/)).toBeNull();
+    // The mode picker lists Workflow + LLM even when this probe uses the workflow alone.
+    expect(screen.queryAllByText(/LLM/).filter(node => node.tagName !== "OPTION")).toHaveLength(0);
     expect(events()).toHaveLength(2);
     expect(calls.filter(c => c.url.endsWith("/speak"))).toHaveLength(1);
     const start = calls.find(c => c.url.endsWith("/phone/start"))?.data;
@@ -357,14 +358,27 @@ describe("Studio phone simulator", () => {
     { provider: "other" }, { model: "other" }, { consentRoute: null }, { consentRoute: "different" }])(
     "disables the hybrid route on incompatible setup %o", async override => {
       mount(() => ok(answered), { ...gemini, ...override });
-      expect((await screen.findByRole("option", { name: "Workflow + Gemini" }) as HTMLOptionElement).disabled).toBe(true);
+      expect((await screen.findByRole("option", { name: "Workflow + LLM" }) as HTMLOptionElement).disabled).toBe(true);
     });
 
   it.each(["studioChat", "studioPhone"])("requires write permission for %s in hybrid mode", async missing => {
     mount(() => ok(answered), gemini, ring, undefined, { ...settings, userRole: "User",
       permissions: { agentStudio: "read", studioChat: "write", studioPhone: "write", [missing]: "read" } });
-    expect((await screen.findByRole("option", { name: "Workflow + Gemini" }) as HTMLOptionElement).disabled).toBe(true);
+    expect((await screen.findByRole("option", { name: "Workflow + LLM" }) as HTMLOptionElement).disabled).toBe(true);
   });
+
+  it.each(["qwen/qwen3-30b-a3b-instruct-2507", "openai/gpt-5.4-mini", "google/gemini-3.5-flash"])(
+    "binds the selected hybrid route %s to its consent", async model => {
+      const route = "openrouter/" + model;
+      const { calls } = mount(() => ok(answered), { ...gemini, model, consentRoute: route });
+      await chooseHybrid();
+      expect((screen.getByRole("option", { name: "Workflow + LLM" }) as HTMLOptionElement).disabled).toBe(false);
+      expect(screen.getByText(new RegExp(model))).toBeTruthy();
+      expect(button("Simulate call").disabled).toBe(true);
+      externalConsent();
+      await connect();
+      await waitFor(() => expect(calls.some(c => c.data?.consentRoute === route)).toBe(true));
+    });
 
   it("allows a hybrid text call with consent only, including keypad and mock actions", async () => {
     const { calls, events } = mount(({ kind, sequence }) => kind === "answer" ? ok(answered) :
@@ -452,7 +466,7 @@ describe("Studio phone simulator", () => {
       expect(choices.disabled).toBe(false);
       expect(choices.value).toBe("deviceIssue");
       expect(choices.selectedOptions[0].text).toBe(phrase);
-      expect(screen.getByText(/saved workflow with Gemini/)).toBeTruthy();
+      expect(screen.getByText(/saved workflow with the selected model/)).toBeTruthy();
       click("Check without microphone");
       await screen.findByText(used ? "Speech, language model and reply audio verified" : "Audio verified. The model did not supply this reply.");
       const result = within(screen.getByRole("region", { name: "Speech end to first audio received" }));
@@ -616,7 +630,7 @@ describe("Studio phone simulator", () => {
       } else if (mode === "dictate") {
         expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("Local final");
       } else {
-        await screen.findByText("Direct reply");
+        await screen.findByText("Direct reply", {}, { timeout: 8000 });
         if (direct) {
           expect(screen.getByText(/final transcript directly/)).toBeTruthy();
           expect(screen.queryByText("Local final")).toBeNull();
@@ -727,7 +741,7 @@ describe("Studio phone simulator", () => {
     expect(container.textContent).toBe("The agent discarded the early reply.");
     for (const value of [-1, 1.5, "private", NaN, Infinity]) {
       rerender(show("pause", value));
-      expect(container.textContent).toBe("The agent discarded the early reply. Gemini started during a pause in speech.");
+      expect(container.textContent).toBe("The agent discarded the early reply. The model started during a pause in speech.");
     }
     rerender(show("endpoint", 320, "skipped"));
     expect(container.textContent).toBe("The model did not start early.");

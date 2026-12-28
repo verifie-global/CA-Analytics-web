@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "rea
 import type { AppSettings } from "./types";
 import { useI18n } from "./i18n";
 import {
-  getStudioHistory, listStudioAgents, listStudioCompanies, newAgentDraft,
+  getStudioHistory, listStudioAgents, listStudioCompanies, newAgentDraft, phoneModels,
   saveStudioAgent, setStudioArchived, StudioError,
   type AgentDraft, type StudioAgent, type StudioAudit, type StudioCompany, type StudioLanguage,
 } from "./agentStudioApi";
@@ -191,6 +191,24 @@ function SettingsFields({ draft, change }: FieldsProps) {
         </select>
       </label>
     </div>
+    <div className="as-pair">
+      <label>{t("asrEngine")}
+        <select value={draft.asrEngine ?? ""}
+          onChange={e => change({ asrEngine: (e.target.value || null) as AgentDraft["asrEngine"] })}>
+          <option value="">{t("companyDefault")}</option>
+          <option value="default">{t("asrDefault")}</option>
+          <option value="tinyasr">TinyASR</option>
+        </select>
+      </label>
+      <label>{t("phoneModel")}
+        <select value={draft.phoneModel ?? ""}
+          onChange={e => change({ phoneModel: (e.target.value || null) as AgentDraft["phoneModel"] })}>
+          <option value="">{t("companyDefault")}</option>
+          {Object.entries(phoneModels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      </label>
+    </div>
+    <p className="as-hint">{t("speechHint")}</p>
     <h3>{t("limits")}</h3>
     <div className="as-trio">
       {numeric("temperature", "temperature", 0, 2, "any")}
