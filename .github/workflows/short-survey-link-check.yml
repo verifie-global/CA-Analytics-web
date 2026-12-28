@@ -1,0 +1,69 @@
+name: Check compact survey links
+on:
+  push:
+    branches: ['checks/short-survey-links-261228-site1']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - name: Check survey entry in mobile Chrome with synthetic survey responses
+        run: |
+          npm install --prefix /tmp/short-link-chrome --no-save --no-audit --no-fund playwright-core@1.51.1
+          node --input-type=module <<'JS'
+          import {chromium} from '/tmp/short-link-chrome/node_modules/playwright-core/index.mjs'
+          import {createServer} from 'node:http'
+          import assert from 'node:assert/strict'
+          const mode='site'
+          const site=mode==='local'?'http://127.0.0.1:4173':'https://ca-analytics.satisfai.cx'
+          const entry=mode==='local'?'http://127.0.0.1:4174':mode==='site'?site:'https://ca.satisfai.cx'
+          const server=mode==='local'?createServer((req,res)=>{assert.equal(req.url,'/s');res.writeHead(302,{Location:site+'/s'});res.end()}).listen(4174,'127.0.0.1'):null
+          const browser=await chromium.launch({channel:'chrome',headless:true})
+          try {
+            if(mode==='live'){
+              const result=await fetch(entry+'/s',{redirect:'manual'})
+              console.log('Hosted redirect', result.status, result.headers.get('location'))
+              assert.equal(result.status,302)
+              assert.equal(result.headers.get('location'),site+'/s')
+              assert.match(result.headers.get('cache-control'),/no-store/)
+            }
+            for(const compact of [true,false]){
+              const token=compact?'Za'.repeat(11):'B'.repeat(43)
+              const url=compact?entry+'/s#'+token:site+'/#survey='+token
+              if(mode==='live')assert.equal(url.length,compact?47:84)
+              const page=await browser.newPage({viewport:{width:360,height:750},isMobile:true,hasTouch:true,serviceWorkers:'block'})
+              const calls=[],leaks=[],staff=[]
+              page.on('pageerror',e=>console.log('Page error',e.message))
+              page.setDefaultTimeout(15000)
+              await page.route('**/*',async route=>{
+                const req=route.request(),u=new URL(req.url())
+                if((u.pathname+u.search).includes(token))leaks.push(u.pathname)
+                if(u.pathname.includes('staffEntry')||u.pathname.includes('App-')||u.hostname==='admin.satisfai.cx')staff.push(u.pathname)
+                if(u.pathname.startsWith('/api/public/surveys/')){
+                  const action=u.pathname.split('/').pop()
+                  calls.push({action,body:req.postData(),method:req.method()})
+                  const headers={'access-control-allow-origin':site,'cache-control':'no-store'}
+                  if(action==='start')return route.fulfill({status:200,headers,json:{defaultLanguage:'en',versions:{en:{name:'Sample',questions:[{id:'demo',type:'yesNo',prompt:'Were you helped?',required:true,options:[],rules:[],next:'next'}]}}}})
+                  return route.fulfill({status:204,headers})
+                }
+                if(req.method()!=='GET'||![entry,site].includes(u.origin))return route.abort()
+                await route.continue()
+              })
+              await page.goto(url)
+              try {
+                await page.getByText('Were you helped?',{exact:true}).first().waitFor()
+                for(let n=0;n<20&&calls.length<2;n++)await page.waitForTimeout(100)
+                assert.equal(page.url(),site+(compact?'/s':'/'))
+                assert.deepEqual(calls.map(c=>c.action),['start','opened'])
+                assert(calls.every(c=>c.body===token&&c.method==='POST'))
+                assert.equal(staff.length+leaks.length,0)
+                assert.equal(await page.locator('.satisfai-loader').count(),0)
+                assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+                console.log(compact?'Short link':'Legacy link','passed with simulated survey, cleared fragment and one simulated view')
+              }catch(e){console.log(page.url().split('#')[0],(await page.locator('body').innerText()).slice(0,120),calls.map(c=>c.action),staff);throw e}
+              await page.close()
+            }
+          } finally {await browser.close();server?.close()}
+          JS
