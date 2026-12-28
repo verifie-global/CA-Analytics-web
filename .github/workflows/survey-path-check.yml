@@ -1,0 +1,39 @@
+name: Check survey path links
+on:
+  push:
+    branches: ['checks/survey-paths-261228-liveweb1']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - name: Verify the hosted SMS preview and copy controls
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          async function read(url) {
+            const r=await fetch(url,{headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(24000)})
+            console.log('GET',url,r.status)
+            assert.equal(r.status,200)
+            return r.text()
+          }
+          const origin='https://ca-analytics.satisfai.cx'
+          function asset(src,name) {
+            const file=src.match(new RegExp('\\b'+name+'-[a-zA-Z0-9_-]+[.]js'))?.[0]
+            assert(file,name+' missing')
+            return read(origin+'/assets/'+file)
+          }
+          const html=await read(origin+'/surveys')
+          const index=await asset(html,'index')
+          const app=await asset(index,'App')
+          const collection=await asset(app,'SurveyCollection')
+          const links=await asset(collection,'SurveyLinksPanel')
+          const example='https://ca.satisfai.cx/s/ExampleLink12'
+          assert.equal(example.length,38)
+          assert(collection.includes(example))
+          assert(!collection.includes('https://ca.satisfai.cx/s#ExampleLink12'))
+          assert(links.includes('/s/')&&links.includes('https://ca.satisfai.cx'))
+          console.log('Verified 38-character preview and hosted path link helper')
+          JS
