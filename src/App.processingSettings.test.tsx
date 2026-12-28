@@ -125,12 +125,15 @@ describe("Processing settings navigation and access", () => {
     expect(screen.getByRole("button", { name: "Test SMS" }).hasAttribute("disabled")).toBe(true);
   }, 10000);
 
-  it("shows only company preferences for a tenant admin", async () => {
+  it("falls back to the dashboard without a settings shortcut for a tenant admin", async () => {
     saveSession("Admin", "", "17", "42");
     const api = mockApi("Admin", "17", 200, {}, 42);
     window.history.replaceState({}, "", "/company-settings");
     render(<I18nProvider><App /></I18nProvider>);
-    await screen.findByRole("heading", { name: "Company Settings" });
+    expect(getRouteFromPath("/company-settings")).toBe("dashboard");
+    const nav = await screen.findByRole("navigation");
+    expect(within(nav).getByRole("button", { name: /User Management/i })).toBeTruthy();
+    expect(within(nav).queryByRole("button", { name: /Company Settings/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Settings$/i })).toBeNull();
     expect(api.mock.calls.some(([url]) => /\/(platform\/access|stt-settings|processing-settings)/.test(String(url)))).toBe(false);
   });
