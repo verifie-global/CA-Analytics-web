@@ -1,0 +1,20 @@
+name: Check survey translation
+on:
+  push:
+    branches: ['checks/survey-translation-261228-web3']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm test -- Survey survey ImportMonitor NpsIntegration --maxWorkers=2 --testTimeout=20000
