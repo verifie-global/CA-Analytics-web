@@ -13,6 +13,7 @@ type Props = {
   locale: LocaleCode;
   conversationId: string;
   controls: unknown;
+  showAnalysisActions?: boolean;
   items: Item[];
   onUpdated: (items: Item[], controls: Controls) => void;
   onUnauthorized: () => void;
@@ -36,7 +37,7 @@ const valid = (value: unknown): value is Controls => {
   return !!control && typeof control.revision === "string" && Number.isSafeInteger(control.version);
 };
 
-export function ConcernCards({ settings, locale, conversationId, controls, items, onUpdated, onUnauthorized }: Props) {
+export function ConcernCards({ settings, locale, conversationId, controls, items, onUpdated, onUnauthorized, showAnalysisActions = false }: Props) {
   const copy = concernCopy(locale);
   const c = (en: string, hy: string, ru: string) => locale === "hy" ? hy : locale === "ru" ? ru : en;
   const [confirm, setConfirm] = useState<AnalysisAction | null>(null);
@@ -45,7 +46,8 @@ export function ConcernCards({ settings, locale, conversationId, controls, items
   const [message, setMessage] = useState("");
   const active = useRef<AbortController | null>(null);
   const current = valid(controls) ? controls : null;
-  const canPreview = current?.preview === true && current.reanalyze === true;
+  const canReanalyze = showAnalysisActions && current?.reanalyze === true;
+  const canPreview = canReanalyze && current?.preview === true;
   useLayoutEffect(() => {
     setMessage("");
   }, [settings.baseUrl, settings.accessToken, settings.companyId, conversationId, current?.version, canPreview]);
@@ -58,7 +60,7 @@ export function ConcernCards({ settings, locale, conversationId, controls, items
       active.current?.abort();
       active.current = null;
     };
-  }, [settings.baseUrl, settings.accessToken, settings.companyId, conversationId, current?.revision, current?.version, canPreview]);
+  }, [settings.baseUrl, settings.accessToken, settings.companyId, conversationId, current?.revision, current?.version, canPreview, canReanalyze]);
   const ask = (action: AnalysisAction) => {
     setMessage("");
     setConfirm(action);
@@ -90,7 +92,7 @@ export function ConcernCards({ settings, locale, conversationId, controls, items
   const run = async (action: AnalysisAction | "follow-up", index?: number, followUpStatus?: string) => {
     if (!current || active.current || preview !== null) return;
     if (action === "preview" && !canPreview) return;
-    if (action === "reanalyze" && !current.reanalyze) return;
+    if (action === "reanalyze" && !canReanalyze) return;
     if (action === "follow-up" && !current.track) return;
     const controller = new AbortController();
     active.current = controller;
@@ -182,7 +184,7 @@ export function ConcernCards({ settings, locale, conversationId, controls, items
           ? <button type="button" className="secondary-button small-button" onClick={() => setPreview(null)}>
               {c("Close preview", "Փակել նախադիտումը", "Закрыть предпросмотр")}
             </button>
-          : current?.reanalyze && !confirm && <div className="concern-actions">
+          : canReanalyze && !confirm && <div className="concern-actions">
               {canPreview && <button type="button" className="secondary-button small-button concern-preview-button" disabled={!!busy} onClick={() => ask("preview")}>
                 {c("Preview concerns", "Նախադիտել հարցերը", "Предпросмотр обращений")}
               </button>}

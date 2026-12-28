@@ -28,6 +28,13 @@ test("legacy unknown and false do not collapse into the same status", () => {
   expect(screen.getByText("Resolved")).toBeTruthy();
   expect(screen.getByText("Not applicable")).toBeTruthy();
 });
+test("call details hide analysis buttons even with full permissions and keep tracking available", () => {
+  render(<ConcernCards {...props} controls={{ ...controls, preview: true }} />);
+  expect(screen.getByText("Follow-up agreed")).toBeTruthy();
+  expect(screen.queryAllByRole("button", { hidden: true })).toHaveLength(0);
+  expect(screen.getByRole("combobox")).toBeTruthy();
+  expect(request).not.toHaveBeenCalled();
+});
 test("tracking uses scoped version and leaves the recorded outcome alone", async () => {
   vi.mocked(request).mockResolvedValueOnce({ customerConcerns: props.items, concernControls: controls });
   render(<ConcernCards {...props} />);
@@ -39,7 +46,7 @@ test("tracking uses scoped version and leaves the recorded outcome alone", async
 });
 test("requires confirmation, protects original on conflict", async () => {
   vi.mocked(request).mockRejectedValueOnce({status:409});
-  render(<ConcernCards {...props} />);
+  render(<ConcernCards {...props} showAnalysisActions />);
   fireEvent.click(screen.getByText("Reanalyze concerns"));
   expect(request).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Reanalyze"));
@@ -48,7 +55,7 @@ test("requires confirmation, protects original on conflict", async () => {
   expect(screen.getByText("I will send them")).toBeTruthy();
 });
 
-const previewProps = { ...props, controls: { ...controls, preview: true } };
+const previewProps = { ...props, showAnalysisActions: true, controls: { ...controls, preview: true } };
 const previewResult = {
   preview: true, concernControls: previewProps.controls,
   customerConcerns: [{ status: "unresolved", concern: "Requested information" }],
@@ -59,9 +66,9 @@ function runPreview() {
 }
 
 test("preview needs both server support and permission, then a separate cost confirmation", () => {
-  const { rerender } = render(<ConcernCards {...props} />);
+  const { rerender } = render(<ConcernCards {...props} showAnalysisActions />);
   expect(screen.queryByText("Preview concerns")).toBeNull();
-  rerender(<ConcernCards {...props} controls={{ ...controls, preview: true, reanalyze: false }} />);
+  rerender(<ConcernCards {...props} showAnalysisActions controls={{ ...controls, preview: true, reanalyze: false }} />);
   expect(screen.queryByText("Preview concerns")).toBeNull();
   rerender(<ConcernCards {...previewProps} />);
   fireEvent.click(screen.getByText("Preview concerns"));
