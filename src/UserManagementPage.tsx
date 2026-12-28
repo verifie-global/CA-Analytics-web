@@ -242,7 +242,7 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
       <div className="section-heading user-management-heading">
         {inbox ? <div data-i18n-skip>
           <h1>{locale==="hy"?"Հրավերներ":locale==="ru"?"Приглашения":"Invitations"}</h1>
-          <p>{locale==="hy"?"Հետևեք հրավերների կարգավիճակին և կառավարեք մուտքը։":locale==="ru"?"Проверяйте статус приглашений и управляйте доступом.":"Track delivery, assign access groups, resend invitations, and revoke pending links."}</p>
+          <p>{locale==="hy"?"Հետևեք հրավերների կարգավիճակին և կառավարեք մուտքը։":locale==="ru"?"Проверяйте статус приглашений и управляйте доступом.":"Track delivery, resend invitations, and revoke pending links."}</p>
         </div> : <div><h1>User Management</h1><p>Create users, control access, and assign visible agents.</p></div>}
         {canWrite && <div className="iv-tools">
           {!inbox && <button type="button" className="secondary-button iv-create"

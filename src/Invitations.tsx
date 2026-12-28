@@ -5,7 +5,7 @@ import {useI18n} from "./i18n";
 import {groupMessages} from "./groupMessages";
 
 type Person={email:string;fullName:string};
-type Row=Person & {id:string;revision:string;state:string;groupId:string|null;groupName:string;created:string;accepted?:string;expires:string;requested:boolean;inviter:string;history:string};
+type Row=Person & {id:string;state:string;groupName:string;created:string;accepted?:string;expires:string;requested:boolean;inviter:string;history:string};
 type Directory={rows:Row[];groups:{id:string;name:string}[];company:string;domains:string};
 type Props={settings:AppSettings;composing:boolean;close:(sent:boolean)=>void};
 const accountOnly = "account-only";
@@ -13,19 +13,12 @@ export function Invitations({settings,composing,close}:Props){
   const {locale}=useI18n();
   const t=(en:string,hy:string,ru:string)=>locale==="hy"?hy:locale==="ru"?ru:en;
   const [data,show]=useState<Directory>(),[busy,wait]=useState(false),[message,status]=useState("");
-  const [groupDraft,edit]=useState<{row:Row;groupId:string}>();
-  const now=Date.now();
-  const stateOf=(row:Row)=>row.state==="pending"&&Date.parse(row.expires)<=now?"expired":row.state;
-  const editing=groupDraft&&stateOf(groupDraft.row)==="pending"?groupDraft:undefined;
   const [list,people]=useState<Person[]>([]),[preview,view]=useState<{subject:string;html:string}>();
   const [draft,set]=useState({email:"",fullName:"",locale:String(locale),groupId:"",note:"",hours:72,requireMfa:false});
   const [bulk,mode]=useState(false),[progress,count]=useState(0);
   const path="/api/companies/"+settings.companyId+"/invitations";
   const fail=t("Unable to process invitation. Reload and retry.","Չհաջողվեց մշակել հրավերը։ Թարմացրեք և կրկնեք։","Не удалось обработать приглашение. Обновите страницу.");
   const errors:Record<string,string>={
-    stale:t("The invitation or group changed. Review the latest details before trying again.",
-      "Հրավերը կամ խումբը փոխվել է։ Ստուգեք տվյալները և կրկին փորձեք։",
-      "Приглашение или группа изменились. Проверьте актуальные данные и повторите попытку."),
     domain:t("Domain not allowed","Տիրույթն արգելված է","Домен запрещён"),
     duplicate:t("User or invitation already exists","Օգտատերը կամ հրավերն արդեն կա","Пользователь или приглашение уже существует"),
     delivery:t("Delivery failed. Check SMTP settings.","Ստուգեք SMTP կարգավորումները։","Ошибка отправки. Проверьте SMTP."),
@@ -34,8 +27,7 @@ export function Invitations({settings,composing,close}:Props){
     file:t("Check headers, names, duplicates and email addresses.","Ստուգեք վերնագրերը, անունները և հասցեները։","Проверьте заголовки, имена, дубликаты и адреса.")
   };
   function reason(e:unknown){return errors[(e as {code?:string}).code??""]||fail}
-  async function load(){edit(undefined);try{show(await request<Directory>(settings,path,{cache:"no-store"}))}catch{status(fail)}}
-  async function refresh(){wait(true);status("");await load();wait(false)}
+  async function load(){try{show(await request<Directory>(settings,path,{cache:"no-store"}))}catch{status(fail)}}
   useEffect(()=>{void load()},[path]);
   useEffect(()=>{
     if(!composing||busy)return;
@@ -46,11 +38,11 @@ export function Invitations({settings,composing,close}:Props){
     return ()=>document.removeEventListener("keydown",escape);
   },[composing,busy,close]);
   useEffect(()=>{view(undefined)},[draft,list,bulk]);
-  useEffect(()=>{if(composing){edit(undefined);status("");mode(false);people([]);set(d=>({...d,fullName:"",email:"",note:"",groupId:"",requireMfa:false,hours:72}))}},[composing]);
+  useEffect(()=>{if(composing){status("");mode(false);people([]);set(d=>({...d,fullName:"",email:"",note:"",groupId:"",requireMfa:false,hours:72}))}},[composing]);
   const post=<T,>(suffix:string,input:unknown)=>request<T>(settings,path+suffix,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
   const targets=bulk?list:[{email:draft.email,fullName:draft.fullName}];
-  const validGroup = (id:string) => id === accountOnly || data?.groups.some(group => group.id === id);
-  const canIssue = !busy && !!data && targets.length > 0 && validGroup(draft.groupId);
+  const canIssue = !busy && !!data && targets.length > 0 &&
+    (draft.groupId === accountOnly || data.groups.some(group => group.id === draft.groupId));
   async function issue(test:boolean){
     if(!canIssue)return;
     wait(true);status("");count(0);
@@ -82,70 +74,20 @@ export function Invitations({settings,composing,close}:Props){
   const noGroups = data?.groups.length === 0;
   const explainAccess = noGroups || draft.groupId === accountOnly;
   const {text} = groupMessages(locale);
-  const groupOptions = <>
-    {data?.groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}
-    <option value={accountOnly}>{t("No group · Account only","Առանց խմբի · Միայն հաշիվը","Без группы · Только профиль")}</option>
-  </>;
-  async function saveGroup(){
-    if(busy || !editing || !validGroup(editing.groupId))return;
-    const {row,groupId}=editing;
-    if(groupId===(row.groupId??accountOnly))return;
-    wait(true);status("");
-    try{
-      const updated=await request<Row>(settings,path+"/"+row.id+"/group",{
-        method:"PUT",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({revision:row.revision,groupId:groupId===accountOnly?null:groupId})
-      });
-      show(current=>current && {...current,rows:current.rows.map(item=>item.id===row.id?updated:item)});
-      edit(undefined);
-      status(text("saved")+" · "+row.email);
-    }catch(e){
-      status(reason(e));
-      if((e as {code?:string}).code==="stale")await load();
-    }finally{wait(false)}
-  }
-  function groupCell(row:Row,pending:boolean){
-    if(!pending)return row.groupName||"—";
-    const current=row.groupId??accountOnly;
-    const selected=data?.groups.find(g=>g.id===row.groupId);
-    const action=row.groupId?t("Change group","Փոխել խումբը","Изменить группу"):t("Set group","Ընտրել խումբ","Назначить группу");
-    if(editing?.row.id!==row.id)return <div className="iv-group">
-      <span>{selected?.name||row.groupName||text("accountOnly")}</span>
-      {noGroups&&!row.groupId?<small>{text("empty")}</small>:
-        <button type="button" className="secondary-button" disabled={busy || !!editing}
-          aria-label={action+" · "+row.email}
-          onClick={()=>{status("");edit({row,groupId:current})}}>{action}</button>}
-    </div>;
-    return <form className="iv-group iv-group-edit" onSubmit={e=>{e.preventDefault();void saveGroup()}}
-      onKeyDown={e=>{if(e.key==="Escape"&&!busy){e.preventDefault();edit(undefined)}}}>
-      <select autoFocus aria-label={group+" · "+row.email} value={editing.groupId} disabled={busy}
-        onChange={e=>edit({...editing,groupId:e.target.value})}>
-        {row.groupId&&!selected&&<option disabled value={row.groupId}>{row.groupName} · {t("Unavailable","Անհասանելի","Недоступна")}</option>}
-        {groupOptions}
-      </select>
-      <small>{t("The original link stays valid. No email will be sent.",
-        "Սկզբնական հղումը կմնա վավեր։ Նամակ չի ուղարկվի։",
-        "Ссылка останется действительной. Новое письмо не отправится.")}</small>
-      <div>
-        <button disabled={busy||editing.groupId===current||!validGroup(editing.groupId)}>{t("Save","Պահպանել","Сохранить")}</button>
-        <button type="button" className="secondary-button" disabled={busy} onClick={()=>edit(undefined)}>{text("cancel")}</button>
-      </div>
-    </form>;
-  }
   const notice=message&&<div role="status" className="iv-notice">{message}</div>;
   return <div className="iv" data-i18n-skip>
     {!composing&&<>{notice}
-      <div className="iv-line"><span>{t("Invitation history","Հրավերների պատմություն","История приглашений")} · {data?.rows.length??"…"}</span><button className="secondary-button" disabled={busy} onClick={()=>void refresh()}>↻ {t("Refresh","Թարմացնել","Обновить")}</button></div>
+      <div className="iv-line"><span>{t("Invitation history","Հրավերների պատմություն","История приглашений")} · {data?.rows.length??"…"}</span><button className="secondary-button" disabled={busy} onClick={()=>void load()}>↻ {t("Refresh","Թարմացնել","Обновить")}</button></div>
       {!data?"…":!data.rows.length?<p>{t("No invitations yet","Դեռ հրավերներ չկան","Приглашений пока нет")}</p>:
       <div className="iv-scroll"><table><thead><tr><th>{t("Recipient","Ստացող","Получатель")}</th><th>{group}</th><th>{t("Invited by","Հրավիրող","Отправитель")}</th><th>{expiry}</th><th>{t("Status","Կարգավիճակ","Статус")}</th><th>{t("Actions","Գործողություններ","Действия")}</th></tr></thead>
         <tbody>{data.rows.map(row=>{
-          const state=stateOf(row);
-          return <tr key={row.id}><td><b>{row.fullName}</b><small>{row.email}</small></td><td>{groupCell(row,state==="pending")}</td>
+          const state=row.state==="pending"&&Date.parse(row.expires)<=Date.now()?"expired":row.state;
+          return <tr key={row.id}><td><b>{row.fullName}</b><small>{row.email}</small></td><td>{row.groupName||"—"}</td>
           <td>{row.inviter}<small>{fmt(row.created)}</small></td><td>{fmt(row.expires)}</td>
           <td><span className={"iv-state "+state}>{labels[state]}</span>{row.accepted&&<small>{fmt(row.accepted)}</small>}
             {state==="expired"&&row.requested&&<small>{t("Renewal requested","Նոր հրավեր է պահանջվել","Запрошено повторно")}</small>}</td>
-          <td>{state!=="accepted"&&<><button disabled={busy||!!editing} onClick={()=>void change(row,"resend")}>{state==="failed"?t("Retry","Կրկնել","Повторить"):state==="revoked"?t("Reinvite","Կրկին հրավիրել","Пригласить снова"):resend}</button>
-          {state!=="revoked"&&<button className="secondary-button" disabled={busy||!!editing} onClick={()=>void change(row,"revoke")}>{revoke}</button>}</>}
+          <td>{state!=="accepted"&&<><button disabled={busy} onClick={()=>void change(row,"resend")}>{state==="failed"?t("Retry","Կրկնել","Повторить"):state==="revoked"?t("Reinvite","Կրկին հրավիրել","Пригласить снова"):resend}</button>
+          {state!=="revoked"&&<button className="secondary-button" disabled={busy} onClick={()=>void change(row,"revoke")}>{revoke}</button>}</>}
           <details><summary>{t("Details","Մանրամասներ","Подробнее")}</summary><pre>{row.history}</pre></details></td></tr>
         })}</tbody></table></div>}</>}
     {composing&&<div className="modal-backdrop"><section className="modal-card iv-card" role="dialog" aria-modal="true" aria-labelledby="iv-title">
@@ -176,7 +118,8 @@ export function Invitations({settings,composing,close}:Props){
             <select required value={draft.groupId} aria-describedby={explainAccess ? "iv-group-help" : undefined}
               onChange={e=>set({...draft,groupId:e.target.value})}>
               <option value="" disabled>{t("Choose access","Ընտրեք մուտքի իրավունքը","Выберите доступ")}</option>
-              {groupOptions}
+              {data?.groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}
+              <option value={accountOnly}>{t("No group · Account only","Առանց խմբի · Միայն հաշիվը","Без группы · Только профиль")}</option>
             </select>
           </label>
           <label>{t("Language","Լեզու","Язык")}<select value={draft.locale} onChange={e=>set({...draft,locale:e.target.value})}><option value="en">English</option><option value="hy">Հայերեն</option><option value="ru">Русский</option></select></label>
