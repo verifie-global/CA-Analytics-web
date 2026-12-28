@@ -2,7 +2,7 @@ import type { Answer, Question } from "./surveyDesign";
 import type { SurveyAppearance, SurveyImages } from "./surveyAppearance";
 import type { LocaleCode } from "./types";
 
-type Form = { name: string; questions: Question[] };
+type Form = { name: string; questions: Question[]; blocks?: Record<string, string> };
 export type SurveySnapshot = {
   defaultLanguage: LocaleCode;
   versions: Partial<Record<LocaleCode, Form>>;

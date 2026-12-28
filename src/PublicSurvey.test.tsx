@@ -160,7 +160,8 @@ it("keeps IDs with frozen image choices and waits for confirmed submission to sh
     question("channels", "single", { options: [{ id: "office", label }, { id: "phone", label: "Mobile" }] }),
   ] });
   const request = vi.fn().mockResolvedValueOnce(Response.json({
-    defaultLanguage: "en", versions: { en: form("Branch"), ru: form("Отделение") }, images: { png },
+    defaultLanguage: "en", versions: { en: form("Branch"), ru: { ...form("Отделение"),
+      blocks: { welcome: "Приветствуем", thanks: "Спасибо за отзыв" } } }, images: { png },
     appearance: {
       logo: { id: "png", alt: "Bank" }, questions: {
         channels: { layout: "cards", choices: { office: { id: "png", alt: "Shopfront", fit: "cover" } } },
@@ -168,6 +169,7 @@ it("keeps IDs with frozen image choices and waits for confirmed submission to sh
       blocks: [
         { id: "welcome", anchor: "welcome", kind: "paragraph", text: "Welcome\n- First\n- Second" },
         { id: "divider", anchor: "channels", kind: "divider" },
+        { id: "thanks", anchor: "done", kind: "paragraph", text: "Thank you for the feedback" },
         { id: "receipt", anchor: "done", kind: "image", image: { id: "png", alt: "Receipt" } },
       ],
     },
@@ -184,6 +186,8 @@ it("keeps IDs with frozen image choices and waits for confirmed submission to sh
   fireEvent.change(screen.getByRole("combobox"), { target: { value: "ru" } });
   expect(screen.getByRole("radio", { name: "Отделение", checked: true })).toBeTruthy();
   expect(screen.getByAltText("Shopfront")).toBeTruthy();
+  expect(screen.getByText("Приветствуем")).toBeTruthy();
+  expect(screen.queryByText("Welcome")).toBeNull();
   click("Проверить ответы");
   expect(screen.queryByAltText("Receipt")).toBeNull();
   click("Отправить ответы");
@@ -191,6 +195,8 @@ it("keeps IDs with frozen image choices and waits for confirmed submission to sh
   expect(screen.queryByAltText("Receipt")).toBeNull();
   click("Отправить ответы");
   await screen.findByAltText("Receipt");
+  expect(screen.getByText("Спасибо за отзыв")).toBeTruthy();
+  expect(screen.queryByText("Thank you for the feedback")).toBeNull();
   expect(screen.queryByText("Отделение")).toBeNull();
   expect(request).toHaveBeenCalledTimes(3);
   expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({

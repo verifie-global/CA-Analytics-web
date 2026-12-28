@@ -125,7 +125,8 @@ export function SurveyCollection({ settings, id, onClose, onDenied, onDirtyChang
     const { design, languages } = snapshot;
     void mutate(() => api.save(languages.version, alignTranslations(design, draft)), result => {
       const translations = alignTranslations(design, result.translations);
-      setSnapshot({ design, languages: { ...result, translations } });
+      setSnapshot({ design: { ...design, survey: { ...design.survey, version: result.version } },
+        languages: { ...result, translations } });
       setDraft(translations);
       setSaved(true);
     });
@@ -187,6 +188,8 @@ export function SurveyCollection({ settings, id, onClose, onDenied, onDirtyChang
           hide={() => setIssued(undefined)} revoke={revoke} languages={() => setTab("languages")} />
       </>}
       {tab === "languages" && <SurveyLanguagePanel design={snapshot.design} translations={draft}
+        preview={settings.userId && !settings.apiToken ? api.previewTranslation : undefined}
+        changed={snapshot.languages.changed} original={snapshot.languages.translations} onDenied={onDenied}
         stale={snapshot.languages.stale} editable={editable} dirty={dirty} ask={ask} onSave={save}
         onChange={next => { setDraft(next); setSaved(false); }} />}
       {tab === "campaigns" && campaigns && <SurveyCampaignPanel settings={settings} id={id}
