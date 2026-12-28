@@ -118,3 +118,48 @@ it("inserts variables, protects unsaved edits and restores a default without cha
   await screen.findByText("Templates saved.");
   expect(JSON.parse(String(writes()[0][2]?.body))).toEqual({ version: 0, templates });
 });
+
+it("translates only SMS fields, protects placeholders and applies without sending or saving", async () => {
+  await open();
+  change("Recipient language", "hy");
+  click("Translate with AI");
+  fireEvent.change(screen.getByRole("combobox", { name: "Messages" }), { target: { value: "sms" } });
+  api.mockResolvedValueOnce({ version: 0, target: "hy",
+    texts: { sms: "Մասնակցեք {{link}}", smsReminder: "Ստուգեք հրավերը" } });
+  click("Generate preview · 2");
+  await screen.findByRole("dialog", { name: "Review translations" });
+  expect(writes()[0][1]).toBe(path + "/preview-translation");
+  expect(JSON.parse(String(writes()[0][2]?.body))).toEqual({ version: 0, source: "en", target: "hy",
+    style: "professional", fields: ["sms", "smsReminder"] });
+  change("Armenian · SMS text", "Հղում");
+  expect(button("Apply to draft · 2").hasAttribute("disabled")).toBe(true);
+  change("Armenian · SMS text", "Հղում {{link}}");
+  click("Apply to draft · 2");
+  expect(preview().textContent).toContain("Հղում " + link);
+  expect(writes()).toHaveLength(1);
+});
+
+it("requires the source template to be saved before translation", async () => {
+  await open();
+  change("SMS text", "New original {{link}}");
+  expect(button("Translate with AI").hasAttribute("disabled")).toBe(true);
+  expect(writes()).toHaveLength(0);
+});
+
+it("leaves branding and existing email copy untouched when filling missing text", async () => {
+  await open("write", { ru: { subject: "Опрос", accent: "#134f45", sms: "Отзыв {{link}}" } });
+  change("Recipient language", "ru");
+  click("Translate with AI");
+  fireEvent.change(screen.getByRole("combobox", { name: "Messages" }), { target: { value: "email" } });
+  const texts = { heading: "{{survey}}", body: "Здравствуйте, {{name}}", button: "Начать",
+    footer: "Спасибо", reminderSubject: "Напоминание", reminderBody: "Откройте первое приглашение" };
+  api.mockResolvedValueOnce({ version: 0, target: "ru", texts });
+  click("Generate preview · 6");
+  await screen.findByRole("dialog", { name: "Review translations" });
+  expect(JSON.parse(String(writes()[0][2]?.body)).fields).toEqual(Object.keys(texts));
+  click("Apply to draft · 6");
+  expect(screen.getByDisplayValue("Опрос")).toBeTruthy();
+  expect(screen.getByDisplayValue("Здравствуйте, {{name}}")).toBeTruthy();
+  expect((screen.getByLabelText("Brand color") as HTMLInputElement).value).toBe("#134f45");
+  expect(writes()).toHaveLength(1);
+});
