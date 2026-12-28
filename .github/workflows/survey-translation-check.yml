@@ -1,0 +1,81 @@
+name: Check survey translation
+on:
+  push:
+    branches: ['checks/survey-translation-261228-browser1']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - name: Check the survey dialog in Chrome
+        run: |
+          npm install --no-save --no-audit --no-fund --package-lock=false playwright-core@1.51.1
+          cat > dialog.html <<'HTML'
+          <!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+          <body><div id="root"></div><script type="module" src="/dialog.tsx"></script></body></html>
+          HTML
+          cat > dialog.tsx <<'TS'
+          import React from "react";
+          import { createRoot } from "react-dom/client";
+          import './src/staffEntry';
+          import './src/surveys.css';
+          import { SurveyCollection } from "./src/SurveyCollection";
+          const id = crypto.randomUUID();
+          const survey = { id, name:'Branch visit', defaultLanguage:'en', version:2, status:'draft', description:'' };
+          const settings = {companyId:'24', userId:1, userRole:'User', apiToken:'', accessToken:'fixture', permissions:{surveys:'write'}, baseUrl:location.origin};
+          const questions = [{id:'one',prompt:'How was your visit?',type:'text',required:true,options:[],rules:[],next:'next'}];
+          const fixtures = { design: { survey, questions }, translations: { version:2, translations:{}, stale:false }, links: {items:[],total:0},
+            preview:{version:2,target:'hy',texts:{name:'Այց մասնաճյուղ','q:one':'Ինչպե՞ս անցավ Ձեր այցը։'}} };
+          window.fetch = async url => Response.json(fixtures[new URL(url,location.origin).pathname.split('/').pop()]);
+          createRoot(document.getElementById('root')).render(<SurveyCollection settings={settings} id={id} onClose={()=>{}} onDenied={()=>{}} />);
+          TS
+          npm run dev -- --host 127.0.0.1 > /tmp/vite.log 2>&1 &
+          for i in {1..20}; do if curl -sf http://127.0.0.1:5173/dialog.html >/dev/null; then break; fi; sleep 1; done
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import { chromium } from 'playwright-core'
+          const browser = await chromium.launch({channel:'chrome',headless:true})
+          try {
+            for(const width of [1366,390,320]) {
+              const page = await browser.newPage({ viewport:{width,height:width===320?600:800} })
+              page.setDefaultTimeout(12000)
+              page.on('pageerror',e=>console.log('Page error',e.message))
+              await page.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort())
+              const click=name=>page.getByRole('button',{name,exact:true}).click()
+              await page.goto('http://127.0.0.1:5173/dialog.html')
+              try {
+                await click('Languages')
+                await click('Translate with AI')
+                for(const button of ['Generate preview · 2','Apply to draft · 2']){
+                  const dialog=page.locator('dialog.sta-dialog[open]')
+                  await dialog.getByRole('button',{name:button,exact:true}).waitFor()
+                  let stats=await dialog.evaluate(el=>{
+                    const rect=el.getBoundingClientRect(),body=el.querySelector('.sta-body'),b=el.querySelector('footer button:last-child').getBoundingClientRect()
+                    return {left:rect.left,right:rect.right,bottom:rect.bottom,overflow:body.scrollWidth-body.clientWidth,
+                      background:getComputedStyle(el).backgroundColor,buttonInView:b.x>=0&&b.right<=innerWidth&&b.bottom<=innerHeight}
+                  })
+                  console.log(width,button,JSON.stringify(stats))
+                  assert(stats.buttonInView && stats.left>=0 && stats.right<=width && stats.overflow<=1 && stats.background!=='rgba(0, 0, 0, 0)')
+                  await click(button)
+                }
+                await page.locator('input').evaluateAll(els=>{ if(!els.some(el=>el.value==='Այց մասնաճյուղ')) throw Error('Draft missing') })
+                assert.equal(await page.locator('dialog.sta-dialog').count(),0)
+                await page.getByRole('button',{name:'Save changes'}).waitFor()
+                await click('Translate with AI')
+                await page.keyboard.press('Escape')
+                await page.locator('dialog.sta-dialog').waitFor({state:'detached'})
+                assert.equal(await page.locator('.sc-dialog[open]').count(),1)
+              } catch(e) {console.log((await page.locator('body').innerText()).slice(0,700));throw e}
+              await page.close()
+            }
+          } finally {await browser.close()}
+          JS
