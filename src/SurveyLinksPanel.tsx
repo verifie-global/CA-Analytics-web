@@ -18,7 +18,8 @@ type Props = {
 export function privateSurveyUrl(token: string, site = window.location.origin, api = publicSurveyApiOrigin) {
   if (!compactSurveyToken(token)) return site + "/#survey=" + token;
   const hosted = site === "https://ca-analytics.satisfai.cx" && api === "https://ca.satisfai.cx";
-  return (hosted ? api : site) + "/s#" + token;
+  // Only the hosted API strips the invitation path before request logging.
+  return hosted ? api + "/s/" + token : site + "/s#" + token;
 }
 
 export function PrivateLink({ issued, hide }: { issued: IssuedLink; hide: () => void }) {

@@ -17,7 +17,7 @@ const fields = {
   accent: "#5146cc", reminderSubject: "Reminder", reminderBody: "Open your first invitation",
 };
 const data = { version: 0, sourceLanguage: "en", templates: {}, defaults: { en: fields, hy: fields, ru: fields } };
-const link = "https://ca.satisfai.cx/s#ExampleLink12";
+const link = "https://ca.satisfai.cx/s/ExampleLink12";
 const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => fireEvent.click(button(name));
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -48,7 +48,9 @@ it("previews defaults and one invitation link, rejects duplicate links and keeps
   expect(preview().textContent).toContain("Share feedback");
   expect(button("Save changes").hasAttribute("disabled")).toBe(true);
   change("SMS text", "Please reply");
+  expect(link).toHaveLength(38);
   expect(preview().textContent).toContain(link);
+  expect(preview().textContent).not.toContain("/s#");
   change("SMS text", "{{link}} {{link}}");
   expect(button("Save changes").hasAttribute("disabled")).toBe(true);
   click("Reset SMS text");
