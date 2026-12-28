@@ -63,6 +63,30 @@ export function ConcernCards({ settings, locale, conversationId, controls, items
     setMessage("");
     setConfirm(action);
   };
+  const changed = c("The call or rules changed. Reopen this call.", "Զանգը կամ կանոնները փոխվել են։ Վերաբացեք զանգը։", "Звонок или правила изменились. Откройте звонок заново.");
+  const unavailable = (reason: string, status?: number) => {
+    const http = typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599
+      ? " (HTTP " + status + ")" : "";
+    setMessage(c("Preview unavailable", "Նախադիտումը հասանելի չէ", "Предпросмотр недоступен") + http + " · " + reason + " " +
+      c("The saved analysis is unchanged.", "Պահպանված վերլուծությունը չի փոխվել։", "Сохранённый анализ не изменился."));
+  };
+  const invalid = c("Invalid preview response.", "Նախադիտման պատասխանը վավեր չէ։", "Некорректный ответ на запрос предпросмотра.");
+  const previewFailure = (error: RequestError) => {
+    // Only display known reasons. Provider error text can contain call details.
+    if (error.status === 409) return unavailable(changed, error.status);
+    if (error.code === "preview_evidence" || error.status === 422)
+      return unavailable(c("Could not verify the quotes against the transcript.", "Չհաջողվեց հաստատել մեջբերումները վերծանման հիման վրա։", "Не удалось подтвердить цитаты по расшифровке."), error.status);
+    if (error.code === "preview_timeout" || error.status === 504)
+      return unavailable(c("The analysis timed out.", "Վերլուծության ժամանակը սպառվել է։", "Время ожидания анализа истекло."), error.status);
+    if (error.code === "preview_provider")
+      return unavailable(c("The AI provider is unavailable.", "ԱԲ ծառայությունը հասանելի չէ։", "Сервис ИИ недоступен."), error.status);
+    if (error.code === "preview_failed")
+      return unavailable(c("The server could not complete the preview.", "Սերվերը չկարողացավ ավարտել նախադիտումը։", "Сервер не смог подготовить предпросмотр."), error.status);
+    if (error instanceof SyntaxError) return unavailable(invalid, error.status);
+    if (error instanceof TypeError)
+      return unavailable(c("Could not connect to the server.", "Չհաջողվեց միանալ սերվերին։", "Не удалось подключиться к серверу."), error.status);
+    unavailable(c("The preview request failed.", "Նախադիտման հարցումը ձախողվեց։", "Запрос предпросмотра завершился ошибкой."), error.status);
+  };
   const run = async (action: AnalysisAction | "follow-up", index?: number, followUpStatus?: string) => {
     if (!current || active.current || preview !== null) return;
     if (action === "preview" && !canPreview) return;
@@ -81,28 +105,28 @@ export function ConcernCards({ settings, locale, conversationId, controls, items
         body: JSON.stringify({ conversationId, revision: current.revision, version: current.version, index, followUpStatus }),
       });
       if (controller.signal.aborted) return;
-      if (!Array.isArray(result.customerConcerns) || !valid(result.concernControls)) throw Error();
       if (action === "preview") {
-        if (result.preview !== true || result.concernControls.revision !== current.revision ||
-          result.concernControls.version !== current.version) throw Error();
+        if (result == null) return unavailable(c("No preview response received.", "Նախադիտման պատասխան չի ստացվել։", "Нет ответа на запрос предпросмотра."));
+        if (result.preview !== true || !Array.isArray(result.customerConcerns) || !valid(result.concernControls) ||
+          result.customerConcerns.some(item => !item || typeof item !== "object" || Array.isArray(item))) return unavailable(invalid);
+        if (result.concernControls.revision !== current.revision || result.concernControls.version !== current.version)
+          return unavailable(changed);
         setPreview(result.customerConcerns);
         return;
       }
-      if (result.preview) throw Error();
+      if (!Array.isArray(result?.customerConcerns) || !valid(result.concernControls) || result.preview) throw Error();
       onUpdated(result.customerConcerns, result.concernControls);
       setMessage(c("Saved", "Պահպանված է", "Сохранено"));
     } catch (e) {
       if (controller.signal.aborted) return;
-      const error = e as RequestError;
+      const error = (e ?? {}) as RequestError;
       if (error.status === 401) { onUnauthorized(); return; }
-      if (error.code === "tracking_conflict") {
+      if (action === "preview") {
+        previewFailure(error);
+      } else if (error.code === "tracking_conflict") {
         setMessage(c("A tracked promise changed. The existing review was kept.", "Հետևման ենթակա խոստումը փոխվել է։ Նախորդ արդյունքը պահպանվել է։", "Обещание изменилось. Сохранена предыдущая оценка."));
       } else if (error.status === 409) {
-        setMessage(c("The call or rules changed. Reopen this call.", "Զանգը կամ կանոնները փոխվել են։ Վերաբացեք զանգը։", "Звонок или правила изменились. Откройте звонок заново."));
-      } else if (action === "preview") {
-        setMessage(error.status === 422 || error.status === 502
-          ? c("No verified preview is available. The saved analysis is unchanged.", "Ստուգված արդյունք չկա։ Պահպանված վերլուծությունը չի փոխվել։", "Нет подтверждённого результата для сравнения. Сохранённый анализ не изменился.")
-          : c("Preview unavailable. The saved analysis is unchanged.", "Նախադիտումը հասանելի չէ։ Պահպանված վերլուծությունը չի փոխվել։", "Предпросмотр недоступен. Сохранённый анализ не изменился."));
+        setMessage(changed);
       } else {
         setMessage(c("Could not confirm the update. Refresh the call before retrying.", "Չհաջողվեց հաստատել փոփոխությունը։ Թարմացրեք զանգը։", "Не удалось подтвердить изменение. Обновите звонок перед повтором."));
       }

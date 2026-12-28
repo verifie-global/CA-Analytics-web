@@ -98,9 +98,42 @@ test.each([409, 422, 502])("preview failure %i leaves saved concerns visible", a
   render(<ConcernCards {...previewProps} />);
   runPreview();
   await screen.findByText(status === 409 ? /Reopen this call/ : /saved analysis is unchanged/);
+  expect(screen.getByRole("status").textContent).toContain("HTTP " + status);
   expect(screen.queryByText("Close preview")).toBeNull();
   expect(screen.getByText("I will send them")).toBeTruthy();
   expect(props.onUpdated).not.toHaveBeenCalled();
+});
+
+test.each([
+  { code: "preview_evidence", status: 422, reason: "verify the quotes" },
+  { code: "preview_provider", status: 503, reason: "AI provider" },
+  { code: "preview_timeout", status: 503, reason: "timed out" },
+  { code: "preview_failed", status: 500, reason: "server could not complete" },
+])("shows a safe reason for $code without provider details", async ({ code, status, reason }) => {
+  vi.mocked(request).mockRejectedValueOnce({ code, status, message: "private test details" });
+  render(<ConcernCards {...previewProps} />);
+  runPreview();
+  const notice = await screen.findByText(/Preview unavailable/);
+  expect(notice.textContent).toContain(reason);
+  expect(notice.textContent).toContain("HTTP " + status);
+  expect(notice.textContent).not.toContain("private test details");
+  expect(notice.textContent).not.toContain(code);
+  expect(props.onUpdated).not.toHaveBeenCalled();
+});
+
+test("distinguishes a network error from missing, invalid and stale preview data", async () => {
+  vi.mocked(request).mockRejectedValueOnce(new TypeError("private test details"))
+    .mockResolvedValueOnce(undefined)
+    .mockResolvedValueOnce({ ...previewResult, preview: false })
+    .mockResolvedValueOnce({ ...previewResult, concernControls: { ...controls, version: 4 } });
+  render(<ConcernCards {...previewProps} />);
+  for (const reason of [/Could not connect/, /No preview response/, /Invalid preview response/, /Reopen this call/]) {
+    runPreview();
+    const notice = await screen.findByText(reason);
+    expect(notice.textContent).not.toContain("private test details");
+    expect(notice.textContent).not.toContain("HTTP");
+    expect(props.onUpdated).not.toHaveBeenCalled();
+  }
 });
 
 test("an empty preview is distinct from a failed request and clears when the rules change", async () => {
