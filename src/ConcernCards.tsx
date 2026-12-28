@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { request, type RequestError } from "./api";
 import type { AppSettings, LocaleCode } from "./types";
 import { concernCopy } from "./qaConcernCopy";
 import "./ConcernCards.css";
 
 type Item = Record<string, unknown>;
-type Controls = { revision: string; version: number; reanalyze: boolean; track: boolean };
-type Result = { customerConcerns: Item[]; concernControls: Controls };
+type Controls = { revision: string; version: number; reanalyze: boolean; track: boolean; preview?: boolean };
+type Result = { customerConcerns: Item[]; concernControls: Controls; preview?: boolean };
+type AnalysisAction = "preview" | "reanalyze";
 type Props = {
   settings: AppSettings;
   locale: LocaleCode;
@@ -38,64 +39,84 @@ const valid = (value: unknown): value is Controls => {
 export function ConcernCards({ settings, locale, conversationId, controls, items, onUpdated, onUnauthorized }: Props) {
   const copy = concernCopy(locale);
   const c = (en: string, hy: string, ru: string) => locale === "hy" ? hy : locale === "ru" ? ru : en;
-  const [confirm, setConfirm] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState<AnalysisAction | null>(null);
+  const [busy, setBusy] = useState<AnalysisAction | "follow-up" | null>(null);
+  const [preview, setPreview] = useState<Item[] | null>(null);
   const [message, setMessage] = useState("");
   const active = useRef<AbortController | null>(null);
-  useEffect(() => () => active.current?.abort(), [settings.accessToken, settings.companyId, conversationId]);
-  const update = async (index?: number, followUpStatus?: string) => {
-    if (!valid(controls) || active.current) return;
-    const again = index === undefined;
+  const current = valid(controls) ? controls : null;
+  const canPreview = current?.preview === true && current.reanalyze === true;
+  useLayoutEffect(() => {
+    setMessage("");
+  }, [settings.baseUrl, settings.accessToken, settings.companyId, conversationId, current?.version, canPreview]);
+  // A comparison belongs to one session, saved review and rules version only.
+  useLayoutEffect(() => {
+    setPreview(null);
+    setConfirm(null);
+    setBusy(null);
+    return () => {
+      active.current?.abort();
+      active.current = null;
+    };
+  }, [settings.baseUrl, settings.accessToken, settings.companyId, conversationId, current?.revision, current?.version, canPreview]);
+  const ask = (action: AnalysisAction) => {
+    setMessage("");
+    setConfirm(action);
+  };
+  const run = async (action: AnalysisAction | "follow-up", index?: number, followUpStatus?: string) => {
+    if (!current || active.current || preview !== null) return;
+    if (action === "preview" && !canPreview) return;
+    if (action === "reanalyze" && !current.reanalyze) return;
+    if (action === "follow-up" && !current.track) return;
     const controller = new AbortController();
     active.current = controller;
-    setBusy(true);
+    setBusy(action);
     setMessage("");
-    setConfirm(false);
+    setConfirm(null);
     try {
-      const url = "/api/companies/" + Number(settings.companyId) + "/customer-concerns/" + (again ? "reanalyze" : "follow-up");
+      const url = "/api/companies/" + Number(settings.companyId) + "/customer-concerns/" + action;
       const result = await request<Result>(settings, url, {
-        method: again ? "POST" : "PUT", signal: controller.signal, credentials: "omit", redirect: "error",
+        method: action === "follow-up" ? "PUT" : "POST", signal: controller.signal, credentials: "omit", redirect: "error",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversationId, revision: controls.revision, version: controls.version, index, followUpStatus }),
+        body: JSON.stringify({ conversationId, revision: current.revision, version: current.version, index, followUpStatus }),
       });
       if (controller.signal.aborted) return;
       if (!Array.isArray(result.customerConcerns) || !valid(result.concernControls)) throw Error();
+      if (action === "preview") {
+        if (result.preview !== true || result.concernControls.revision !== current.revision ||
+          result.concernControls.version !== current.version) throw Error();
+        setPreview(result.customerConcerns);
+        return;
+      }
+      if (result.preview) throw Error();
       onUpdated(result.customerConcerns, result.concernControls);
       setMessage(c("Saved", "Պահպանված է", "Сохранено"));
     } catch (e) {
       if (controller.signal.aborted) return;
       const error = e as RequestError;
       if (error.status === 401) { onUnauthorized(); return; }
-      setMessage(error.code === "tracking_conflict"
-        ? c("A tracked promise changed. The existing review was kept.", "Հետևման ենթակա խոստումը փոխվել է։ Նախորդ արդյունքը պահպանվել է։", "Обещание изменилось. Сохранена предыдущая оценка.")
-        : error.status === 409
-          ? c("The call or rules changed. Reopen this call.", "Զանգը կամ կանոնները փոխվել են։ Վերաբացեք զանգը։", "Звонок или правила изменились. Откройте звонок заново.")
-          : c("Could not confirm the update. Refresh the call before retrying.", "Չհաջողվեց հաստատել փոփոխությունը։ Թարմացրեք զանգը։", "Не удалось подтвердить изменение. Обновите звонок перед повтором."));
+      if (error.code === "tracking_conflict") {
+        setMessage(c("A tracked promise changed. The existing review was kept.", "Հետևման ենթակա խոստումը փոխվել է։ Նախորդ արդյունքը պահպանվել է։", "Обещание изменилось. Сохранена предыдущая оценка."));
+      } else if (error.status === 409) {
+        setMessage(c("The call or rules changed. Reopen this call.", "Զանգը կամ կանոնները փոխվել են։ Վերաբացեք զանգը։", "Звонок или правила изменились. Откройте звонок заново."));
+      } else if (action === "preview") {
+        setMessage(error.status === 422 || error.status === 502
+          ? c("No verified preview is available. The saved analysis is unchanged.", "Ստուգված արդյունք չկա։ Պահպանված վերլուծությունը չի փոխվել։", "Нет подтверждённого результата для сравнения. Сохранённый анализ не изменился.")
+          : c("Preview unavailable. The saved analysis is unchanged.", "Նախադիտումը հասանելի չէ։ Պահպանված վերլուծությունը չի փոխվել։", "Предпросмотр недоступен. Сохранённый анализ не изменился."));
+      } else {
+        setMessage(c("Could not confirm the update. Refresh the call before retrying.", "Չհաջողվեց հաստատել փոփոխությունը։ Թարմացրեք զանգը։", "Не удалось подтвердить изменение. Обновите звонок перед повтором."));
+      }
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
-      active.current = null;
+      if (active.current === controller) {
+        setBusy(null);
+        active.current = null;
+      }
     }
   };
-  return (
-    <section className="detail-section concern-view" data-i18n-skip="">
-      <div className="concern-heading">
-        <h4>{c("Customer Concerns", "Հաճախորդի հարցերը", "Обращения клиента")}</h4>
-        {valid(controls) && controls.reanalyze && !confirm &&
-          <button type="button" className="secondary-button small-button" disabled={busy} onClick={() => setConfirm(true)}>
-            {c("Reanalyze concerns", "Վերավերլուծել հարցերը", "Повторить анализ обращений")}
-          </button>}
-      </div>
-      {confirm && <div className="concern-confirm">
-        <p>{c("Replace this call’s concerns using the current rules and transcript? AI usage may incur charges. The transcript and QA score stay unchanged.",
-          "Վերավերլուծե՞լ այս զանգի հարցերը գործող կանոններով։ ԱԲ-ի օգտագործումը կարող է վճարովի լինել։ Վերծանումն ու որակի գնահատականը չեն փոխվի։",
-          "Заменить оценку обращений по текущим правилам? Возможна плата за ИИ. Расшифровка и оценка качества не изменятся.")}</p>
-        <button type="button" className="secondary-button small-button" onClick={() => setConfirm(false)}>{c("Cancel", "Չեղարկել", "Отмена")}</button>
-        <button type="button" className="primary-button small-button" onClick={() => void update()}>{c("Reanalyze", "Վերավերլուծել", "Запустить")}</button>
-      </div>}
-      {(busy || message) && <p role="status">{busy ? c("Updating…", "Թարմացվում է…", "Обновление…") : message}</p>}
+  const panel = (entries: Item[]) => (
       <div className="scroll-panel concern-panel figma-concern-panel">
-        {!items.length && <p>{c("No customer concerns available.", "Հաճախորդի հարցեր չկան։", "Нет обращений клиента.")}</p>}
-        {items.map((item, index) => {
+        {!entries.length && <p>{c("No customer concerns available.", "Հաճախորդի հարցեր չկան։", "Нет обращений клиента.")}</p>}
+        {entries.map((item, index) => {
           if (!item || typeof item !== "object") return null;
           const state = stateFor(item);
           const step = tracking.find(v => v === item.followUpStatus) ?? "pending";
@@ -115,8 +136,8 @@ export function ConcernCards({ settings, locale, conversationId, controls, items
               <span className={"concern-label cc-" + state}>{copy(labels[state])}</span>
               {state === "follow_up_agreed" && <label className="concern-progress">
                 {c("Follow-up", "Հաջորդ քայլ", "Действие")}
-                {valid(controls) && controls.track
-                  ? <select disabled={busy || confirm} value={step} onChange={event => void update(index, event.target.value)}>
+                {preview === null && current?.track
+                  ? <select disabled={!!busy || !!confirm} value={step} onChange={event => void run("follow-up", index, event.target.value)}>
                       {tracking.map(option => <option key={option} value={option}>{copy(option)}</option>)}
                     </select>
                   : <strong>{copy(step)}</strong>}
@@ -126,6 +147,52 @@ export function ConcernCards({ settings, locale, conversationId, controls, items
           </article>;
         })}
       </div>
+  );
+  const savedTitle = c("Saved analysis", "Պահպանված վերլուծություն", "Сохранённый анализ");
+  const previewTitle = c("Preview · Unsaved", "Նախադիտում · Չպահպանված", "Предпросмотр · Не сохранено");
+  return (
+    <section className="detail-section concern-view" data-i18n-skip="">
+      <div className="concern-heading">
+        <h4>{c("Customer Concerns", "Հաճախորդի հարցերը", "Обращения клиента")}</h4>
+        {preview !== null
+          ? <button type="button" className="secondary-button small-button" onClick={() => setPreview(null)}>
+              {c("Close preview", "Փակել նախադիտումը", "Закрыть предпросмотр")}
+            </button>
+          : current?.reanalyze && !confirm && <div className="concern-actions">
+              {canPreview && <button type="button" className="secondary-button small-button concern-preview-button" disabled={!!busy} onClick={() => ask("preview")}>
+                {c("Preview concerns", "Նախադիտել հարցերը", "Предпросмотр обращений")}
+              </button>}
+              <button type="button" className="secondary-button small-button" disabled={!!busy} onClick={() => ask("reanalyze")}>
+                {c("Reanalyze concerns", "Վերավերլուծել հարցերը", "Повторить анализ обращений")}
+              </button>
+            </div>}
+      </div>
+      {confirm && <div className="concern-confirm">
+        <p>{confirm === "preview"
+          ? c("Compare this call using the current rules? AI usage may incur charges. The preview won’t change the saved analysis, QA score or follow-ups.",
+            "Համեմատե՞լ այս զանգի արդյունքները գործող կանոններով։ ԱԲ-ի օգտագործումը կարող է վճարովի լինել։ Նախադիտումը չի փոխի պահպանված վերլուծությունը, որակի գնահատականը կամ հաջորդ քայլերը։",
+            "Сравнить результаты по текущим правилам? Возможна плата за ИИ. Сохранённый анализ, оценка качества и дальнейшие действия не изменятся.")
+          : c("Replace this call’s concerns using the current rules and transcript? AI usage may incur charges. The transcript and QA score stay unchanged.",
+            "Վերավերլուծե՞լ այս զանգի հարցերը գործող կանոններով։ ԱԲ-ի օգտագործումը կարող է վճարովի լինել։ Վերծանումն ու որակի գնահատականը չեն փոխվի։",
+            "Заменить оценку обращений по текущим правилам? Возможна плата за ИИ. Расшифровка и оценка качества не изменятся.")}</p>
+        <button type="button" className="secondary-button small-button" onClick={() => setConfirm(null)}>{c("Cancel", "Չեղարկել", "Отмена")}</button>
+        <button type="button" className="primary-button small-button" onClick={() => void run(confirm)}>
+          {confirm === "preview" ? c("Run preview", "Սկսել նախադիտումը", "Запустить предпросмотр") : c("Reanalyze", "Վերավերլուծել", "Запустить")}
+        </button>
+      </div>}
+      {(busy || message) && <p role="status">{busy === "preview"
+        ? c("Running preview…", "Նախադիտումը պատրաստվում է…", "Подготовка предпросмотра…")
+        : busy ? c("Updating…", "Թարմացվում է…", "Обновление…") : message}</p>}
+      {preview === null ? panel(items) : <div className="concern-comparison">
+        <section aria-label={savedTitle}>
+          <h5>{savedTitle}<span>{items.length}</span></h5>
+          {panel(items)}
+        </section>
+        <section aria-label={previewTitle}>
+          <h5>{previewTitle}<span>{preview.length}</span></h5>
+          {panel(preview)}
+        </section>
+      </div>}
     </section>
   );
 }

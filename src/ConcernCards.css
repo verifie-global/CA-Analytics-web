@@ -1,4 +1,16 @@
-.concern-view { min-width: 0; }
+.concern-view { min-width: 0; display:grid; gap:.7rem; }
+.concern-view .concern-actions { display:flex; flex-wrap:wrap; gap:.45rem; }
+.concern-view .small-button { white-space:normal; line-height:1.25; max-width:100%; overflow-wrap:anywhere; }
+.concern-view .concern-preview-button { color:var(--blue-ink); border-color:#c5daf8; background:#f3f8ff; }
+.concern-view .concern-preview-button:hover { background:#e7f1ff; }
+.concern-view .concern-comparison { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr)); gap:.85rem; }
+.concern-view .concern-comparison section { min-width:0; }
+.concern-view .concern-comparison h5 { display:flex; align-items:center; gap:.5rem; margin:0 0 .4rem; color:var(--muted); font-size:.85rem; font-weight:600; }
+.concern-view .concern-comparison h5 span { padding:.15rem .45rem; border-radius:6px; background:#edf2f8; }
+.concern-view .concern-comparison section:last-child h5 { color:var(--blue-ink); }
+.concern-view .concern-comparison section:first-child .figma-concern-panel { background:#f2f5f9; }
+.concern-view .concern-comparison .figma-concern-panel { padding:.55rem; }
+.concern-view .concern-comparison .figma-concern-card dl div { grid-template-columns:minmax(0,1fr); gap:.1rem; }
 .concern-view .concern-heading, .concern-view .concern-outcome,
 .concern-view .concern-progress { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
 .concern-view .concern-heading, .concern-view .concern-outcome { justify-content:space-between; }
