@@ -37,6 +37,14 @@
 .user-directory th:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
 .user-directory tbody tr { border-bottom: 1px solid var(--line); }
 .user-directory th.user-identity { width: 26%; min-width: 12rem; }
+.user-directory th.user-groups { width: 14%; min-width: 6rem; }
+.user-directory td.user-groups, .user-modal .group-picker span { overflow-wrap: anywhere; }
+.user-modal .group-picker .agent-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  max-height: 10rem;
+}
+.user-modal .group-picker label { cursor: pointer; }
+.user-modal .group-picker input { flex: none; }
 .user-directory th.user-agents { width: 15%; min-width: 7.2rem; }
 .user-directory th.user-controls { width: 1%; text-align: center; }
 .user-directory tbody tr:hover { background: var(--bg-page); }

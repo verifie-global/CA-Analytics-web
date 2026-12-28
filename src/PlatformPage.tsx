@@ -156,7 +156,7 @@ export function InvitationPage({ token, baseUrl }: { token: string; baseUrl: str
     <div className="pa-tag">SatisfAI</div>
     <h1>{t("Company invitation","Ընկերության հրավեր","Приглашение в компанию")}</h1>
     {result ? <><p>{t("Your account is ready.","Ձեր հաշիվը պատրաստ է։","Аккаунт готов.")}</p>
-      <p>Company ID <b>{result.companyId}</b> · {result.email}</p><a href="/">{t("Sign in","Մուտք","Войти")}</a></> :
+      <p>Company ID <b>{result.companyId}</b> · {result.email}</p><a href={`/?signIn=${result.companyId}`}>{t("Sign in","Մուտք","Войти")}</a></> :
       <form onSubmit={submit}>
         <label>{t("Full name (optional)","Անուն և ազգանուն (ըստ ցանկության)","Имя и фамилия (необязательно)")}<input name="fullName" maxLength={200} autoComplete="name"/></label>
         <label>{t("New password · 12+ characters","Նոր գաղտնաբառ · առնվազն 12 նիշ","Новый пароль · от 12 символов")}<input type="password" name="password" required minLength={12} maxLength={256} autoComplete="new-password"/></label>

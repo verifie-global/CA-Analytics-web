@@ -396,19 +396,21 @@ export type CompanyUser = {
 export type CompanyUserResponse = CompanyUser;
 
 export type CompanyUserInput = {
-  name: string;
+  fullName: string;
   email: string;
-  role: "Admin" | "User";
-  password?: string;
   preferredLocale?: LocaleCode;
+  groupIds?: string[];
 };
 
 export type CreateCompanyUserRequest = CompanyUserInput & { password: string };
 
 export type UpdateCompanyUserRequest = Pick<
   CompanyUserInput,
-  "name" | "role" | "preferredLocale"
->;
+  "fullName" | "preferredLocale"
+> & (
+  | { groupIds: string[]; previousGroupIds: string[] }
+  | { groupIds?: never; previousGroupIds?: never }
+);
 
 // A list response deliberately excludes provider identifiers, private contacts and transfer details.
 export type VoiceCallSummary = {

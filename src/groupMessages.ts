@@ -6,6 +6,32 @@ const messages = {
   add: ["Create group", "Ստեղծել խումբ", "Создать группу"],
   load: ["Loading access groups…", "Բեռնվում են խմբերը…", "Загрузка групп…"],
   empty: ["No access groups yet.", "Դեռ խմբեր չկան։", "Групп пока нет."],
+  accountOnly: ["Account only", "Միայն հաշիվը", "Только профиль"],
+  accountOnlyHelp: [
+    "Without an access group, this user can only manage their account.",
+    "Առանց մուտքի խմբի օգտատերը կարող է կառավարել միայն իր հաշիվը։",
+    "Без группы доступа пользователю доступен только его профиль.",
+  ],
+  userAccess: [
+    "Access groups determine which pages users can open. To view calls, users also need assigned agents.",
+    "Մուտքի խմբերը որոշում են, թե որ էջերը կարող են բացել օգտատերերը։ Զանգերը տեսնելու համար անհրաժեշտ են նաև կցված օպերատորներ։",
+    "Группы доступа определяют, какие страницы можно открывать. Для просмотра звонков также нужно назначить операторов.",
+  ],
+  groupLoadError: [
+    "Could not load access groups. Reload before assigning access.",
+    "Չհաջողվեց բեռնել մուտքի խմբերը։ Մինչև մուտքի իրավունք տալը թարմացրեք ցուցակը։",
+    "Не удалось загрузить группы доступа. Обновите список перед назначением прав.",
+  ],
+  membershipConflict: [
+    "Group membership changed. Reload the groups and review the current selection before saving.",
+    "Խմբերի անդամակցությունը փոխվել է։ Թարմացրեք խմբերը և ստուգեք ընտրությունը նախքան պահպանելը։",
+    "Состав групп изменился. Обновите группы и проверьте выбор перед сохранением.",
+  ],
+  agentSaveError: [
+    "The user was saved, but the agent assignments could not be saved. Edit the user to retry.",
+    "Օգտատերը պահպանվել է, սակայն օպերատորները չեն կցվել։ Կրկին փորձելու համար խմբագրեք օգտատիրոջ տվյալները։",
+    "Пользователь сохранён, но назначить операторов не удалось. Откройте пользователя для редактирования и повторите попытку.",
+  ],
   saved: ["Group saved.", "Խումբը պահպանված է։", "Группа сохранена."],
   removed: ["Group deleted.", "Խումբը ջնջված է։", "Группа удалена."],
   save: ["Save group", "Պահպանել խումբը", "Сохранить группу"],

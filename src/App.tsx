@@ -18,6 +18,7 @@ import {
   ReactNode,
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -136,6 +137,13 @@ export type AppRoute =
   | "account"
   | "dataset-studio"
   | "processing-settings";
+
+// Keep the existing Surveys landing page for users without Calls access.
+const landingPages: AppRoute[] = [
+  "overview", "surveys", "reports", "agent-studio", "qa-profile", "workflow-automations",
+  "voice-connectors", "text-connector-poc", "user-management", "access-groups",
+];
+
 type AppNavKey =
   | "platform"
   | "billing"
@@ -1729,7 +1737,11 @@ function App() {
   const [currentRoute, setCurrentRoute] = useState<AppRoute>(() =>
     getRouteFromPath(window.location.pathname, window.location.hash),
   );
+  // The person who opened an activation link may already have another account signed in.
+  const inviteCompanyId = window.location.pathname === "/"
+    ? window.location.search.match(/^\?signIn=([1-9]\d*)$/)?.[1] : undefined;
   const [sessionSettings, setSettings] = useState<AppSettings>(() => {
+    if (inviteCompanyId) return { ...defaultSettings, companyId: inviteCompanyId };
     const saved = localStorage.getItem(STORAGE_KEY);
     if (!saved) return defaultSettings;
 
@@ -1851,6 +1863,10 @@ function App() {
     "dataset-studio": canSeeCalls && read("audio") && read("annotations"), "agent-studio": canManageStudio,
     "processing-settings": canManageProcessing, "demo-call": productAccess?.analytics !== false && write("demoCalls"), account: true,
   };
+  const landingPage = landingPages.find(route => routeAllowed[route]) ?? "account";
+  const loadingProducts = needsProducts && productAccess === undefined;
+  const resolveLanding = isAuthorized && !canSeeCalls && currentRoute === "dashboard" &&
+    window.location.pathname === "/" && !window.location.search && !window.location.hash;
   const [isCallDialogOpen, setIsCallDialogOpen] = useState(false);
   const [uploadSubmitting, setUploadSubmitting] = useState(false);
   const [copiedSection, setCopiedSection] = useState<string>("");
@@ -1927,7 +1943,7 @@ function App() {
     else go();
   };
 
-  const changeRoute = (route: AppRoute) => {
+  const changeRoute = useCallback((route: AppRoute, replace = false) => {
     const nextPath =
       route === "billing" ? "/billing" :
       route === "platform" ? "/admin/platform" :
@@ -1961,22 +1977,21 @@ function App() {
             : route === "reports"
               ? "/reports"
             : "/";
-    window.history.pushState({}, "", nextPath);
+    if (replace) window.history.replaceState({}, "", nextPath);
+    else window.history.pushState({}, "", nextPath);
     setCurrentRoute(route);
-  };
+  }, []);
 
   useEffect(() => {
-    if (isAuthorized && !canSeeCalls && routeAllowed.surveys && currentRoute === "dashboard" &&
-        window.location.pathname === "/" && !window.location.search && !window.location.hash) {
-      window.history.replaceState({}, "", "/surveys");
-      setCurrentRoute("surveys");
+    if (resolveLanding && !loadingProducts) changeRoute(landingPage, true);
+  }, [resolveLanding, loadingProducts, landingPage, changeRoute]);
+
+  useEffect(() => {
+    if (!inviteCompanyId) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...sessionSettings, permissions: undefined, addOnAccess: undefined }));
     }
-  }, [isAuthorized, canSeeCalls, routeAllowed.surveys, currentRoute]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...sessionSettings, permissions: undefined, addOnAccess: undefined }));
     setDraftSettings(sessionSettings);
-  }, [sessionSettings]);
+  }, [sessionSettings, inviteCompanyId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2540,7 +2555,8 @@ function App() {
       setNeedCode(false);
       setLoginPassword("");
       setIsAuthorized(true);
-      if (permits(authorizedSettings, "calls")) changeRoute("overview");
+      if (permits(authorizedSettings, "calls")) changeRoute("overview", !!inviteCompanyId);
+      else if (inviteCompanyId) window.history.replaceState({}, "", "/");
       setStatusMessage(
         authorizedSettings.companyName
           ? t("Authorization successful for {{company}}. Loading dashboard...", {
@@ -3355,6 +3371,7 @@ function App() {
     setQaRecalculating(false);
     setQaRecalculateError("");
     alertSeek.current = null;
+    window.history.replaceState({}, "", "/");
     setCurrentRoute("dashboard");
     setStatusMessage("You have been logged out.");
     setUploadState(createCallUploadDraft(generateConversationId()));
@@ -3409,6 +3426,7 @@ function App() {
     setUploadValidationMessage("");
     setUploadErrorMessage("");
     alertSeek.current = null;
+    window.history.replaceState({}, "", "/");
     setCurrentRoute("dashboard");
     setErrorMessage("Your session expired. Please sign in again.");
     setStatusMessage("Authorization required.");
@@ -3725,7 +3743,7 @@ function App() {
     return <DemoCallPage />;
   }
 
-  if (!isAuthorized && restoringSession) {
+  if ((!isAuthorized && restoringSession) || resolveLanding) {
     return <PageLoader fullScreen label={t("Loading...")} />;
   }
 
@@ -4147,11 +4165,13 @@ function App() {
           <PlatformPage key={String(settings.userId)} settings={settings} locale={locale}
             access={platformAccess} onUnauthorized={handleUnauthorizedSession} />
         ) : !routeAllowed[currentRoute] ? (
-          needsProducts && productAccess===undefined ? <PageLoader label={t("Loading...")} /> :
+          loadingProducts ? <PageLoader label={t("Loading...")} /> :
           <section className="panel permission-denied" role="alert">
             <h1>{t("Permission denied")}</h1>
             {currentRoute === "billing" && customerCompany && <p>{billingHelp(locale)}</p>}
-            {canSeeCalls && <button type="button" onClick={() => navigateTo("overview")}>{t("Return to dashboard")}</button>}
+            <button type="button" onClick={() => navigateTo(landingPage)}>
+              {t(canSeeCalls ? "Return to dashboard" : landingPage === "account" ? "Open account settings" : "Open workspace")}
+            </button>
           </section>
         ) : currentRoute === "overview" ? (
           <DashboardPage key={JSON.stringify([settings.baseUrl, settings.companyId, settings.userId, settings.permissions, modules])}
@@ -4200,7 +4220,14 @@ function App() {
               <button type="button" onClick={() => navigateTo("overview")}>Return to dashboard</button>
             </section>
           ) : (
-            <>{productAccess && productAccess.status !== "legacy" && <ProductNotice value={productAccess} locale={locale}/>}
+            <>{landingPage === "account" && !loadingProducts && productAccess !== null && (
+              <section className="account-page account-card" role="status">
+                <h3>{t("Account access only")}</h3>
+                <p>{t("Ask your administrator to add you to an access group for the pages you need.")}</p>
+                <a href="/">{t("Check access again")}</a>
+              </section>
+            )}
+            {productAccess && productAccess.status !== "legacy" && <ProductNotice value={productAccess} locale={locale}/>}
             {customerCompany && <div className="pa">
               {canViewBilling
                 ? <button type="button" onClick={() => navigateTo("billing")}>{billingTitle(locale)} →</button>

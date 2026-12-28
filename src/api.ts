@@ -60,7 +60,7 @@ import type {
   WorkflowTestResult,
   CompanyAgent,
   CompanyUser,
-  CompanyUserInput,
+  CreateCompanyUserRequest,
   VoiceConnectorAccount,
   VoiceConnectorAuditEvent,
   VoiceConnectorCatalogItem,
@@ -3104,8 +3104,8 @@ const normalizeCompanyUser = (value: unknown): CompanyUser => {
     isActive:
       readBoolean(record, "isActive", "active") ?? status?.toLowerCase() !== "inactive",
     assignedAgents: asArray(
-      record.assignedAgents ?? record.agents ?? record.agentAssignments,
-    ).map(normalizeAgent),
+      record.assignedAgents ?? record.agents ?? record.agentAssignments ?? record.agentIds,
+    ).map(agent => typeof agent === "number" ? { id: agent, name: `#${agent}` } : normalizeAgent(agent)),
     createdUtc: readString(record, "createdUtc", "createdAtUtc", "createdAt") ?? null,
     lastLoginUtc:
       readString(record, "lastLoginUtc", "lastLoginAtUtc", "lastLoginAt") ?? null,
@@ -3133,7 +3133,7 @@ export async function fetchCompanyAgents(settings: AppSettings) {
   return asArray(record.items ?? record.agents ?? payload).map(normalizeAgent);
 }
 
-export async function createCompanyUser(settings: AppSettings, input: CompanyUserInput) {
+export async function createCompanyUser(settings: AppSettings, input: CreateCompanyUserRequest) {
   const payload = await request<unknown>(settings, `/api/companies/${settings.companyId}/users`, {
     method: "POST",
     headers: jsonHeaders(),

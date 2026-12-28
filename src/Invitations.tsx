@@ -2,11 +2,13 @@ import {useEffect,useState} from "react";
 import {request} from "./api";
 import type {AppSettings} from "./types";
 import {useI18n} from "./i18n";
+import {groupMessages} from "./groupMessages";
 
 type Person={email:string;fullName:string};
 type Row=Person & {id:string;state:string;groupName:string;created:string;accepted?:string;expires:string;requested:boolean;inviter:string;history:string};
 type Directory={rows:Row[];groups:{id:string;name:string}[];company:string;domains:string};
 type Props={settings:AppSettings;composing:boolean;close:(sent:boolean)=>void};
+const accountOnly = "account-only";
 export function Invitations({settings,composing,close}:Props){
   const {locale}=useI18n();
   const t=(en:string,hy:string,ru:string)=>locale==="hy"?hy:locale==="ru"?ru:en;
@@ -39,10 +41,12 @@ export function Invitations({settings,composing,close}:Props){
   useEffect(()=>{if(composing){status("");mode(false);people([]);set(d=>({...d,fullName:"",email:"",note:"",groupId:"",requireMfa:false,hours:72}))}},[composing]);
   const post=<T,>(suffix:string,input:unknown)=>request<T>(settings,path+suffix,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
   const targets=bulk?list:[{email:draft.email,fullName:draft.fullName}];
+  const canIssue = !busy && !!data && targets.length > 0 &&
+    (draft.groupId === accountOnly || data.groups.some(group => group.id === draft.groupId));
   async function issue(test:boolean){
-    if(busy||!targets.length)return;
+    if(!canIssue)return;
     wait(true);status("");count(0);
-    const payload=(p:Person)=>({...draft,...p,groupId:draft.groupId||null});
+    const payload=(p:Person)=>({...draft,...p,groupId:draft.groupId === accountOnly ? null : draft.groupId});
     try{
       if(test){view(await post<{subject:string;html:string}>("/issue/preview",payload(targets[0])));return}
       const failed:string[]=[];
@@ -67,6 +71,9 @@ export function Invitations({settings,composing,close}:Props){
   const fmt=(value:string)=>new Date(value).toLocaleString(locale,{dateStyle:"medium",timeStyle:"short"});
   const labels:Record<string,string>={pending:t("Pending","Սպասող","Ожидает"),accepted:t("Accepted","Ընդունված","Принято"),revoked:t("Revoked","Չեղարկված","Отозвано"),failed:t("Delivery failed","Առաքումը ձախողվեց","Ошибка доставки"),expired:t("Expired","Ժամկետանց","Истекло")};
   const group=t("Access group","Մուտքի խումբ","Группа доступа"),expiry=t("Expires","Վավեր է մինչև","Срок действия");
+  const noGroups = data?.groups.length === 0;
+  const explainAccess = noGroups || draft.groupId === accountOnly;
+  const {text} = groupMessages(locale);
   const notice=message&&<div role="status" className="iv-notice">{message}</div>;
   return <div className="iv" data-i18n-skip>
     {!composing&&<>{notice}
@@ -107,8 +114,22 @@ export function Invitations({settings,composing,close}:Props){
           <label>{t("Full name","Անուն ազգանուն","Имя и фамилия")}<input required maxLength={200} value={draft.fullName} onChange={e=>set({...draft,fullName:e.target.value})}/></label>
           <label>{t("Email","Էլ. հասցե","Эл. почта")}<input type="email" required maxLength={254} value={draft.email} onChange={e=>set({...draft,email:e.target.value})}/></label></>}
           {data?.domains&&<small className="wide">{t("Allowed domains","Թույլատրելի տիրույթներ","Разрешённые домены")} · {data.domains}</small>}
-          <label>{group}<select value={draft.groupId} onChange={e=>set({...draft,groupId:e.target.value})}><option value="">{t("No group","Առանց խմբի","Без группы")}</option>{data?.groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
+          <label>{group}
+            <select required value={draft.groupId} aria-describedby={explainAccess ? "iv-group-help" : undefined}
+              onChange={e=>set({...draft,groupId:e.target.value})}>
+              <option value="" disabled>{t("Choose access","Ընտրեք մուտքի իրավունքը","Выберите доступ")}</option>
+              {data?.groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}
+              <option value={accountOnly}>{t("No group · Account only","Առանց խմբի · Միայն հաշիվը","Без группы · Только профиль")}</option>
+            </select>
+          </label>
           <label>{t("Language","Լեզու","Язык")}<select value={draft.locale} onChange={e=>set({...draft,locale:e.target.value})}><option value="en">English</option><option value="hy">Հայերեն</option><option value="ru">Русский</option></select></label>
+          {explainAccess && <small id="iv-group-help" className="wide" role="status">
+            {noGroups && text("empty") + " "}
+            {t("Without a group, invitees can only manage their account. After activation, add them to a group under",
+              "Առանց խմբի հրավիրված օգտատերերը կարող են կառավարել միայն իրենց հաշիվը։ Ակտիվացումից հետո նրանց ավելացրեք խմբում՝",
+              "Без группы приглашённым доступен только их профиль. После активации добавьте их в группу в разделе")}
+            {" "}{text("management")} → {text("title")}
+          </small>}
           <label>{expiry}<select value={draft.hours} onChange={e=>set({...draft,hours:Number(e.target.value)})}>{[24,48,72,168].map(n=><option key={n} value={n}>{n} {t("hours","ժամ","ч.")}</option>)}</select></label>
           <label className="iv-check"><input type="checkbox" checked={draft.requireMfa} onChange={e=>set({...draft,requireMfa:e.target.checked})}/>{t("Require MFA","Պարտադիր MFA","Обязательная MFA")}</label>
           <label className="wide">{t("Personal message (optional)","Անձնական ուղերձ (ըստ ցանկության)","Сообщение (необязательно)")}<textarea maxLength={500} rows={2} value={draft.note} onChange={e=>set({...draft,note:e.target.value})}/></label>
@@ -117,8 +138,8 @@ export function Invitations({settings,composing,close}:Props){
         {preview&&<><b>{preview.subject}</b><iframe sandbox="" title={preview.subject} srcDoc={preview.html}/></>}
         <div className="iv-line iv-footer">
           <button type="button" className="secondary-button" disabled={busy} onClick={()=>close(false)}>{t("Cancel","Չեղարկել","Отмена")}</button>
-          <button type="button" className="secondary-button" disabled={busy||!data||!targets.length} onClick={e=>{if(e.currentTarget.form?.reportValidity())void issue(true)}}>{t("Preview email","Նախադիտել","Предпросмотр")}</button>
-        <button disabled={busy||!data||!targets.length}>{busy?progress+" / "+targets.length:t("Send invitation","Ուղարկել հրավեր","Пригласить")+(bulk?" · "+targets.length:"")}</button></div>
+          <button type="button" className="secondary-button" disabled={!canIssue} onClick={e=>{if(e.currentTarget.form?.reportValidity())void issue(true)}}>{t("Preview email","Նախադիտել","Предпросмотр")}</button>
+        <button disabled={!canIssue}>{busy?progress+" / "+targets.length:t("Send invitation","Ուղարկել հրավեր","Пригласить")+(bulk?" · "+targets.length:"")}</button></div>
       </form>
     </section></div>}
   </div>

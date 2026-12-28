@@ -20,7 +20,15 @@ it("previews without sending and submits the group and MFA once",async()=>{
   await screen.findByText("Support");
   fireEvent.change(screen.getByLabelText("Full name"),{target:{value:"Anna Test"}});
   fireEvent.change(screen.getByLabelText("Email"),{target:{value:"anna@example.org"}});
+  const send = screen.getByRole("button",{name:"Send invitation"}) as HTMLButtonElement;
+  expect(send.disabled).toBe(true);
+  fireEvent.submit(send.form!);
+  expect(calls.mock.calls.some(([url])=>String(url).includes("/issue/"))).toBe(false);
+  const accountOnly = screen.getByRole("option",{name:"No group · Account only"}) as HTMLOptionElement;
+  fireEvent.change(screen.getByLabelText(/Access group/),{target:{value:accountOnly.value}});
+  expect(screen.getByText(/User Management → Access groups/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText(/Access group/),{target:{value:"abc"}});
+  expect(screen.queryByText(/User Management → Access groups/)).toBeNull();
   fireEvent.click(screen.getByLabelText("Require MFA"));
   fireEvent.click(screen.getByText("Preview email"));
   await screen.findByText("Your invitation");
@@ -30,6 +38,37 @@ it("previews without sending and submits the group and MFA once",async()=>{
   await waitFor(()=>expect(close).toHaveBeenCalledWith(true));
   expect(sent()).toHaveLength(1);
   expect(JSON.parse(String(sent()[0][1]?.body))).toMatchObject({groupId:"abc",hours:72,requireMfa:true});
+});
+
+it("requires an explicit account-only choice for a batch when there are no groups",async()=>{
+  const people = [{email:"anna@example.org",fullName:"Anna Test"},{email:"bob@example.org",fullName:"Bob Test"}];
+  const calls=vi.fn(async(input:RequestInfo|URL,_init?:RequestInit)=>{
+    if(String(input).endsWith("/import"))return Response.json(people);
+    if(String(input).endsWith("/preview"))return Response.json({subject:"Your invitation",html:"<b>Test</b>"});
+    if(String(input).endsWith("/send"))return Response.json({id:"sample"});
+    return Response.json({company:"Example",groups:[],rows:[]});
+  });
+  vi.stubGlobal("fetch",calls);
+  const settings={companyId:"2",baseUrl:"https://example.test",apiToken:"",accessToken:"synthetic"};
+  const close=vi.fn();
+  render(<I18nProvider><Invitations settings={settings} composing close={close}/></I18nProvider>);
+  const help=await screen.findByText(/No access groups yet/);
+  expect(help.textContent).toContain("User Management → Access groups");
+  fireEvent.click(screen.getByText("Excel / CSV"));
+  fireEvent.change(screen.getByLabelText(/512 KB/),{target:{files:[new File([""],"people.csv")]}});
+  const send=await screen.findByRole("button",{name:"Send invitation · 2"}) as HTMLButtonElement;
+  expect(send.disabled).toBe(true);
+  const accountOnly = screen.getByRole("option",{name:"No group · Account only"}) as HTMLOptionElement;
+  fireEvent.change(screen.getByLabelText(/Access group/),{target:{value:accountOnly.value}});
+  fireEvent.click(screen.getByText("Preview email"));
+  await screen.findByText("Your invitation");
+  fireEvent.click(send);
+  await waitFor(()=>expect(close).toHaveBeenCalledWith(true));
+  const issued=calls.mock.calls.filter(([url])=>String(url).includes("/issue/"));
+  expect(issued.map(([url,init])=>{
+    const {email,groupId}=JSON.parse(String(init?.body));
+    return [String(url).split("/").pop(),email,groupId];
+  })).toEqual([["preview",people[0].email,null],["send",people[0].email,null],["send",people[1].email,null]]);
 });
 
 it("dismisses invitations with Close, Cancel or Escape without sending",async()=>{

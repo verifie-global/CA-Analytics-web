@@ -2,6 +2,7 @@
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "./App";
+import { InvitationActivation } from "./InvitationActivation";
 import { I18nProvider } from "./i18n";
 import { parsePermissions, permits } from "./permissions";
 
@@ -37,6 +38,8 @@ function mount(route: string, role: "User" | "Admin", permissions: Record<string
     const body = options?.body ? JSON.parse(String(options.body)) : undefined;
     requests.push({ path: path + url.search, method, body });
     if (path === "/api/auth/me") return Response.json({ companyId: 8, userId: 3, userRole: role, permissions });
+    if (path === "/api/auth/mfa") return Response.json({ enabled: false });
+    if (path === "/api/companies/8/products") return Response.json({ analytics: true, voice: true, status: "legacy" });
     if (path === "/api/companies/8/invitations") return Response.json({company:"Example",groups:[],rows:[]});
     if (path.startsWith(root)) {
       if (method === "DELETE") return new Response(null, { status: 204 });
@@ -76,12 +79,81 @@ it("lands a survey-only user on drafts at the site root", async () => {
   expect(window.location.pathname).toBe("/surveys");
 });
 
+it("restores the first available page without requesting restricted Calls data", async () => {
+  const requests = mount("/", "User", { reports: "read" });
+  await screen.findByRole("heading", { name: "Call summary" });
+  expect(window.location.pathname).toBe("/reports");
+  expect(requests.some(row => row.path.includes("/calls"))).toBe(false);
+});
+
+it("shows how to get access on Account when no workspace page is available", async () => {
+  const requests = mount("/", "User");
+  await screen.findByRole("heading", { name: "Account" });
+  expect(window.location.pathname).toBe("/account");
+  expect(screen.getByText(/ask your administrator to add you to an access group/i)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Check access again" }).getAttribute("href")).toBe("/");
+  expect(screen.queryByText("Permission denied")).toBeNull();
+  expect(requests.filter(row => row.path.startsWith("/api/companies/")).map(row => row.path))
+    .toEqual(["/api/companies/8/products"]);
+});
+
+it("keeps explicit call links protected instead of redirecting them to another workspace page", async () => {
+  const requests = mount("/?conversationId=private", "User", { reports: "read" });
+  await screen.findByRole("heading", { name: "Permission denied" });
+  expect(window.location.search).toBe("?conversationId=private");
+  fireEvent.click(screen.getByRole("button", { name: "Open workspace" }));
+  await screen.findByRole("heading", { name: "Call summary" });
+  expect(window.location.pathname).toBe("/reports");
+  expect(requests.some(row => row.path.includes("/calls"))).toBe(false);
+});
+
+it("signs in as the invitee even when an administrator's session is saved in the browser", async () => {
+  const key = "ca-analytics-settings";
+  const saved = JSON.stringify({ companyId: "8", userId: 3, userRole: "Admin",
+    apiToken: "", accessToken: "previous", baseUrl: "https://example.test" });
+  localStorage.setItem(key, saved);
+  const email = "new@example.test";
+  const identities: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input)).pathname;
+    if (path === "/api/join/open") return Response.json({ company: "Example", email, locale: "en" });
+    if (path === "/api/join/accept") return Response.json({ companyId: 1, email });
+    if (path === "/api/auth/login") return Response.json({ accessToken: "new", companyId: 1 });
+    if (path === "/api/auth/me") {
+      identities.push(new Headers(init?.headers).get("Authorization") ?? "");
+      return Response.json({ companyId: 1, id: 42, role: "User", permissions: {} });
+    }
+    if (path === "/api/auth/mfa") return Response.json({ enabled: false });
+    return Response.json({});
+  }));
+  const activation = render(<InvitationActivation token={"x".repeat(43)} />);
+  const password = "test-pass-1234";
+  fireEvent.change(await screen.findByLabelText(/Create password/), { target: { value: password } });
+  fireEvent.click(screen.getByRole("button", { name: /Activate account/ }));
+  const link = await screen.findByRole("link", { name: /Sign in/ });
+  window.history.replaceState({}, "", link.getAttribute("href")!);
+  activation.unmount();
+  render(<I18nProvider><App /></I18nProvider>);
+  const signIn = await screen.findByRole("button", { name: "Sign in" });
+  expect(identities).toEqual([]);
+  expect(localStorage.getItem(key)).toBe(saved);
+  expect((screen.getByLabelText("Company ID") as HTMLInputElement).value).toBe("1");
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: email } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: password } });
+  fireEvent.click(signIn);
+  await screen.findByRole("heading", { name: "Account" });
+  expect(identities).toEqual(["Bearer new"]);
+  expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ companyId: "1", accessToken: "new" });
+  expect(window.location.search).toBe("");
+  expect(screen.queryByText("Permission denied")).toBeNull();
+});
+
 it("opens surveys without call access and scopes reads to the authenticated company", async () => {
   const requests = mount("/calls", "User", { surveys: "read" });
   const nav = within(await screen.findByRole("navigation"));
   fireEvent.click(await nav.findByRole("button", { name: "Surveys" }));
   expect(window.location.pathname).toBe("/surveys");
-  await screen.findByText("No drafts yet");
+  await screen.findByRole("heading", { name: "No active surveys yet" });
   expect(screen.queryByRole("button", { name: "New survey" })).toBeNull();
   const reads = requests.filter(row => row.path.includes("/surveys"));
   expect(reads.length).toBeGreaterThan(0);
@@ -183,7 +255,7 @@ it("keeps both management routes under one menu item and supports keyboard navig
 
 it("lets a groups-only delegate inspect a group without retrieving users or changing grants", async () => {
   const requests = mount("/", "User", { "users.groups": "read" });
-  fireEvent.click(await screen.findByRole("button", { name: "User Management" }));
+  expect((await screen.findByRole("button", { name: "User Management" })).getAttribute("aria-current")).toBe("page");
   fireEvent.click(await screen.findByRole("button", { name: "View group" }));
   expect(window.location.pathname).toBe("/admin/access-groups");
   expect(screen.queryByRole("tab", { name: "Users" })).toBeNull();

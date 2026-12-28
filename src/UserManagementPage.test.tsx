@@ -1,24 +1,41 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { I18nProvider } from "./i18n";
 import { UserManagementPage } from "./UserManagementPage";
 
 const users = [
   { id: 1, email: "admin@example.test", role: "Admin", isActive: true },
-  { id: 2, name: "Alex Smith", email: "alex@example.test", role: "User", isActive: true },
+  { id: 2, fullName: "Alex Smith", email: "alex@example.test", role: "User", isActive: true, agentIds: [42] },
   { id: 3, name: "Pat Jones", email: "pat@example.test", role: "User", isActive: false },
 ];
 
-async function mount(grant?: "read" | "write") {
+const groups = [
+  { id: "g1", name: "Reviewers", userIds: [2] },
+  { id: "g2", name: "Support", userIds: [] },
+];
+
+async function mount(grant?: "read" | "write", options: { readGroups?: boolean; failGroups?: boolean; conflict?: boolean } = {}) {
   const settings = {
     companyId: "8", baseUrl: "https://example.test", accessToken: "synthetic", apiToken: "",
-    userId: grant ? 2 : 1, userRole: grant ? "User" : "Admin", permissions: grant ? { users: grant } : undefined,
+    userId: grant ? 2 : 1, userRole: grant ? "User" : "Admin",
+    permissions: grant ? { users: grant, ...(options.readGroups && { "users.groups": "read" as const }) } : undefined,
   };
-  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) =>
-    Response.json(String(input).endsWith("/users") ? users : [{ id: 42, name: "Anna", externalId: "ext-42" }])));
+  const writes: { path: string; method: string; body: unknown }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input)).pathname;
+    if (init?.method && init.method !== "GET") {
+      writes.push({ path, method: init.method, body: JSON.parse(String(init.body)) });
+      if (options.conflict) return Response.json({}, { status: 409 });
+      return init.method === "POST" ? Response.json({ id: 4 }) : new Response(null, {status: 204});
+    }
+    if (path.endsWith("/access-groups")) return options.failGroups ? Response.json({}, {status: 500}) :
+      Response.json({ components: ["calls"], users, groups });
+    return Response.json(path.endsWith("/users") ? users : [{ id: 42, name: "Anna", externalId: "ext-42" }]);
+  }));
   render(<I18nProvider><UserManagementPage settings={settings} onUnauthorized={vi.fn()} /></I18nProvider>);
   await screen.findByText("Alex Smith");
+  return writes;
 }
 
 const row = (name: RegExp) => within(screen.getByRole("row", { name }));
@@ -73,4 +90,111 @@ it("requests only directory fields and makes them available for assignment", asy
   ]);
   fireEvent.click(row(/Alex Smith/).getByRole("button", { name: "Edit" }));
   expect(screen.getByRole("checkbox", { name: /Anna.*ext-42/ })).toBeTruthy();
+});
+
+function createUser() {
+  fireEvent.click(screen.getByRole("button", { name: "Create user" }));
+  const editor = within(screen.getByRole("dialog"));
+  fireEvent.change(editor.getByLabelText("Name"), { target: { value: "New User" } });
+  fireEvent.change(editor.getByLabelText("Email"), { target: { value: "new@example.test" } });
+  fireEvent.change(editor.getByLabelText(/Password/), { target: { value: "test-password" } });
+  return editor;
+}
+
+async function save() {
+  fireEvent.click(screen.getByRole("button", { name: "Save user" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+}
+
+it("creates a user with multiple group memberships and assigns agents separately", async () => {
+  const writes = await mount();
+  expect(screen.queryByRole("columnheader", { name: "Role" })).toBeNull();
+  expect(screen.getByRole("columnheader", { name: "Access groups" })).toBeTruthy();
+  expect(row(/Pat Jones/).getByText("Account only")).toBeTruthy();
+  const editor = createUser();
+  expect(editor.queryByLabelText("Role")).toBeNull();
+  expect(editor.getByText(/only manage their account/)).toBeTruthy();
+  fireEvent.click(editor.getByRole("checkbox", { name: "Reviewers" }));
+  fireEvent.click(editor.getByRole("checkbox", { name: "Support" }));
+  fireEvent.click(editor.getByRole("checkbox", { name: /Anna/ }));
+  expect(editor.queryByText(/only manage their account/)).toBeNull();
+  await save();
+  expect(writes).toEqual([
+    { path: "/api/companies/8/users", method: "POST", body: {
+      fullName: "New User", email: "new@example.test", password: "test-password",
+      preferredLocale: "en", groupIds: ["g1", "g2"],
+    } },
+    { path: "/api/companies/8/users/4/agents", method: "PUT", body: { agentIds: [42] } },
+  ]);
+});
+
+it.each([
+  { toggle: "Support", next: ["g1", "g2"] },
+  { toggle: "Reviewers", next: [] },
+])("edits memberships by toggling $toggle without replacing agent assignments", async ({toggle, next}) => {
+  const writes = await mount();
+  const alex = row(/Alex Smith/);
+  expect(alex.getByText("Reviewers")).toBeTruthy();
+  expect(alex.getByText("Anna")).toBeTruthy();
+  fireEvent.click(alex.getByRole("button", { name: "Edit" }));
+  expect(screen.queryByLabelText("Role")).toBeNull();
+  expect(screen.getByRole("checkbox", { name: "Reviewers", checked: true })).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: /Anna/, checked: true })).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: toggle }));
+  if (!next.length) expect(screen.getByText(/only manage their account/)).toBeTruthy();
+  await save();
+  expect(writes).toEqual([{ path: "/api/companies/8/users/2", method: "PUT", body: {
+    fullName: "Alex Smith", preferredLocale: "en", groupIds: next, previousGroupIds: ["g1"],
+  } }]);
+});
+
+it("preserves unchanged memberships and administrator privileges on profile edits", async () => {
+  const writes = await mount();
+  fireEvent.click(row(/admin@example/).getByRole("button", { name: "Edit" }));
+  expect(screen.queryByLabelText("Role")).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Owner" } });
+  await save();
+  await screen.findByText("Alex Smith");
+  fireEvent.click(row(/Alex Smith/).getByRole("button", { name: "Edit" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Alex Jones" } });
+  await save();
+  expect(writes.map(write => write.body)).toEqual([
+    { fullName: "Owner", preferredLocale: "en" }, { fullName: "Alex Jones", preferredLocale: "en" },
+  ]);
+});
+
+it.each([false, true])("never writes grants or agent assignments as a delegate with group visibility %s", async readGroups => {
+  const writes = await mount("write", { readGroups });
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/access-groups"))).toBe(readGroups);
+  expect(Boolean(screen.queryByText("Reviewers"))).toBe(readGroups);
+  fireEvent.click(row(/Pat Jones/).getByRole("button", { name: "Edit" }));
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  await save();
+  await screen.findByText("Pat Jones");
+  expect(createUser().queryByRole("checkbox")).toBeNull();
+  await save();
+  expect(writes.map(write => write.body)).toEqual([
+    { fullName: "Pat Jones", preferredLocale: "en" },
+    { fullName: "New User", email: "new@example.test", password: "test-password", preferredLocale: "en" },
+  ]);
+});
+
+it("blocks membership edits when the directory fails instead of assuming empty membership", async () => {
+  const writes = await mount(undefined, { failGroups: true });
+  expect(screen.getByRole("button", { name: "Reload groups" })).toBeTruthy();
+  expect(screen.queryByText("Account only")).toBeNull();
+  fireEvent.click(row(/Alex Smith/).getByRole("button", { name: "Edit" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(writes).toEqual([]);
+});
+
+it("reloads a conflicting membership without retrying the stale selection", async () => {
+  const writes = await mount(undefined, { conflict: true });
+  fireEvent.click(row(/Alex Smith/).getByRole("button", { name: "Edit" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Reviewers" }));
+  await save();
+  await screen.findByText(/Group membership changed/);
+  expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes("/access-groups"))).toHaveLength(2);
+  expect(writes).toHaveLength(1);
 });

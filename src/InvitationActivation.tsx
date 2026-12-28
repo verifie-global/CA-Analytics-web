@@ -27,7 +27,7 @@ export function InvitationActivation({token}:{token:string}){
     <h1>{done?t("Welcome","Բարի գալուստ","Добро пожаловать"):t("Activate account","Ակտիվացնել հաշիվը","Активация учётной записи")}</h1>
     {setup && <p>{setup.company} · {setup.email}</p>}
     {done?<><p>{t("Your account is ready. Sign in with company ID","Ձեր հաշիվը պատրաստ է։ Մուտք գործեք ընկերության համարով","Ваша учётная запись готова. Код компании для входа")} <b>{done}</b></p>
-      <a href="/">{t("Sign in","Մուտք","Войти")} →</a></>:setup?<form onSubmit={async e=>{
+      <a href={`/?signIn=${done}`}>{t("Sign in","Մուտք","Войти")} →</a></>:setup?<form onSubmit={async e=>{
         e.preventDefault();if(busy)return;setBusy(true);setError("");
         try{const result=await call("accept",{password,code,locale,enrollment:setup.enrollment});finish(result.companyId);setPassword("");setCode("")}
         catch(e){setError((e as Error).message||"expired")}finally{setBusy(false)}

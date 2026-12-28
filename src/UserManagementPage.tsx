@@ -1,5 +1,7 @@
 import { isCompanyAdmin, permits } from "./permissions";
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getGroups, type AccessGroup } from "./accessGroupsApi";
+import { groupMessages } from "./groupMessages";
 import {
   assignCompanyUserAgents,
   createCompanyUser,
@@ -26,16 +28,20 @@ type Editor = {
   user: CompanyUser | null;
   name: string;
   email: string;
-  role: "Admin" | "User";
+  groupIds: string[];
+  previousGroupIds: string[];
   password: string;
   agentIds: number[];
   preferredLocale: LocaleCode;
 };
 
 const emptyEditor = (preferredLocale: LocaleCode): Editor => ({
-  mode: "create", user: null, name: "", email: "", role: "User", password: "", agentIds: [],
+  mode: "create", user: null, name: "", email: "", groupIds: [], previousGroupIds: [], password: "", agentIds: [],
   preferredLocale,
 });
+
+const selectionChanged = <T,>(current: T[], previous: T[]) =>
+  current.length !== previous.length || current.some(id => !previous.includes(id));
 
 const formatDate = (value?: string | null) => {
   if (!value) return "Never";
@@ -50,9 +56,24 @@ const formatDate = (value?: string | null) => {
 
 export function UserManagementPage({ settings, onUnauthorized, inbox=false, openInvitations }: Props) {
   const { locale, options, enumLabel, t } = useI18n();
+  const { text } = groupMessages(locale);
+  const admin = isCompanyAdmin(settings);
+  const canReadGroups = permits(settings, "users.groups");
   const onUnauthorizedRef = useRef(onUnauthorized);
+  const pendingLoad = useRef<AbortController | null>(null);
   const [users, setUsers] = useState<CompanyUser[]>([]);
   const [agents, setAgents] = useState<CompanyAgent[]>([]);
+  const [groups, setGroups] = useState<AccessGroup[] | null>(null);
+  const memberships = useMemo(() => {
+    const byUser = new Map<number, AccessGroup[]>();
+    for (const group of groups ?? []) {
+      for (const id of group.userIds) {
+        if (!byUser.has(id)) byUser.set(id, []);
+        byUser.get(id)!.push(group);
+      }
+    }
+    return byUser;
+  }, [groups]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -78,31 +99,50 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
   }, []);
 
   const load = useCallback(async () => {
+    pendingLoad.current?.abort();
+    const controller = new AbortController();
+    pendingLoad.current = controller;
     setLoading(true);
+    setGroups(null);
     setError("");
     try {
-      const [nextUsers, nextAgents] = await Promise.all([
-        fetchCompanyUsers(settings), isCompanyAdmin(settings) ? fetchCompanyAgents(settings) : [],
+      const [nextUsers, nextAgents, directory] = await Promise.all([
+        fetchCompanyUsers(settings), admin ? fetchCompanyAgents(settings) : [],
+        canReadGroups ? getGroups(settings, controller.signal).catch(caught => {
+          if (caught?.status === 401) throw caught;
+          return null;
+        }) : null,
       ]);
-      setUsers(nextUsers);
+      if (controller.signal.aborted) return;
+      const directoryAgents = new Map(nextAgents.map(agent => [agent.id, agent]));
+      setUsers(nextUsers.map(user => ({
+        ...user, assignedAgents: user.assignedAgents.map(agent => directoryAgents.get(agent.id) ?? agent),
+      })));
       setAgents(nextAgents.filter((agent) => agent.id > 0));
+      if (directory?.groups.every(group => Array.isArray(group.userIds))) setGroups(directory.groups);
     } catch (caught) {
+      if (controller.signal.aborted) return;
+      setUsers([]);
       handleError(caught, "Unable to load users.");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }, [handleError, settings]);
+  }, [admin, canReadGroups, handleError, settings]);
 
-  useEffect(() => { if(!inbox) void load(); }, [load,inbox]);
-
-  const admin = isCompanyAdmin(settings);
+  useEffect(() => {
+    if (!inbox) void load();
+    return () => pendingLoad.current?.abort();
+  }, [load, inbox]);
 
   const [compose,setCompose]=useState(false);
   const canWrite = permits(settings, "users", "write");
   const currentUserId = String(settings.userId ?? "");
   const openEdit = (user: CompanyUser) => {
+    const groupIds = memberships.get(user.id)?.map(group => group.id) ?? [];
+    setError("");
     setEditor({
-      mode: "edit", user, name: user.name, email: user.email, role: user.role, password: "",
+      mode: "edit", user, name: user.name, email: user.email, password: "",
+      groupIds, previousGroupIds: groupIds,
       agentIds: user.assignedAgents.map((agent) => agent.id),
       preferredLocale: user.preferredLocale,
     });
@@ -111,7 +151,7 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
 
   const submitEditor = async (event: FormEvent) => {
     event.preventDefault();
-    if (!editor || !canWrite) return;
+    if (!editor || !canWrite || saving || loading || (admin && !groups && editor.user?.role !== "Admin")) return;
     setError("");
     setSuccess("");
     if (!editor.name.trim() || (editor.mode === "create" && !editor.email.trim())) {
@@ -122,34 +162,36 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
       setError("Password must contain at least 8 characters.");
       return;
     }
-    if (editor.user && String(editor.user.id) === currentUserId && editor.role !== "Admin") {
-      setError("You cannot remove your own Admin role.");
-      return;
-    }
+    const profile = { fullName: editor.name.trim(), preferredLocale: editor.preferredLocale };
+    const changeGroups = admin && editor.user?.role === "User" &&
+      selectionChanged(editor.groupIds, editor.previousGroupIds);
+    let profileSaved = false;
     setSaving(true);
     try {
       if (editor.mode === "create") {
         const created = await createCompanyUser(settings, {
-          name: editor.name.trim(), email: editor.email.trim(), role: editor.role,
-          password: editor.password,
-          preferredLocale: editor.preferredLocale,
+          ...profile, email: editor.email.trim(), password: editor.password,
+          ...(admin && { groupIds: editor.groupIds }),
         });
+        profileSaved = true;
         let createdId = Number(created.id);
-        if (!(createdId > 0) && editor.role === "User") {
+        if (admin && editor.agentIds.length && !(createdId > 0)) {
           const refreshedUsers = await fetchCompanyUsers(settings);
           createdId = refreshedUsers.find(
             (user) => user.email.toLowerCase() === editor.email.trim().toLowerCase(),
           )?.id ?? 0;
         }
-        if (admin && editor.role === "User" && createdId > 0) {
+        if (admin && editor.agentIds.length) {
+          if (!(createdId > 0)) throw new Error(text("agentSaveError"));
           await assignCompanyUserAgents(settings, createdId, editor.agentIds);
         }
       } else if (editor.user) {
-        await updateCompanyUser(settings, editor.user.id, {
-          name: editor.name.trim(), role: editor.role,
-          preferredLocale: editor.preferredLocale,
-        });
-        if (admin && editor.role === "User") {
+        await updateCompanyUser(settings, editor.user.id, changeGroups
+          ? { ...profile, groupIds: editor.groupIds, previousGroupIds: editor.previousGroupIds }
+          : profile);
+        profileSaved = true;
+        if (admin && editor.user.role === "User" &&
+          selectionChanged(editor.agentIds, editor.user.assignedAgents.map(agent => agent.id))) {
           await assignCompanyUserAgents(settings, editor.user.id, editor.agentIds);
         }
       }
@@ -157,7 +199,12 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
       setEditor(null);
       await load();
     } catch (caught) {
-      handleError(caught, "Unable to save user.");
+      const status = (caught as { status?: number })?.status;
+      if (status !== 401 && (profileSaved || (changeGroups && status === 409))) {
+        setEditor(null);
+        await load();
+        setError(text(profileSaved ? "agentSaveError" : "membershipConflict"));
+      } else handleError(caught, "Unable to save user.");
     } finally {
       setSaving(false);
     }
@@ -198,7 +245,9 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
           <p>{locale==="hy"?"Հետևեք հրավերների կարգավիճակին և կառավարեք մուտքը։":locale==="ru"?"Проверяйте статус приглашений и управляйте доступом.":"Track delivery, resend invitations, and revoke pending links."}</p>
         </div> : <div><h1>User Management</h1><p>Create users, control access, and assign visible agents.</p></div>}
         {canWrite && <div className="iv-tools">
-          {!inbox && <button type="button" className="secondary-button iv-create" onClick={()=>setEditor(emptyEditor(locale))}>
+          {!inbox && <button type="button" className="secondary-button iv-create"
+            disabled={loading || (admin && !groups)}
+            onClick={() => { setError(""); setAgentSearch(""); setEditor(emptyEditor(locale)); }}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-1a6.5 6.5 0 0 1 13 0v1M19 8v6m-3-3h6"/></svg>
             {t("Create user")}
           </button>}
@@ -210,10 +259,12 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
       </div>
       {admin && (inbox || compose) && <Invitations key={JSON.stringify([settings.baseUrl,settings.companyId,settings.userId])} settings={settings} composing={compose} close={(sent)=>{setCompose(false);if(sent&&!inbox)openInvitations?.()}}/>}
       {(!admin || !inbox) && <>
-      <div className="assignment-notice" role="note">
-        Users with no assigned agents cannot see any call data. Admin users automatically have unrestricted access.
-      </div>
-      {error ? <div className="form-message error-message" role="alert">{error}</div> : null}
+      <div className="assignment-notice" role="note" data-i18n-skip>{text("userAccess")}</div>
+      {canReadGroups && !loading && !groups && <div className="form-message error-message" role="alert" data-i18n-skip>
+        {text("groupLoadError")}{" "}
+        <button type="button" className="secondary-button" onClick={() => void load()}>{text("reload")}</button>
+      </div>}
+      {error && !editor ? <div className="form-message error-message" role="alert">{error}</div> : null}
       {success ? <div className="form-message success-message" role="status">{success}</div> : null}
       {loading ? <div className="empty-state"><p>Loading users…</p></div> :
         users.length === 0 ? <div className="empty-state"><h3>No users found</h3><p>Create the first user for this company.</p></div> :
@@ -222,7 +273,7 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
             <thead>
               <tr>
                 <th scope="col" className="user-identity">User</th>
-                <th scope="col">Role</th>
+                {canReadGroups && <th scope="col" className="user-groups" data-i18n-skip>{text("title")}</th>}
                 <th scope="col">Status</th>
                 <th scope="col">Language</th>
                 <th scope="col" className="user-agents">Assigned agents</th>
@@ -244,7 +295,10 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
                   </div>
                   {name && user.email && <small className="user-email" data-i18n-skip>{user.email}</small>}
                 </td>
-                <td data-label={t("Role")}>{enumLabel("role", user.role)}</td>
+                {canReadGroups && <td data-label={text("title")} className="user-groups" data-i18n-skip>
+                  {user.role === "Admin" ? t("Admin") : !groups ? "—" :
+                    memberships.get(user.id)?.map(group => group.name).join(", ") || text("accountOnly")}
+                </td>}
                 <td data-label={t("Status")}>
                   <span className={`status-badge ${user.isActive ? "status-active" : "status-inactive"}`}>
                     {enumLabel("status", user.isActive ? "active" : "inactive")}
@@ -259,7 +313,8 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
                 <td data-label={t("Last login")}>{formatDate(user.lastLoginUtc)}</td>
                 {canWrite && <td className="user-controls">
                   {canEdit && <div className="user-actions">
-                    <button type="button" className="secondary-button" aria-label={t("Edit")} title={t("Edit")} onClick={() => openEdit(user)}>
+                    <button type="button" className="secondary-button" aria-label={t("Edit")} title={t("Edit")} onClick={() => openEdit(user)}
+                      disabled={admin && user.role !== "Admin" && !groups}>
                       <svg viewBox="0 0 24 24" aria-hidden="true">
                         <path d="m4 16 12-12a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4" />
                       </svg>
@@ -292,15 +347,32 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
           <form className="grid-form" onSubmit={submitEditor}>
             <label>Name<input value={editor.name} onChange={(e) => setEditor({ ...editor, name: e.target.value })} required /></label>
             <label>Email<input type="email" value={editor.email} onChange={(e) => setEditor({ ...editor, email: e.target.value })} disabled={editor.mode === "edit"} required /></label>
-            {admin && <label>Role<select value={editor.role} onChange={(e) => setEditor({ ...editor, role: e.target.value as "Admin" | "User" })}><option value="User">User</option><option value="Admin">Admin</option></select></label>}
             <label>Language<select value={editor.preferredLocale} onChange={(e) => setEditor({ ...editor, preferredLocale: e.target.value as LocaleCode })}>{options.supportedLocales.map((option) => <option key={option.code} value={option.code}>{option.nativeName}</option>)}</select></label>
             {editor.mode === "create" ? <label>Password<input type="password" minLength={8} value={editor.password} onChange={(e) => setEditor({ ...editor, password: e.target.value })} required /><small>At least 8 characters</small></label> : null}
-            {!admin ? null : editor.role === "User" ? <fieldset className="agent-picker full-width"><legend>Assigned agents</legend>
+            {admin && editor.user?.role !== "Admin" && groups && (
+              <fieldset className="agent-picker group-picker full-width" disabled={saving} data-i18n-skip>
+                <legend>{text("title")}</legend>
+                {groups.length ? <div className="agent-options">
+                  {groups.map(group => <label key={group.id}>
+                    <input type="checkbox" checked={editor.groupIds.includes(group.id)}
+                      onChange={e => setEditor({ ...editor, groupIds: e.target.checked
+                        ? [...editor.groupIds, group.id] : editor.groupIds.filter(id => id !== group.id) })} />
+                    <span>{group.name}</span>
+                  </label>)}
+                </div> : <p>{text("empty")}</p>}
+                {!editor.groupIds.length && <small role="status">{text("accountOnlyHelp")}</small>}
+              </fieldset>
+            )}
+            {!admin && <div className="assignment-notice full-width" data-i18n-skip>
+              {editor.mode === "create" && text("accountOnlyHelp") + " "}{text("viewOnly")}
+            </div>}
+            {!admin ? null : editor.user?.role !== "Admin" ? <fieldset className="agent-picker full-width"><legend>Assigned agents</legend>
               <input type="search" placeholder="Search agents" aria-label="Search agents" value={agentSearch} onChange={(e) => setAgentSearch(e.target.value)} />
               <div className="agent-options">{visibleAgents.length ? visibleAgents.map((agent) => <label key={agent.id}><input type="checkbox" checked={editor.agentIds.includes(agent.id)} onChange={(e) => setEditor({ ...editor, agentIds: e.target.checked ? [...editor.agentIds, agent.id] : editor.agentIds.filter((id) => id !== agent.id) })} /><span>{agent.name}{agent.externalId ? ` — ${agent.externalId}` : ""}</span></label>) : <p>No matching agents.</p>}</div>
               <small>No assigned agents means this user cannot see call data.</small>
-            </fieldset> : <div className="assignment-notice full-width">Admins have unrestricted access to all agents.</div>}
-            <div className="modal-actions full-width"><button type="button" className="secondary-button" onClick={() => setEditor(null)}>Cancel</button><button type="submit" disabled={saving}>{saving ? "Saving…" : "Save user"}</button></div>
+            </fieldset> : <div className="assignment-notice full-width" data-i18n-skip>{text("admins")}</div>}
+            {error && <div className="form-message error-message full-width" role="alert">{error}</div>}
+            <div className="modal-actions full-width"><button type="button" className="secondary-button" onClick={() => setEditor(null)}>Cancel</button><button type="submit" disabled={saving || loading}>{saving ? "Saving…" : "Save user"}</button></div>
           </form>
         </section>
       </div> : null}

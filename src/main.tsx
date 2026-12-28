@@ -6,7 +6,9 @@ if (join || survey !== null) history.replaceState(null, "", location.pathname);
 
 // Opening a second link on the same page can otherwise leave the old form mounted.
 window.addEventListener("hashchange", () => {
-  if (location.hash.startsWith("#survey=")) location.reload();
+  if (location.hash.startsWith("#survey=") || /^#(join|accept-company)=[A-Za-z0-9_-]{43}$/.test(location.hash)) {
+    location.reload();
+  }
 });
 
 if (survey !== null) {
