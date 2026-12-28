@@ -88,7 +88,8 @@ describe("Survey collection", () => {
     await screen.findByDisplayValue(local);
     expect(writes()[0].url).toBe(root + "/links?compact=true");
     const web = "https://ca-analytics.satisfai.cx", apiHost = "https://ca.satisfai.cx";
-    expect(privateSurveyUrl(token, web, apiHost)).toBe(apiHost + "/s#" + token);
+    expect(privateSurveyUrl(token, web, apiHost)).toBe(apiHost + "/s/" + token);
+    expect(new URL(privateSurveyUrl(token, web, apiHost)).hash).toBe("");
     expect(privateSurveyUrl(token, web, apiHost)).toHaveLength(length);
     expect(privateSurveyUrl(token, web, "https://api.example.org")).toBe(web + "/s#" + token);
     expect(privateSurveyUrl(token, "https://bank.example.org", apiHost)).toBe("https://bank.example.org/s#" + token);
