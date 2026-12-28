@@ -3,7 +3,7 @@ import { useI18n } from "./i18n";
 import { designerMessages } from "./designerMessages";
 import { collectionMessages } from "./surveyCollectionMessages";
 import { surveyMessages } from "./surveyMessages";
-import { publicSurveyApiOrigin } from "./publicSurveyApi";
+import { compactSurveyToken, publicSurveyApiOrigin } from "./publicSurveyApi";
 import { CollectionData, SurveyTime } from "./SurveyCollectionData";
 import { canRevokeLink, type CollectionApi, type IssuedLink } from "./surveyCollectionApi";
 
@@ -16,7 +16,7 @@ type Props = {
 
 // A custom installation must never give a private invitation to a different host.
 export function privateSurveyUrl(token: string, site = window.location.origin, api = publicSurveyApiOrigin) {
-  if (!/^[A-Za-z0-9]{22}$/.test(token)) return site + "/#survey=" + token;
+  if (!compactSurveyToken(token)) return site + "/#survey=" + token;
   const hosted = site === "https://ca-analytics.satisfai.cx" && api === "https://ca.satisfai.cx";
   return (hosted ? api : site) + "/s#" + token;
 }
