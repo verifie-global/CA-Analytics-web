@@ -1,0 +1,42 @@
+name: Check survey translation
+on:
+  push:
+    branches: ['checks/survey-translation-261228-liveweb1']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - name: Verify public release
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          async function read(url) {
+            const r=await fetch(url,{headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(24000)})
+            console.log('GET',url,r.status)
+            assert.equal(r.status,200)
+            return r.text()
+          }
+          const origin='https://ca-analytics.satisfai.cx'
+          function asset(src,name,type='js') {
+            const file=src.match(new RegExp('\\b'+name+'-[a-zA-Z0-9_-]+[.]'+type))?.[0]
+            assert(file,name+' missing')
+            return read(origin+'/assets/'+file)
+          }
+          const html=await read(origin+'/surveys')
+          const index=await asset(html,'index')
+          const app=await asset(index,'App')
+          const collection=await asset(app,'SurveyCollection')
+          const css=await asset(app,'SurveyCollection','css')
+          for(const phrase of ['Translate with AI','Review translations','Apply to draft','Missing and changed text','/translations/preview','/templates/preview-translation']){
+            assert(collection.includes(phrase),phrase+' missing')
+            console.log('Verified',phrase)
+          }
+          assert(css.includes('.sta-dialog')&&css.includes('.sta-pair'))
+          console.log('Verified translation stylesheet')
+          const publicForm=await asset(index,'surveyEntry')
+          assert(publicForm.includes('.blocks'))
+          console.log('Verified published form bundle')
+          JS
