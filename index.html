@@ -45,7 +45,7 @@
     <script>
       // Keep console assets inert on public links, even before the first paint.
       const startup = document.getElementById("console-startup");
-      if (location.hash.startsWith("#survey=")) {
+      if (/^\/s\/?$/.test(location.pathname) || location.hash.startsWith("#survey=")) {
         document.documentElement.classList.add("survey-entry");
         document.title = "Survey";
       } else {

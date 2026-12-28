@@ -24,7 +24,7 @@ function apiOrigin() {
 
 export const publicSurveyApiOrigin = apiOrigin();
 
-export const validSurveyToken = (token: string) => /^[A-Za-z0-9_-]{43}$/.test(token);
+export const validSurveyToken = (token: string) => /^(?:[A-Za-z0-9]{22}|[A-Za-z0-9_-]{43})$/.test(token);
 
 async function request(action: "open" | "start" | "opened" | "submit", body: object | string, signal?: AbortSignal) {
   if (!publicSurveyApiOrigin) throw new Error("Invalid survey API origin");
