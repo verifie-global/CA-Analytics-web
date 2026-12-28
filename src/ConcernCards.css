@@ -1,0 +1,23 @@
+.concern-view { min-width: 0; }
+.concern-view .concern-heading, .concern-view .concern-outcome,
+.concern-view .concern-progress { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
+.concern-view .concern-heading, .concern-view .concern-outcome { justify-content:space-between; }
+.concern-view .concern-heading h4 { margin:0; }
+.concern-view .figma-concern-panel { max-height: 21rem; display:grid; gap:.7rem; }
+.concern-view .figma-concern-card { align-content:start; gap:.8rem; min-width:0; border:1px solid #e1eaf6; border-radius:10px; margin:0; }
+.concern-view .figma-concern-card dl div { grid-template-columns:minmax(86px, 22%) minmax(0,1fr); }
+.concern-view .figma-concern-card dl dd { font:inherit; font-size:.84rem; line-height:1.5; color:var(--ink); overflow-wrap:anywhere; }
+.concern-view .figma-concern-card dt { align-self:start; font-size:.71rem; line-height:1.45; padding-top:.1rem; overflow-wrap:anywhere; }
+.concern-view .concern-label { display:inline-flex; border-radius:6px; font-size:.77rem; font-weight:600; padding:.32rem .6rem; color:#48586e; background:#eef2f7; }
+.concern-view .cc-resolved { color:#08664b; background:#e1f7ee; }
+.concern-view .cc-follow_up_agreed { color:#1853aa; background:#e7f1ff; }
+.concern-view .cc-partially_resolved { color:#874a06; background:#fff3d6; }
+.concern-view .cc-unresolved { color:var(--pink-ink); background:var(--pink-soft); }
+.concern-view .concern-progress, .concern-view p[role=status], .concern-view .concern-confirm { font-size:.8rem; color:var(--muted); }
+.concern-view .concern-progress select { width:auto; min-height:30px; height:auto; font:inherit; border:1px solid #cbdced; background:white; color:var(--ink); padding:.3rem; border-radius:6px; }
+.concern-view .concern-confirm { background:#f1f6fd; border-radius:8px; padding:.8rem; }
+.concern-view .concern-confirm button { margin:.35rem .5rem 0 0; }
+@media(max-width:640px){
+  .concern-view .figma-concern-card dl div { grid-template-columns:1fr; gap:.15rem; }
+  .concern-view .figma-concern-panel { padding:.55rem; }
+}

@@ -1,0 +1,81 @@
+import type { LocaleCode } from "./types";
+
+const strings = {
+  intro: ["Define how the analysis classifies each customer request and tracks follow-up.",
+    "Սահմանեք, թե վերլուծությունն ինչպես է դասակարգում հաճախորդի յուրաքանչյուր խնդրանքը և հետևում հետագա քայլերին։",
+    "Настройте классификацию обращений клиентов и учёт дальнейших действий."],
+  loadError: ["Could not load the rules.", "Չհաջողվեց բեռնել կանոնները։", "Не удалось загрузить правила."],
+  saveError: ["Could not save the rules. Your edits are still here.", "Չհաջողվեց պահպանել կանոնները։ Փոփոխությունները պահպանվել են խմբագրում։", "Не удалось сохранить правила. Ваши изменения остались в редакторе."],
+  conflict: ["The rules changed. Copy your edits before reloading.", "Կանոնները փոխվել են։ Վերբեռնելուց առաջ պատճենեք ձեր փոփոխությունները։", "Правила изменились. Скопируйте свои правки перед обновлением."],
+  reload: ["Reload", "Կրկին բեռնել", "Обновить"],
+  discard: ["Discard unsaved changes?", "Հրաժարվե՞լ չպահպանված փոփոխություններից։", "Отменить несохранённые изменения?"],
+  preset: ["Use real estate template", "Կիրառել անշարժ գույքի ձևանմուշը", "Шаблон для недвижимости"],
+  replace: ["Replace the industry, instructions and examples in this draft?", "Փոխարինե՞լ այս սևագրի ոլորտը, հրահանգները և օրինակները։", "Заменить отрасль, инструкции и примеры в этом черновике?"],
+  industry: ["Industry", "Ոլորտ", "Отрасль"],
+  enabled: ["Use custom rules", "Օգտագործել սեփական կանոնները", "Использовать свои правила"],
+  enabledHint: ["When off, new analyses use the default classification. Saving leaves past calls unchanged.",
+    "Անջատելու դեպքում նոր վերլուծությունները կօգտագործեն ստանդարտ դասակարգումը։ Պահպանումը չի փոխում նախկին զանգերը։",
+    "Если выключено, для нового анализа применяется стандартная классификация. Сохранение не изменит прошлые звонки."],
+  follow: ["Count agreed follow-ups as handled", "Համաձայնեցված հետագա քայլերով հարցերը համարել մշակված", "Считать обращения с согласованным следующим шагом обработанными"],
+  followHint: ["This affects the handling rate. A promise alone does not confirm completion.",
+    "Սա ազդում է մշակման ցուցանիշի վրա։ Միայն խոստումը չի հաստատում կատարումը։",
+    "Влияет на долю обработанных обращений. Само по себе обещание не подтверждает выполнение."],
+  instructions: ["Classification instructions", "Դասակարգման հրահանգներ", "Инструкции по классификации"],
+  examples: ["Examples and expected outcomes", "Օրինակներ և ակնկալվող արդյունքներ", "Примеры и ожидаемые результаты"],
+  hint: ["Use fictional examples. The analysis model receives the instructions and examples when these rules are enabled.",
+    "Օգտագործեք հորինված օրինակներ։ Կանոնները միացնելիս հրահանգներն ու օրինակներն ուղարկվում են վերլուծության մոդելին։",
+    "Используйте вымышленные примеры. При включении правил инструкции и примеры передаются модели анализа."],
+  save: ["Save rules", "Պահպանել կանոնները", "Сохранить правила"],
+  saved: ["Rules saved.", "Կանոնները պահպանված են։", "Правила сохранены."],
+  reset: ["Reset edits", "Չեղարկել փոփոխությունները", "Сбросить изменения"],
+  dirty: ["Unsaved changes", "Չպահպանված փոփոխություններ", "Есть несохранённые изменения"],
+  view: ["Read only", "Միայն դիտում", "Только просмотр"],
+  summary: ["Customer concerns · Last 30 days", "Հաճախորդների հարցեր · Վերջին 30 օրը", "Обращения клиентов · За 30 дней"],
+  summaryError: ["Could not load the report.", "Չհաջողվեց բեռնել հաշվետվությունը։", "Не удалось загрузить отчёт."],
+  handledRate: ["Handling rate", "Մշակման ցուցանիշ", "Доля обработанных"],
+  handled: ["Handled", "Մշակված", "Обработано"],
+  eligible: ["Included", "Հաշվարկում ներառված", "В расчёте"],
+  includeFollow: ["Includes resolved concerns and agreed follow-ups.", "Հաշվի են առնվում լուծված հարցերն ու համաձայնեցված հետագա քայլերը։", "Учитываются решённые вопросы и согласованные дальнейшие действия."],
+  onlyResolved: ["Only resolved concerns count as handled.", "Միայն լուծված հարցերն են համարվում մշակված։", "Обработанными считаются только решённые вопросы."],
+  resolved: ["Resolved", "Լուծված", "Решено"],
+  followUpAgreed: ["Follow-up agreed", "Հաջորդ քայլը համաձայնեցված է", "Действия согласованы"],
+  partiallyResolved: ["Partially resolved", "Մասնակի լուծված", "Решено частично"],
+  unresolved: ["Unresolved", "Չլուծված", "Не решено"],
+  notApplicable: ["Not applicable", "Կիրառելի չէ", "Неприменимо"],
+  unknown: ["Insufficient evidence", "Անբավարար տվյալներ", "Недостаточно данных"],
+  pending: ["Pending", "Սպասման մեջ", "В ожидании"],
+  completed: ["Completed", "Կատարված", "Выполнено"],
+  overdue: ["Overdue", "Ժամկետանց", "Просрочено"],
+  legacy: ["Legacy classification", "Նախկին դասակարգում", "Прежняя классификация"],
+  more: ["Follow-up and classification details", "Հետագա քայլերի և դասակարգման մանրամասներ", "Дальнейшие действия и детали классификации"],
+  realEstate: ["Real estate", "Անշարժ գույք", "Недвижимость"],
+  guidance: [
+    "Judge each distinct request from the full conversation. A buyer’s preferred floor, area or view are search criteria, not separate complaints. If the customer denies submitting an inquiry, check whether they also request a correction or ask to stop calls. Treat an explicit commitment to send the requested listings or floor plans as an agreed follow-up. Record only the deadlines and channels stated. Never infer delivery from a promise. Separate a vague reply from an actionable agreement. Use unknown when the recording cuts off before the outcome.",
+    "Ամբողջ զրույցի հիման վրա գնահատեք յուրաքանչյուր առանձին խնդրանքը։ Գնորդի նախընտրած հարկը, մակերեսը և տեսարանը որոնման չափանիշներ են, ոչ առանձին բողոքներ։ Եթե հաճախորդը հերքում է հայտ ներկայացնելը, ստուգեք՝ արդյոք պահանջում է ուղղում կամ խնդրում է այլևս չզանգել։ Պահանջված առաջարկները կամ հատակագծերն ուղարկելու հստակ խոստումը համարեք համաձայնեցված հաջորդ քայլ։ Գրանցեք միայն նշված ժամկետն ու կապի եղանակը։ Խոստումը չի հաստատում առաքումը։ Տարբերակեք անորոշ պատասխանը հստակ պայմանավորվածությունից։ Եթե ձայնագրությունն ընդհատվում է նախքան արդյունքի պարզվելը, ընտրեք unknown։",
+    "Оценивайте каждый отдельный запрос по всему разговору. Этаж, площадь и вид из окна — критерии поиска, а не отдельные жалобы. Если клиент отрицает подачу заявки, проверьте, просит ли он также исправить данные или прекратить звонки. Чёткое обязательство выслать запрошенные варианты или планировки считайте согласованным следующим шагом. Указывайте только озвученные сроки и способы связи. Обещание не подтверждает доставку. Отличайте неопределённый ответ от конкретной договорённости. Если запись оборвалась до выяснения результата, используйте unknown.",
+  ],
+} satisfies Record<string, [string, string, string]>;
+
+export const concernCopy = (locale: LocaleCode) => (key: keyof typeof strings) =>
+  strings[key][locale === "hy" ? 1 : locale === "ru" ? 2 : 0];
+
+export function realEstateTemplate(locale: LocaleCode) {
+  const c = concernCopy(locale);
+  return {
+    industry: c("realEstate"),
+    instructions: c("guidance"),
+    examples: [
+      "not_applicable — «Ես բնակարանի հայտ չեմ թողել»։ «Կներեք, երևի սխալմունք է»։ Այլ խնդրանք չկա։",
+      "resolved — «Խնդրում եմ հեռացրեք համարս այս հայտից»։ «Հեռացրի ձեր համարը»։",
+      "follow_up_agreed — «Կուղարկե՞ք 60–75 քմ բնակարանների հատակագծերը»։ «Այո, այսօր կուղարկեմ Վայբերով»։",
+      "unresolved — «Խնդրում եմ այլևս չզանգել»։ «Հավանաբար սխալմունք է»։ Խնդրանքն անպատասխան մնաց։",
+      "not_applicable — «Я не оставлял заявку». «Извините, видимо, ошибка». Других просьб нет.",
+      "follow_up_agreed — «Пришлите планировки и свободные квартиры». «Вышлю вам оба списка сегодня».",
+      "unresolved — «Можно получить планировки?» «Ну, посмотрим». Договорённости нет.",
+      "resolved — “Have you sent the plans?” “Yes.” “I see them now, thank you.”",
+      "partially_resolved — The buyer gets the price but the agent ignores a separate question about the payment schedule for the same offer.",
+      "unresolved — “Please send the available units.” “Maybe later.” No action agreed.",
+      "unknown — The recording ends before the agent can respond to a viewing request.",
+    ].join("\n"),
+  };
+}

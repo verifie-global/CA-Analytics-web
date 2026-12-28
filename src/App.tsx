@@ -55,6 +55,7 @@ import { PageLoader } from "./PageLoader";
 import { CallDialog } from "./CallDialog";
 import DemoCallPage from "./DemoCallPage";
 import { QaEvaluationPanel } from "./QaEvaluationPanel";
+import { ConcernCards } from "./ConcernCards";
 import { QaProfilePage } from "./QaProfilePage";
 import { QaScoreBadge } from "./QaScoreBadge";
 import { KnowledgeIssues } from "./KnowledgeCallReview";
@@ -4254,6 +4255,7 @@ function App() {
             showEditor={showQaEditor}
             showScoring={showQaScoring}
             canEditScoring={write("qaProfile.scoring")}
+            concernSettings={showQaEditor ? settings : undefined}
             knowledgeOnly={!canConfigureQa}
             knowledgeSettings={canOpenKnowledge ? settings : undefined}
             wizardSettings={canOpenQaWizard ? settings : undefined}
@@ -4979,51 +4981,15 @@ function App() {
                             <AlertMarkers expanded markers={alertMarkers} conversationId={detail.conversationId} open={openAlert} />
                           </section>}
 
-                        <section className="detail-section">
-                          <h4>Customer Concerns</h4>
-                          <div className="scroll-panel concern-panel figma-concern-panel">
-                            {customerConcerns.length > 0 ? (
-                              customerConcerns.map((concern, index) => {
-                                const resolved = Boolean(concern.resolved);
-                                const actionsTaken = Array.isArray(concern.actionsTaken)
-                                  ? (concern.actionsTaken as string[])
-                                  : [];
-                                const solution =
-                                  actionsTaken.length > 0
-                                    ? actionsTaken.join(" ")
-                                    : String(concern.solution ?? concern.resolution ?? "No solution recorded.");
-
-                                return (
-                                  <article key={`concern-${index}`} className="concern-card figma-concern-card">
-                                    <span className={`bool-badge ${resolved ? "bool-true" : "bool-false"}`}>
-                                      {resolved ? "Resolved" : "Not resolved"}
-                                    </span>
-                                    <dl>
-                                      <div>
-                                        <dt>Topic:</dt>
-                                        <dd data-i18n-skip={concern.concern ? "true" : undefined}>{String(concern.concern ?? t("Concern {{number}}", {
-                                          number: formatSummaryNumber(index + 1, 0),
-                                        }))}</dd>
-                                      </div>
-                                      {concern.customerQuestion ? (
-                                        <div>
-                                          <dt>Question:</dt>
-                                          <dd data-i18n-skip>{String(concern.customerQuestion)}</dd>
-                                        </div>
-                                      ) : null}
-                                      <div>
-                                        <dt>Solution:</dt>
-                                        <dd data-i18n-skip>{solution}</dd>
-                                      </div>
-                                    </dl>
-                                  </article>
-                                );
-                              })
-                            ) : (
-                              <p>No customer concerns available.</p>
-                            )}
-                          </div>
-                        </section>
+                        <ConcernCards key={accessKey + ":" + detail.conversationId}
+                          items={customerConcerns} settings={settings} locale={locale}
+                          controls={detail.raw?.concernControls} conversationId={detail.conversationId}
+                          onUnauthorized={handleUnauthorizedSession}
+                          onUpdated={(items, controls) => setDetail(current =>
+                            current?.conversationId === detail.conversationId ? {
+                              ...current, raw: { ...current.raw, concernControls: controls },
+                              analysis: { ...current.analysis, customerConcerns: items }
+                            } : current)} />
 
                         <section className="detail-section">
                           <h4>Coaching Assistance</h4>

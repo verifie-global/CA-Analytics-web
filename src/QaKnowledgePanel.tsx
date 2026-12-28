@@ -24,7 +24,7 @@ type KnowledgeBase = {
   redactionEnabled: boolean;
 };
 type Draft = { entries: KnowledgeEntry[]; automaticEnabled: boolean };
-type Props = { settings: AppSettings; onClose?: () => void };
+type Props = { settings: AppSettings; onClose?: () => void; onConcerns?: () => void };
 
 const options = { cache: "no-store", redirect: "error", credentials: "omit" } as const;
 
@@ -49,8 +49,10 @@ function validationError(draft: Draft, available: boolean): TranslationKey | nul
     ? "Use up to {{maxEntries}} entries and {{maxCharacters}} characters including titles." : null;
 }
 
-export function QaProfileHeader({ knowledge = false, onSwitch, busy, children }: {
-  knowledge?: boolean; onSwitch?: () => void; busy?: boolean; children?: ReactNode;
+export function QaProfileHeader({ active = "scoring", onScoring, onKnowledge, onConcerns, description, busy, children }: {
+  active?: "scoring" | "knowledge" | "concerns";
+  onScoring?: () => void; onKnowledge?: () => void; onConcerns?: () => void;
+  description?: string; busy?: boolean; children?: ReactNode;
 }) {
   const { t } = useI18n();
   return (
@@ -58,27 +60,34 @@ export function QaProfileHeader({ knowledge = false, onSwitch, busy, children }:
       <div className="qa-wizard-heading">
         <div className="section-heading">
           <h2>{t("Company QA Profile")}</h2>
-          <p>{knowledge
+          <p>{description ?? (active === "knowledge"
             ? t("Check agent statements against approved policies. Customer speech provides context. QA scores stay unchanged.")
-            : t("Configure the business rules and weighted questions used to score company conversations.")}</p>
+            : t("Configure the business rules and weighted questions used to score company conversations."))}</p>
         </div>
         {children}
       </div>
-      {onSwitch && (
+      {(onScoring || onKnowledge || onConcerns) && (
         <div className="qa-knowledge-actions qa-knowledge-tabs" role="group" aria-label={t("Company QA Profile")}>
-          <button type="button" aria-pressed={!knowledge} disabled={busy} onClick={knowledge ? onSwitch : undefined}>
+          <button type="button" aria-pressed={active === "scoring"} disabled={busy} onClick={onScoring}>
             {t("QA scoring")}
           </button>
-          <button type="button" aria-pressed={knowledge} disabled={busy} onClick={!knowledge ? onSwitch : undefined}>
-            {t("Knowledge checks")}
-          </button>
+          {(onKnowledge || active === "knowledge") && (
+            <button type="button" aria-pressed={active === "knowledge"} disabled={busy} onClick={onKnowledge}>
+              {t("Knowledge checks")}
+            </button>
+          )}
+          {(onConcerns || active === "concerns") && (
+            <button type="button" aria-pressed={active === "concerns"} disabled={busy} onClick={onConcerns}>
+              {t("Customer Concerns")}
+            </button>
+          )}
         </div>
       )}
     </>
   );
 }
 
-export function QaKnowledgePanel({ settings, onClose }: Props) {
+export function QaKnowledgePanel({ settings, onClose, onConcerns }: Props) {
   const { t, formatNumber } = useI18n();
   const limitLabels = knowledgeLimitLabels(formatNumber);
   const [session] = useState(settings);
@@ -179,7 +188,9 @@ export function QaKnowledgePanel({ settings, onClose }: Props) {
 
   return (
     <section className="panel qa-settings-panel qa-knowledge" aria-label={t("Knowledge checks")}>
-      <QaProfileHeader knowledge busy={!!busy} onSwitch={onClose ? () => { if (mayLeave()) onClose(); } : undefined} />
+      <QaProfileHeader active="knowledge" busy={!!busy}
+        onScoring={onClose ? () => { if (mayLeave()) onClose(); } : undefined}
+        onConcerns={onConcerns ? () => { if (mayLeave()) onConcerns(); } : undefined} />
       <div className="qa-knowledge-owner">
         <strong>{companyLabel}</strong>
         {base && <small>{t("Knowledge base v{{version}}", { version: base.version })}</small>}

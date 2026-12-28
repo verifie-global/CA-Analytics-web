@@ -3,6 +3,8 @@ import { REPEAT_CALL_HELP, useI18n } from "./i18n";
 import { QaQuestionEditor } from "./QaQuestionEditor";
 import { QaProfileWizard } from "./QaProfileWizard";
 import { QaKnowledgePanel, QaProfileHeader } from "./QaKnowledgePanel";
+import { QaConcernsPanel } from "./QaConcernsPanel";
+import { permits } from "./permissions";
 import {
   DEFAULT_QA_SCORE_MAXIMUM,
   DEFAULT_QA_SCORING_MODE,
@@ -23,6 +25,7 @@ type QaProfilePageProps = {
   showScoring?: boolean;
   knowledgeOnly?: boolean;
   knowledgeSettings?: AppSettings;
+  concernSettings?: AppSettings;
   wizardSettings?: AppSettings;
   onReload?: () => void;
   profile: QaProfile | null;
@@ -91,6 +94,7 @@ export function QaProfilePage({
   showScoring = true,
   knowledgeOnly = false,
   knowledgeSettings,
+  concernSettings,
   wizardSettings,
   onReload,
   profile,
@@ -108,18 +112,23 @@ export function QaProfilePage({
 }: QaProfilePageProps) {
   const { t } = useI18n();
   const [wizardSession, setWizardSession] = useState<AppSettings | null>(null);
-  const [knowledgeOpen, setKnowledgeOpen] = useState(() => window.location.hash === "#knowledge-checks");
+  const [tab, setTab] = useState<"scoring" | "knowledge" | "concerns">(
+    () => window.location.hash === "#knowledge-checks" ? "knowledge" : "scoring",
+  );
   useEffect(() => {
     const openFromHash = () => {
-      if (!wizardSession && window.location.hash === "#knowledge-checks") setKnowledgeOpen(true);
+      if (!wizardSession && tab !== "concerns" && window.location.hash === "#knowledge-checks") setTab("knowledge");
     };
     window.addEventListener("hashchange", openFromHash);
     return () => window.removeEventListener("hashchange", openFromHash);
-  }, [wizardSession]);
+  }, [wizardSession, tab]);
   const hasKnowledgeAccess = knowledgeSettings?.accessToken && !knowledgeSettings.apiToken &&
     knowledgeSettings.userId != null && Number.isSafeInteger(Number(knowledgeSettings.companyId)) &&
     Number(knowledgeSettings.companyId) > 0;
   const canOpenWizard = wizardSettings?.accessToken && !wizardSettings.apiToken && wizardSettings.userId != null;
+  const canOpenConcerns = !knowledgeOnly && showEditor && concernSettings && !concernSettings.apiToken &&
+    concernSettings.userId != null && Number.isSafeInteger(Number(concernSettings.companyId)) &&
+    Number(concernSettings.companyId) > 0 && permits(concernSettings, "qaProfile.editor");
   const [draftProfile, setDraftProfile] = useState<QaProfile | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [qaScoreMaximumDraft, setQaScoreMaximumDraft] = useState(
@@ -225,22 +234,40 @@ export function QaProfilePage({
     );
   }
 
-  if ((knowledgeOnly || knowledgeOpen) && hasKnowledgeAccess && knowledgeSettings) {
+  const switchTo = (next: "scoring" | "concerns") => {
+    if (window.location.hash === "#knowledge-checks")
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    setTab(next);
+  };
+  const openKnowledge = hasKnowledgeAccess ? () => setTab("knowledge") : undefined;
+  const openConcerns = canOpenConcerns ? () => switchTo("concerns") : undefined;
+
+  if (tab === "concerns" && canOpenConcerns && concernSettings) {
+    return (
+      <QaConcernsPanel
+        key={JSON.stringify([concernSettings.companyId, concernSettings.userId, concernSettings.baseUrl, concernSettings.accessToken])}
+        settings={concernSettings}
+        canEdit={canEdit && permits(concernSettings, "qaProfile.editor", "write")}
+        canReport={permits(concernSettings, "calls")}
+        onScoring={() => switchTo("scoring")}
+        onKnowledge={openKnowledge}
+      />
+    );
+  }
+
+  if ((knowledgeOnly || tab === "knowledge") && hasKnowledgeAccess && knowledgeSettings) {
     return (
       <QaKnowledgePanel
         key={JSON.stringify([knowledgeSettings.companyId, knowledgeSettings.userId, knowledgeSettings.baseUrl, knowledgeSettings.accessToken])}
         settings={knowledgeSettings}
-        onClose={knowledgeOnly ? undefined : () => {
-          if (window.location.hash === "#knowledge-checks")
-            window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
-          setKnowledgeOpen(false);
-        }}
+        onClose={knowledgeOnly ? undefined : () => switchTo("scoring")}
+        onConcerns={openConcerns}
       />
     );
   }
 
   const profileHeader = (
-    <QaProfileHeader onSwitch={hasKnowledgeAccess ? () => setKnowledgeOpen(true) : undefined}>
+    <QaProfileHeader onKnowledge={openKnowledge} onConcerns={openConcerns}>
       {canOpenWizard && (
         <button type="button" disabled={hasEdits || busy} onClick={() => setWizardSession(wizardSettings)}>
           {t("Setup wizard")}
