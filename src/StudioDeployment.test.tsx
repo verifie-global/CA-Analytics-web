@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider, LOCALE_STORAGE_KEY } from "./i18n";
 import { newAgentDraft, type StudioAgent } from "./agentStudioApi";
@@ -241,6 +241,106 @@ describe("Agent Studio deployment", () => {
     await screen.findByText("2 / 2");
     expect(screen.queryByText("Hello")).toBeNull();
     expect(String(api.mock.calls.at(-1)?.[0])).toContain("/conversations?offset=25&limit=25");
+  });
+
+  describe("conversation metrics", () => {
+    const apiCall = {id:"a", version:1, channel:"api", language:"hy", status:"completed",
+      turns:3, startedAt:stamp, updatedAt:stamp};
+    const widget = {...apiCall, id:"b", version:2, channel:"widget", status:"closed", turns:2,
+      startedAt:"2026-01-01T12:00:00Z"};
+    const message = (role: string, text: string, latencyMs: number) => ({role, text, latencyMs, at:stamp});
+    const opening = message("agent", "Welcome", 0);
+    const visitor = message("visitor", "Question", 0);
+    const reply = (ms: number) => message("agent", "Reply " + ms, ms);
+    const firstDetail = () => json({conversation:apiCall, messages:[
+      opening, visitor, reply(0), visitor, message("tool", "private", 9000), reply(100), visitor, reply(202),
+    ]});
+    const totals = {"Total conversations":"12", "In progress":"2", Completed:"10", "Average turns":"3.5", "Average response":"320 ms"};
+    function stats() {
+      const cards = document.querySelectorAll("dl.sd-stats");
+      expect(cards).toHaveLength(1);
+      return Object.fromEntries([...cards[0].querySelectorAll("dt")].map(term =>
+        [term.textContent, term.nextElementSibling?.textContent]));
+    }
+    async function open(firstResponse: () => Response | Promise<Response> = firstDetail) {
+      stub(path => {
+        if (path === root) return json(saved);
+        if (path.startsWith(root + "/conversations?")) return json({
+          total:12, active:2, completed:10, averageTurns:3.5, averageLatencyMs:320, items:[apiCall, widget],
+        });
+        if (path === root + "/conversations/a") return firstResponse();
+        if (path === root + "/conversations/b") return json({
+          conversation:widget, messages:[opening, visitor, reply(25), visitor, reply(56)],
+        });
+        return json({}, 404);
+      });
+      mount();
+      await screen.findByText("Paused · v1");
+      click("Conversations");
+      await screen.findByText("320 ms");
+    }
+    const select = (name: RegExp) => fireEvent.click(screen.getByRole("button", {name}));
+
+    it("switches from totals to the selected call's timings and restores totals on reset", async () => {
+      await open();
+      expect(stats()).toEqual(totals);
+      select(/API · v1/);
+      await screen.findByText("Reply 202");
+      const heading = () => screen.getByRole("heading", {name:/Selected conversation/}).textContent;
+      const initial = heading();
+      expect(initial).toContain("2026");
+      // 302 / 3 rounds down to 100. A genuine zero is a sample, unlike the greeting.
+      expect(stats()).toEqual({Status:"Completed", Turns:"3", "Average response":"100 ms",
+        "Fastest response":"0 ms", "Slowest response":"202 ms"});
+      select(/Web widget · v2/);
+      await screen.findByText("Reply 56");
+      expect(heading()).not.toEqual(initial);
+      expect(stats()).toEqual({Status:"Closed", Turns:"2", "Average response":"40 ms",
+        "Fastest response":"25 ms", "Slowest response":"56 ms"});
+      click("All conversations");
+      await screen.findByText("320 ms");
+      expect(stats()).toEqual(totals);
+      expect(screen.queryByText("Reply 56")).toBeNull();
+      expect(screen.queryByRole("heading", {name:/Selected conversation/})).toBeNull();
+    });
+
+    it.each([0, 3])("does not invent timings for greeting-only or incomplete transcripts (%i turns)", async turns => {
+      await open(() => json({conversation:{...apiCall, turns}, messages:turns ? [opening, visitor, reply(17)] : [opening]}));
+      select(/API · v1/);
+      await screen.findByText("Welcome");
+      expect(stats()).toEqual({Status:"Completed", Turns:String(turns), "Average response":"—",
+        "Fastest response":"—", "Slowest response":"—"});
+    });
+
+    it("reloads the selected conversation and updates the row as a live call ends", async () => {
+      let ended = false;
+      await open(() => ended ? firstDetail() : json({
+        conversation:{...apiCall, status:"waiting", turns:1}, messages:[opening, visitor, reply(42)],
+      }));
+      select(/API · v1/);
+      await screen.findByText("Reply 42");
+      expect(stats()["Average response"]).toBe("42 ms");
+      expect(screen.getByRole("button", {name:/API · v1.*Turns 1\s*Waiting/})).toBeTruthy();
+      ended = true;
+      click("Reload");
+      await screen.findByText("Reply 202");
+      expect(screen.getByRole("button", {name:/API · v1.*Turns 3\s*Completed/})).toBeTruthy();
+      expect(stats()["Average response"]).toBe("100 ms");
+      expect(stats().Status).toBe("Completed");
+    });
+
+    it("ignores an older transcript that arrives after a different call was selected", async () => {
+      let delayed!: (response: Response) => void;
+      await open(() => new Promise<Response>(resolve => { delayed = resolve; }));
+      select(/API · v1/);
+      await waitFor(() => expect(delayed).toBeDefined());
+      select(/Web widget · v2/);
+      await screen.findByText("Reply 56");
+      await act(async () => delayed(firstDetail()));
+      expect(stats()["Average response"]).toBe("40 ms");
+      expect(screen.queryByText("Reply 202")).toBeNull();
+      expect(screen.getByText("Reply 56")).toBeTruthy();
+    });
   });
 
   it("rejects non-admin and cross-company calls before sending, and delegates an expired login", async () => {

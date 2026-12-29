@@ -36,6 +36,7 @@
   border-radius: var(--radius-sm);
 }
 .agent-studio .sd-stats dt { color: var(--as-muted); font-size: .84rem; }
+.agent-studio .sd-stats > div { min-width: 0; overflow-wrap: anywhere; }
 .agent-studio .sd-stats dd { font-size: 1.35rem; font-weight: 600; font-variant-numeric: tabular-nums; margin: .3rem 0 0; }
 .agent-studio .sd-records > div { padding-inline-end: var(--inset); }
 .agent-studio .sd-records > section { padding-inline-start: var(--inset); display: grid; gap: .75rem; }

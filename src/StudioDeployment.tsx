@@ -374,6 +374,22 @@ function ChannelPanel({api, data, busy, run, ask, update, base, secret, setSecre
   </>;
 }
 
+function responseTimes(detail: Transcript | undefined) {
+  if (!detail?.conversation.turns) return;
+  const { messages, conversation: { turns } } = detail;
+  // The opening greeting is recorded with zero latency, before turn one.
+  // Actual replies can also take zero milliseconds. Keep them in the average.
+  const times = messages
+    .filter((line, index) => line.role === "agent" && !(index === 0 && line.latencyMs === 0))
+    .map(line => line.latencyMs);
+  // An active call may advance between the summary and transcript reads.
+  if (times.length !== turns || times.some(ms => !Number.isFinite(ms) || ms < 0)) return;
+  return {
+    average: Math.floor(times.reduce((sum, ms) => sum + ms, 0) / turns),
+    fastest: Math.min(...times), slowest: Math.max(...times),
+  };
+}
+
 function Conversations({api, onUnauthorized}: Pick<Panel, "api"> & Pick<Props, "onUnauthorized">) {
   const {s, t, date} = useLabels();
   const [activity, setActivity] = useState<Activity>();
@@ -396,7 +412,12 @@ function Conversations({api, onUnauthorized}: Pick<Panel, "api"> & Pick<Props, "
           if (!signal.aborted) setActivity(list);
         } else {
           const detail = await api.transcript(signal, selection);
-          if (!signal.aborted) setTranscript(detail);
+          if (signal.aborted) return;
+          setTranscript(detail);
+          // A call can finish while its history page is open.
+          setActivity(list => list && {
+            ...list, items: list.items.map(row => row.id === selection ? detail.conversation : row),
+          });
         }
       } catch (reason) {
         if (signal.aborted) return;
@@ -414,25 +435,39 @@ function Conversations({api, onUnauthorized}: Pick<Panel, "api"> & Pick<Props, "
     setSelection(""); setPage(current => current + delta);
     setActivity(undefined); setTranscript(undefined); setRefresh(count => count + 1);
   }
-  const stats: [DeploymentLabel, number, string?][] = activity ? [
+  const detail = transcript?.conversation.id === selection ? transcript : undefined;
+  const selected = detail?.conversation ?? activity?.items.find(row => row.id === selection);
+  const timing = responseTimes(detail);
+  const stats: [DeploymentLabel, number | string | undefined, string?][] = selected ? [
+    ["status", t(issueLabel(selected.status))], ["turns", selected.turns],
+    ["latency", timing?.average, t("ms")], ["fastest", timing?.fastest, t("ms")],
+    ["slowest", timing?.slowest, t("ms")],
+  ] : activity ? [
     ["total", activity.total], ["ongoing", activity.active], ["completed", activity.completed],
     ["meanTurns", activity.averageTurns], ["latency", activity.averageLatencyMs, t("ms")],
   ] : [];
   const summary = (row: Conversation) => <small>
     {row.channel === "api" ? "API" : t("widget")} · v{row.version} · {row.language.toUpperCase()} · {t("turns")} {row.turns}
   </small>;
-  const messages = transcript?.messages.filter(item => item.role === "agent" || item.role === "visitor");
+  const messages = detail?.messages.filter(item => item.role === "agent" || item.role === "visitor");
   return <div className="as-body">
     <div className="as-row">
-      <h3>{t("recent")}</h3>
-      <button className="secondary-button small-button" onClick={() => reload()}>{s("reload")}</button>
+      <h3>{selected ? t("selectedConversation") + " · " + date(selected.startedAt) : t("recent")}</h3>
+      <div className="as-actions">
+        {selected && <button className="secondary-button small-button" onClick={() => reload()}>
+          {t("allConversations")}
+        </button>}
+        <button className="secondary-button small-button" onClick={() => selected ? setRefresh(n => n + 1) : reload()}>
+          {s("reload")}
+        </button>
+      </div>
     </div>
     {error && <div className="as-alert" role="alert">{s(error === "noAccess" ? "noAccess" : "loadError")}</div>}
     {busy && <p role="status">{s("loading")}</p>}
     {activity && <>
-      <dl className="sd-stats">
+      <dl className="sd-stats" aria-live="polite" aria-atomic="true" aria-busy={busy}>
         {stats.map(([label, value, unit]) => <div key={label}>
-          <dt>{t(label)}</dt><dd>{value == null ? "—" : Math.round(value * 10) / 10}{unit && value != null && " " + unit}</dd>
+          <dt>{t(label)}</dt><dd>{value ?? "—"}{unit && value != null && " " + unit}</dd>
         </div>)}
       </dl>
       <div className="sd-grid sd-records">
@@ -454,8 +489,8 @@ function Conversations({api, onUnauthorized}: Pick<Panel, "api"> & Pick<Props, "
         <section>
           <h3>{t("transcript")}</h3>
           <small>{t("historyHint")}</small>
-          {transcript && messages && <>
-            <div className="sd-option">{summary(transcript.conversation)}</div>
+          {detail && messages && <>
+            <div className="sd-option">{summary(detail.conversation)}</div>
             {!messages.length && <p>{t("noMessages")}</p>}
             <ol className="sd-log">
               {messages.map((item, index) => <li key={index} data-role={item.role}>
@@ -463,7 +498,7 @@ function Conversations({api, onUnauthorized}: Pick<Panel, "api"> & Pick<Props, "
                   {t(item.role === "visitor" ? "visitor" : "agent")} · {date(item.at)}
                   {item.role === "agent" && item.latencyMs > 0 && " · " + item.latencyMs + " " + t("ms")}
                 </small>
-                <p lang={transcript.conversation.language}>{item.text}</p>
+                <p lang={detail.conversation.language}>{item.text}</p>
               </li>)}
             </ol>
           </>}
