@@ -252,6 +252,8 @@ describe("Agent Studio deployment", () => {
     const opening = message("agent", "Welcome", 0);
     const visitor = message("visitor", "Question", 0);
     const reply = (ms: number) => message("agent", "Reply " + ms, ms);
+    const measured = {waitMs:1450, silenceMs:600, recognitionMs:285, llmMs:337,
+      synthesisMs:480, streamed:true, cached:false};
     const firstDetail = () => json({conversation:apiCall, messages:[
       opening, visitor, reply(0), visitor, message("tool", "private", 9000), reply(100), visitor, reply(202),
     ]});
@@ -280,6 +282,74 @@ describe("Agent Studio deployment", () => {
       await screen.findByText("320 ms");
     }
     const select = (name: RegExp) => fireEvent.click(screen.getByRole("button", {name}));
+
+    it("uses measured voice waits, keeps processing separate and shows overlapping stages", async () => {
+      await open(() => json({conversation:apiCall, messages:[
+        {...opening, voiceTiming:measured}, {...visitor, voiceTiming:measured},
+        {...reply(360), voiceTiming:measured}, visitor, reply(120), visitor,
+        {...reply(0), voiceTiming:{...measured, waitMs:950, llmMs:null, synthesisMs:0, streamed:false, cached:true}},
+      ]}));
+      select(/API · v1/);
+      await screen.findByText("Reply 360");
+      expect(stats()).toEqual({Status:"Completed", Turns:"3", "Average wait":"1200 ms",
+        "Shortest wait":"950 ms", "Longest wait":"1450 ms"});
+      expect(screen.getByText("Replies with wait times 2 / 3")).toBeTruthy();
+      expect(screen.getByText("Average processing 160 ms")).toBeTruthy();
+      expect(screen.getByText(/excludes carrier and handset delays/)).toBeTruthy();
+      expect(screen.getByText(/· Processing 120 ms/)).toBeTruthy();
+      const first = screen.getByText("Wait 1450 ms · Processing 360 ms");
+      fireEvent.click(first);
+      const stages = within(first.closest("details")!);
+      for (const [name, ms] of [["End-of-speech pause","600 ms"], ["ASR after capture · streaming","285 ms"],
+        ["Language model (LLM)","337 ms"], ["Voice startup (TTS)","480 ms"]]) {
+        expect(stages.getByText(name).nextElementSibling?.textContent).toBe(ms);
+      }
+      const cached = screen.getByText("Wait 950 ms · Processing 0 ms");
+      fireEvent.click(cached);
+      const details = within(cached.closest("details")!);
+      expect(details.getByText("Voice startup (TTS) · cached").nextElementSibling?.textContent).toBe("0 ms");
+      expect(details.getByText("Language model (LLM)").nextElementSibling?.textContent).toBe("Not used");
+      expect(details.queryByText(/streaming/)).toBeNull();
+      select(/Web widget · v2/);
+      await screen.findByText("Reply 56");
+      expect(stats()["Average response"]).toBe("40 ms");
+      expect(screen.queryByText(/Replies with wait times/)).toBeNull();
+      expect(screen.queryByText(/Average wait/)).toBeNull();
+    });
+
+    it("ignores invalid voice measurements and accepts omitted model time", async () => {
+      const invalid = [{waitMs:0}, {waitMs:"1500"}, {waitMs:10.4}, {waitMs:1800001}, {recognitionMs:undefined},
+        {recognitionMs:1500}, {silenceMs:-1}, {synthesisMs:null}, {llmMs:-20}, {streamed:"true"}, {cached:1}, {cached:true}];
+      const turns = invalid.length + 1;
+      await open(() => json({conversation:{...apiCall, turns}, messages:[
+        opening, ...invalid.flatMap((bad, i) => [visitor, {...reply(i), voiceTiming:{...measured, ...bad}}]),
+        visitor, {...reply(99), voiceTiming:{...measured, llmMs:undefined}},
+      ]}));
+      select(/API · v1/);
+      await screen.findByText("Reply 99");
+      expect(stats()["Average wait"]).toBe("1450 ms");
+      expect(screen.getByText("Replies with wait times 1 / " + turns)).toBeTruthy();
+      expect(document.querySelectorAll(".sd-reply-timing")).toHaveLength(1);
+      expect(screen.getByText("Not used")).toBeTruthy();
+    });
+
+    it.each([
+      ["ru", "Диалоги", "Среднее ожидание", "мс", "Языковая модель (LLM)"],
+      ["hy", "Զրույցներ", "Սպասման միջին ժամանակ", "մվ", "Լեզվային մոդել (LLM)"],
+    ])("localizes measured replies in %s", async (locale, tab, average, unit, model) => {
+      localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+      stub(path => {
+        if (path === root) return json(saved);
+        if (path.startsWith(root + "/conversations?")) return json({total:1, items:[apiCall]});
+        return json({conversation:{...apiCall, turns:1}, messages:[opening, visitor, {...reply(399), voiceTiming:measured}]});
+      });
+      mount();
+      fireEvent.click(await screen.findByRole("button", {name:tab}));
+      fireEvent.click(await screen.findByRole("button", {name:/API · v1/}));
+      await screen.findByText("Reply 399");
+      expect(stats()[average]).toBe("1450 " + unit);
+      expect(screen.getByText(model).nextElementSibling?.textContent).toBe("337 " + unit);
+    });
 
     it("switches from totals to the selected call's timings and restores totals on reset", async () => {
       await open();

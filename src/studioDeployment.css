@@ -38,6 +38,14 @@
 .agent-studio .sd-stats dt { color: var(--as-muted); font-size: .84rem; }
 .agent-studio .sd-stats > div { min-width: 0; overflow-wrap: anywhere; }
 .agent-studio .sd-stats dd { font-size: 1.35rem; font-weight: 600; font-variant-numeric: tabular-nums; margin: .3rem 0 0; }
+.agent-studio .sd-voice-note { display: flex; flex-wrap: wrap; gap: .35rem 1.5rem; font-size: .88rem; font-variant-numeric: tabular-nums; }
+.agent-studio .sd-voice-note small { flex: 1 0 100%; line-height: 1.5; }
+.agent-studio .sd-reply-timing { margin-top: .55rem; font-variant-numeric: tabular-nums; }
+.agent-studio .sd-reply-timing summary { font-size: .84rem; }
+.agent-studio .sd-reply-timing dl { display: grid; gap: .3rem; margin: .45rem 0 0; font-size: .84rem; }
+.agent-studio .sd-reply-timing dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem .8rem; }
+.agent-studio .sd-reply-timing dt { color: var(--as-muted); }
+.agent-studio .sd-reply-timing dd { margin: 0; font-weight: 600; }
 .agent-studio .sd-records > div { padding-inline-end: var(--inset); }
 .agent-studio .sd-records > section { padding-inline-start: var(--inset); display: grid; gap: .75rem; }
 .agent-studio .sd-records .as-list { max-height: max(280px, 52dvh); }

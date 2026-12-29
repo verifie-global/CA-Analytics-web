@@ -9,7 +9,7 @@ import { useStudioConfirm } from "./useStudioConfirm";
 import { deploymentText, issueLabel, type DeploymentLabel } from "./studioDeploymentMessages";
 import {
   pageSize, studioDeploymentApi, type Activity, type Candidate, type Conversation, type Deployment,
-  type Release, type Transcript, type Validation,
+  type Release, type Transcript, type Validation, type VoiceTiming,
 } from "./studioDeploymentApi";
 import { StudioCallSources } from "./StudioCallSources";
 import "./studioDeployment.css";
@@ -374,6 +374,13 @@ function ChannelPanel({api, data, busy, run, ask, update, base, secret, setSecre
   </>;
 }
 
+function summarizeTimes(times: number[]) {
+  return {
+    average: Math.floor(times.reduce((sum, ms) => sum + ms, 0) / times.length),
+    fastest: Math.min(...times), slowest: Math.max(...times),
+  };
+}
+
 function responseTimes(detail: Transcript | undefined) {
   if (!detail?.conversation.turns) return;
   const { messages, conversation: { turns } } = detail;
@@ -384,10 +391,32 @@ function responseTimes(detail: Transcript | undefined) {
     .map(line => line.latencyMs);
   // An active call may advance between the summary and transcript reads.
   if (times.length !== turns || times.some(ms => !Number.isFinite(ms) || ms < 0)) return;
-  return {
-    average: Math.floor(times.reduce((sum, ms) => sum + ms, 0) / turns),
-    fastest: Math.min(...times), slowest: Math.max(...times),
-  };
+  return summarizeTimes(times);
+}
+
+function measuredVoice(value: VoiceTiming | null | undefined) {
+  if (!value || typeof value.cached !== "boolean" || typeof value.streamed !== "boolean") return;
+  // Match the gateway's 30-minute ceiling. Model duration can include multiple requests.
+  const {waitMs, silenceMs, recognitionMs, synthesisMs, llmMs} = value;
+  if (!Number.isSafeInteger(waitMs) || waitMs < 1 || waitMs > 30 * 60 * 1000 ||
+      [silenceMs, recognitionMs, synthesisMs].some(ms => !Number.isSafeInteger(ms) || ms < 0 || ms > waitMs) ||
+      (value.cached && synthesisMs !== 0) ||
+      (llmMs != null && (!Number.isSafeInteger(llmMs) || llmMs < 0))) return;
+  return value;
+}
+
+function ReplyTiming({voice, processing}: {voice: VoiceTiming; processing: number}) {
+  const {t} = useLabels();
+  const ms = (value: number) => Number.isFinite(value) && value >= 0 ? value + " " + t("ms") : "—";
+  return <details className="sd-reply-timing">
+    <summary>{t("waitTime")} {ms(voice.waitMs)} · {t("processingTime")} {ms(processing)}</summary>
+    <dl>
+      <div><dt>{t("silence")}</dt><dd>{ms(voice.silenceMs)}</dd></div>
+      <div><dt>{t("recognition")}{voice.streamed && " · " + t("streamed")}</dt><dd>{ms(voice.recognitionMs)}</dd></div>
+      <div><dt>{t("modelTime")}</dt><dd>{voice.llmMs == null ? t("unused") : ms(voice.llmMs)}</dd></div>
+      <div><dt>{t("voiceStartup")}{voice.cached && " · " + t("cached")}</dt><dd>{ms(voice.synthesisMs)}</dd></div>
+    </dl>
+  </details>;
 }
 
 function Conversations({api, onUnauthorized}: Pick<Panel, "api"> & Pick<Props, "onUnauthorized">) {
@@ -438,7 +467,18 @@ function Conversations({api, onUnauthorized}: Pick<Panel, "api"> & Pick<Props, "
   const detail = transcript?.conversation.id === selection ? transcript : undefined;
   const selected = detail?.conversation ?? activity?.items.find(row => row.id === selection);
   const timing = responseTimes(detail);
-  const stats: [DeploymentLabel, number | string | undefined, string?][] = selected ? [
+  const messages = detail?.messages.filter(item => item.role === "agent" || item.role === "visitor")
+    .map((item, index, lines) => ({...item, voiceTiming: detail.conversation.channel === "api" &&
+      lines[index - 1]?.role === "visitor" && item.role === "agent" ? measuredVoice(item.voiceTiming) : undefined}));
+  // Measure only replies for which the gateway actually sent audio. A greeting,
+  // an unfinished turn and older calls have no sample. Stage times can overlap.
+  const waits = messages?.flatMap(item => item.voiceTiming ? [item.voiceTiming.waitMs] : []) ?? [];
+  const voice = selected && waits.length && waits.length <= selected.turns ? summarizeTimes(waits) : undefined;
+  const stats: [DeploymentLabel, number | string | undefined, string?][] = selected && voice ? [
+    ["status", t(issueLabel(selected.status))], ["turns", selected.turns],
+    ["averageWait", voice.average, t("ms")], ["shortestWait", voice.fastest, t("ms")],
+    ["longestWait", voice.slowest, t("ms")],
+  ] : selected ? [
     ["status", t(issueLabel(selected.status))], ["turns", selected.turns],
     ["latency", timing?.average, t("ms")], ["fastest", timing?.fastest, t("ms")],
     ["slowest", timing?.slowest, t("ms")],
@@ -449,7 +489,6 @@ function Conversations({api, onUnauthorized}: Pick<Panel, "api"> & Pick<Props, "
   const summary = (row: Conversation) => <small>
     {row.channel === "api" ? "API" : t("widget")} · v{row.version} · {row.language.toUpperCase()} · {t("turns")} {row.turns}
   </small>;
-  const messages = detail?.messages.filter(item => item.role === "agent" || item.role === "visitor");
   return <div className="as-body">
     <div className="as-row">
       <h3>{selected ? t("selectedConversation") + " · " + date(selected.startedAt) : t("recent")}</h3>
@@ -470,6 +509,11 @@ function Conversations({api, onUnauthorized}: Pick<Panel, "api"> & Pick<Props, "
           <dt>{t(label)}</dt><dd>{value ?? "—"}{unit && value != null && " " + unit}</dd>
         </div>)}
       </dl>
+      {voice && selected && <div className="sd-voice-note">
+        <strong>{t("measuredReplies")} {waits.length} / {selected.turns}</strong>
+        {timing && <strong>{t("averageProcessing")} {timing.average} {t("ms")}</strong>}
+        <small>{t("waitHint")}</small>
+      </div>}
       <div className="sd-grid sd-records">
         <div>
           {!activity.items.length && <p className="as-hint">{t("noConversations")}</p>}
@@ -496,9 +540,11 @@ function Conversations({api, onUnauthorized}: Pick<Panel, "api"> & Pick<Props, "
               {messages.map((item, index) => <li key={index} data-role={item.role}>
                 <small>
                   {t(item.role === "visitor" ? "visitor" : "agent")} · {date(item.at)}
-                  {item.role === "agent" && item.latencyMs > 0 && " · " + item.latencyMs + " " + t("ms")}
+                  {item.role === "agent" && !item.voiceTiming && item.latencyMs > 0 &&
+                    " · " + (voice ? t("processingTime") + " " : "") + item.latencyMs + " " + t("ms")}
                 </small>
                 <p lang={detail.conversation.language}>{item.text}</p>
+                {item.voiceTiming && <ReplyTiming voice={item.voiceTiming} processing={item.latencyMs} />}
               </li>)}
             </ol>
           </>}

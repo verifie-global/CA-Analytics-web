@@ -44,8 +44,13 @@ export type Activity = {
   total: number; completed: number; active: number; averageTurns: number; averageLatencyMs: number;
   items: Conversation[];
 };
+export type VoiceTiming = {
+  waitMs: number; silenceMs: number; recognitionMs: number; llmMs?: number | null;
+  synthesisMs: number; cached: boolean; streamed: boolean;
+};
 export type Transcript = {
-  conversation: Conversation; messages: {role: string; text: string; at: string; latencyMs: number}[];
+  conversation: Conversation;
+  messages: {role: string; text: string; at: string; latencyMs: number; voiceTiming?: VoiceTiming | null}[];
 };
 
 export const pageSize = 25;
