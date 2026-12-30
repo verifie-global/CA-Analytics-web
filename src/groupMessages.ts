@@ -2,6 +2,19 @@ import type { LocaleCode } from "./types";
 
 const messages = {
   title: ["Access groups", "Մուտքի խմբեր", "Группы доступа"],
+  standardUser: ["Standard user", "Սովորական օգտատեր", "Обычный пользователь"],
+  companyAdmin: ["Company admin", "Ընկերության ադմինիստրատոր", "Администратор компании"],
+  createAdmin: ["Create admin", "Ստեղծել ադմինիստրատոր", "Создать администратора"],
+  companyAdminHelp: [
+    "This admin can manage users and view all agents and calls in this company. Platform access is separate.",
+    "Ադմինիստրատորը կարող է կառավարել օգտատերերին և տեսնել այս ընկերության բոլոր օպերատորներին ու զանգերը։ Հարթակի կառավարման իրավունքը տրվում է առանձին։",
+    "Администратор может управлять пользователями и видеть всех операторов и звонки этой компании. Доступ к управлению платформой предоставляется отдельно.",
+  ],
+  noAgents: [
+    "Assign agents to give this user access to their calls.",
+    "Կցեք օպերատորներին, որպեսզի օգտատերը տեսնի նրանց զանգերը։",
+    "Назначьте операторов, чтобы пользователь мог видеть их звонки.",
+  ],
   intro: ["Members receive the highest access granted by any of their groups. Agent assignments still limit which calls they can see.", "Օգտատիրոջ համար գործում է իր խմբերում տրված ամենաբարձր իրավունքը։ Տեսանելի զանգերը սահմանափակվում են կցված օպերատորներով։", "Пользователь получает наивысший уровень доступа из всех своих групп. Список доступных звонков по-прежнему зависит от назначенных операторов."],
   add: ["Create group", "Ստեղծել խումբ", "Создать группу"],
   load: ["Loading access groups…", "Բեռնվում են խմբերը…", "Загрузка групп…"],
@@ -13,9 +26,9 @@ const messages = {
     "Без группы доступа пользователю доступен только его профиль.",
   ],
   userAccess: [
-    "Access groups determine which pages users can open. To view calls, users also need assigned agents.",
-    "Մուտքի խմբերը որոշում են, թե որ էջերը կարող են բացել օգտատերերը։ Զանգերը տեսնելու համար անհրաժեշտ են նաև կցված օպերատորներ։",
-    "Группы доступа определяют, какие страницы можно открывать. Для просмотра звонков также нужно назначить операторов.",
+    "Standard users need access groups for pages and assigned agents for calls. Company admins can see all calls in their company.",
+    "Սովորական օգտատերերին էջերի համար անհրաժեշտ են մուտքի խմբեր, իսկ զանգերի համար՝ կցված օպերատորներ։ Ադմինիստրատորները տեսնում են իրենց ընկերության բոլոր զանգերը։",
+    "Обычным пользователям нужны группы доступа для страниц и назначенные операторы для звонков. Администраторы видят все звонки своей компании.",
   ],
   groupLoadError: [
     "Could not load access groups. Reload before assigning access.",

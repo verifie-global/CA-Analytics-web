@@ -38,13 +38,7 @@
 .user-directory tbody tr { border-bottom: 1px solid var(--line); }
 .user-directory th.user-identity { width: 26%; min-width: 12rem; }
 .user-directory th.user-groups { width: 14%; min-width: 6rem; }
-.user-directory td.user-groups, .user-modal .group-picker span { overflow-wrap: anywhere; }
-.user-modal .group-picker .agent-options {
-  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
-  max-height: 10rem;
-}
-.user-modal .group-picker label { cursor: pointer; }
-.user-modal .group-picker input { flex: none; }
+.user-directory td.user-groups { overflow-wrap: anywhere; }
 .user-directory th.user-agents { width: 15%; min-width: 7.2rem; }
 .user-directory th.user-controls { width: 1%; text-align: center; }
 .user-directory tbody tr:hover { background: var(--bg-page); }
@@ -144,6 +138,178 @@
   .user-directory .user-controls { grid-column: 3; grid-row: 1; }
   .user-directory .user-controls:empty { display: none; }
   .user-actions .secondary-button { width: 2.75rem; height: 2.75rem; }
+}
+
+/* Keep the title and actions visible while long directories scroll. */
+dialog.user-editor {
+  --inset: 1.4rem;
+  width: min(45rem, calc(100% - 2rem));
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  margin: auto;
+  color: var(--ink);
+  font: .875rem/1.45 var(--font-sans);
+  overflow: hidden;
+}
+.user-editor::backdrop { background: rgba(20, 28, 48, .32); backdrop-filter: blur(4px); }
+.user-editor form {
+  max-height: calc(100dvh - 2rem - 2px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+.user-editor .modal-heading {
+  padding: 1rem var(--inset);
+  margin: 0;
+  gap: .75rem;
+  justify-content: flex-start;
+  border-bottom: 1px solid var(--line);
+}
+.user-editor svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.user-editor .ue-icon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+  border-radius: var(--radius-sm);
+  background: var(--blue-row);
+  color: var(--blue-ink);
+}
+.user-editor .ue-icon svg { width: 1.3rem; height: 1.3rem; }
+.user-editor button.modal-close { margin-left: auto; border-color: transparent; color: var(--ink-soft); }
+.user-editor .ue-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1.125rem var(--inset);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.user-editor .ue-body > * { flex: none; }
+.ue-roles, .ue-fields, .ue-agents {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ue-roles { gap: .6rem; }
+.ue-roles label, .ue-groups label, .ue-agents label {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  cursor: pointer;
+  color: var(--ink-soft);
+  border-radius: .6rem;
+  padding: .45rem .7rem;
+  min-width: 0;
+}
+.ue-roles label, .ue-groups label { border: 1px solid var(--line-strong); }
+.ue-roles label { min-height: 2.75rem; font-weight: 600; padding-inline: .85rem; }
+.ue-roles input { order: 1; margin-left: auto; }
+.user-editor :is([type=radio], [type=checkbox]) {
+  width: 1rem;
+  height: 1rem;
+  margin-block: 0;
+  margin-right: 0;
+  flex: none;
+  accent-color: var(--blue-ink);
+  cursor: pointer;
+}
+.user-editor input[type=checkbox] { margin-left: 0; }
+.user-editor :is(.ue-roles,.ue-groups,.ue-agents) label:hover { background: var(--surface-alt); }
+.user-editor :is(.ue-roles,.ue-groups,.ue-agents) label:has(:checked) {
+  background: var(--blue-row);
+  border-color: var(--blue);
+  color: var(--blue-ink);
+}
+.user-editor :is(.ue-roles,.ue-groups,.ue-agents) label:has(:focus-visible),
+.user-editor button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.ue-fields { gap: .85rem 1rem; }
+.ue-fields label { display: grid; align-content: start; gap: .35rem; font-weight: 600; font-size: .8125rem; }
+.ue-fields :is(input,select), .ue-search input {
+  min-width: 0;
+  height: 2.625rem;
+  padding: .5rem .75rem;
+  font: 400 .875rem/1.4 var(--font-sans);
+  border-radius: .625rem;
+}
+.ue-fields input:disabled { background: var(--surface-alt); }
+.user-editor input::placeholder { color: #70798a; }
+.ue-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; padding-top: .9rem; border-top: 1px solid var(--line); }
+.ue-section h3 { display: flex; align-items: center; gap: .5rem; margin: 0; font-size: .9375rem; font-weight: 600; }
+.ue-section h3 span {
+  border-radius: 1rem;
+  min-width: 1.4rem;
+  padding: .1rem .38rem;
+  text-align: center;
+  background: var(--blue-row);
+  color: var(--blue-ink);
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+}
+.ue-section small { color: #536075; font-size: .8rem; display: block; overflow-wrap: anywhere; }
+.ue-groups { display: flex; gap: .5rem; flex-wrap: wrap; }
+.ue-groups label { font-size: .8125rem; min-height: 2.25rem; padding-inline: .6rem; gap: .45rem; }
+.ue-agent-header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.ue-search { position: relative; width: min(15rem, 100%); }
+.ue-search svg { position: absolute; left: .65rem; top: 50%; transform: translateY(-50%); color: #536075; pointer-events: none; }
+.ue-search input { padding-left: 2.15rem; height: 2.25rem; font-size: .8125rem; }
+.ue-agents {
+  gap: .15rem .5rem;
+  overflow-y: auto;
+  max-height: 9.5rem;
+  padding: .25rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+}
+.ue-agents label { min-height: 2.25rem; padding: .45rem; }
+.ue-agents > small { grid-column: 1 / -1; padding: .8rem; text-align: center; }
+.ue-info {
+  display: flex;
+  align-items: flex-start;
+  gap: .65rem;
+  padding: .85rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--blue-row);
+  color: var(--ink-soft);
+}
+.ue-info svg { margin-top: .1rem; color: var(--blue-ink); }
+.ue-info strong { display: block; margin-bottom: .25rem; }
+.ue-footer { border-top: 1px solid var(--line); padding: .9rem var(--inset); }
+.ue-footer .modal-actions { gap: .6rem; padding: 0; position: static; }
+.ue-footer .error-message { overflow-wrap: anywhere; max-height: 16dvh; overflow: auto; margin-bottom: .65rem; }
+@media (min-width: 36.01rem) and (max-height: 52rem) {
+  .user-editor .modal-heading, .ue-footer { padding-block: .75rem; }
+  .user-editor .ue-body { gap: .8rem; padding-block: .85rem; }
+  .ue-fields { row-gap: .65rem; }
+  .ue-section { gap: .45rem; padding-top: .75rem; }
+}
+@media (max-width: 36rem) {
+  dialog.user-editor { --inset: 1rem; width: calc(100% - 1rem); border-radius: var(--radius-md); }
+  .user-editor .modal-heading, .ue-footer { padding-block: .75rem; }
+  .ue-fields, .ue-agents { grid-template-columns: minmax(0, 1fr); }
+  .ue-search { width: 100%; }
+  .ue-roles label { font-size: .8125rem; padding-inline: .55rem; gap: .4rem; }
+  .ue-roles svg { display: none; }
+  .ue-fields :is(input,select), .ue-search input { font-size: 1rem; }
+  .ue-agents label, .ue-groups label { min-height: 2.6rem; }
+  .ue-agents { max-height: 11rem; }
+  .app-shell .user-editor .ue-footer .modal-actions > button { padding-inline: .65rem; }
+  .ue-footer button.secondary-button { flex: none; }
+  .ue-footer button[type=submit] { flex: 1; }
+  .user-editor:lang(hy) .ue-roles, .user-editor:lang(ru) .ue-roles { grid-template-columns: minmax(0, 1fr); }
 }
 @container (max-width: 35rem) {
   .user-directory tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }

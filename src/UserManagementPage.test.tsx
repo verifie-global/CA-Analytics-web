@@ -112,7 +112,7 @@ it("creates a user with multiple group memberships and assigns agents separately
   expect(screen.getByRole("columnheader", { name: "Access groups" })).toBeTruthy();
   expect(row(/Pat Jones/).getByText("Account only")).toBeTruthy();
   const editor = createUser();
-  expect(editor.queryByLabelText("Role")).toBeNull();
+  expect(editor.getByRole("radio", { name: "Standard user", checked: true })).toBeTruthy();
   expect(editor.getByText(/only manage their account/)).toBeTruthy();
   fireEvent.click(editor.getByRole("checkbox", { name: "Reviewers" }));
   fireEvent.click(editor.getByRole("checkbox", { name: "Support" }));
@@ -128,6 +128,41 @@ it("creates a user with multiple group memberships and assigns agents separately
   ]);
 });
 
+it("creates a company admin without earlier group or agent choices and resets the next draft", async () => {
+  const writes = await mount();
+  const editor = createUser();
+  fireEvent.click(editor.getByRole("checkbox", { name: "Support" }));
+  fireEvent.click(editor.getByRole("checkbox", { name: /Anna/ }));
+  fireEvent.click(editor.getByRole("radio", { name: "Company admin" }));
+  expect(editor.queryByRole("checkbox")).toBeNull();
+  expect(editor.queryByRole("searchbox")).toBeNull();
+  expect(editor.getByText(/all agents and calls in this company/)).toBeTruthy();
+  fireEvent.click(editor.getByRole("button", { name: "Create admin" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(writes).toEqual([{ path: "/api/companies/8/users", method: "POST", body: {
+    fullName: "New User", email: "new@example.test", password: "test-password",
+    preferredLocale: "en", role: "Admin",
+  } }]);
+  await screen.findByText("Alex Smith");
+  const next = createUser();
+  expect(next.getByRole("radio", { name: "Standard user", checked: true })).toBeTruthy();
+  expect(next.queryByRole("checkbox", { checked: true })).toBeNull();
+});
+
+it("keeps standard access selections when switching back from admin", async () => {
+  const writes = await mount();
+  const editor = createUser();
+  fireEvent.click(editor.getByRole("checkbox", { name: "Support" }));
+  fireEvent.click(editor.getByRole("radio", { name: "Company admin" }));
+  fireEvent.click(editor.getByRole("radio", { name: "Standard user" }));
+  expect(editor.getByRole("checkbox", { name: "Support", checked: true })).toBeTruthy();
+  await save();
+  expect(writes[0].body).toEqual({
+    fullName: "New User", email: "new@example.test", password: "test-password",
+    preferredLocale: "en", groupIds: ["g2"],
+  });
+});
+
 it.each([
   { toggle: "Support", next: ["g1", "g2"] },
   { toggle: "Reviewers", next: [] },
@@ -137,7 +172,7 @@ it.each([
   expect(alex.getByText("Reviewers")).toBeTruthy();
   expect(alex.getByText("Anna")).toBeTruthy();
   fireEvent.click(alex.getByRole("button", { name: "Edit" }));
-  expect(screen.queryByLabelText("Role")).toBeNull();
+  expect(screen.queryByRole("radio")).toBeNull();
   expect(screen.getByRole("checkbox", { name: "Reviewers", checked: true })).toBeTruthy();
   expect(screen.getByRole("checkbox", { name: /Anna/, checked: true })).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: toggle }));
@@ -151,7 +186,7 @@ it.each([
 it("preserves unchanged memberships and administrator privileges on profile edits", async () => {
   const writes = await mount();
   fireEvent.click(row(/admin@example/).getByRole("button", { name: "Edit" }));
-  expect(screen.queryByLabelText("Role")).toBeNull();
+  expect(screen.queryByRole("radio")).toBeNull();
   expect(screen.queryByRole("checkbox")).toBeNull();
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Owner" } });
   await save();
@@ -172,7 +207,9 @@ it.each([false, true])("never writes grants or agent assignments as a delegate w
   expect(screen.queryByRole("checkbox")).toBeNull();
   await save();
   await screen.findByText("Pat Jones");
-  expect(createUser().queryByRole("checkbox")).toBeNull();
+  const editor = createUser();
+  expect(editor.queryByRole("radio")).toBeNull();
+  expect(editor.queryByRole("checkbox")).toBeNull();
   await save();
   expect(writes.map(write => write.body)).toEqual([
     { fullName: "Pat Jones", preferredLocale: "en" },

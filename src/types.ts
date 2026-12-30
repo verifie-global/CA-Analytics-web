@@ -402,7 +402,10 @@ export type CompanyUserInput = {
   groupIds?: string[];
 };
 
-export type CreateCompanyUserRequest = CompanyUserInput & { password: string };
+export type CreateCompanyUserRequest = Omit<CompanyUserInput, "groupIds"> & { password: string } & (
+  | { role?: "User"; groupIds?: string[] }
+  | { role: "Admin"; groupIds?: never }
+);
 
 export type UpdateCompanyUserRequest = Pick<
   CompanyUserInput,

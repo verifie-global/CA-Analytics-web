@@ -26,6 +26,7 @@ type Props = {
 type Editor = {
   mode: "create" | "edit";
   user: CompanyUser | null;
+  role: CompanyUser["role"];
   name: string;
   email: string;
   groupIds: string[];
@@ -36,12 +37,21 @@ type Editor = {
 };
 
 const emptyEditor = (preferredLocale: LocaleCode): Editor => ({
-  mode: "create", user: null, name: "", email: "", groupIds: [], previousGroupIds: [], password: "", agentIds: [],
+  mode: "create", user: null, role: "User", name: "", email: "", groupIds: [], previousGroupIds: [], password: "", agentIds: [],
   preferredLocale,
 });
 
 const selectionChanged = <T,>(current: T[], previous: T[]) =>
   current.length !== previous.length || current.some(id => !previous.includes(id));
+
+function openUserDialog(dialog: HTMLDialogElement | null) {
+  if (!dialog || dialog.open) return;
+  if (dialog.showModal) dialog.showModal();
+  else dialog.open = true;
+}
+
+const updateSelection = <T,>(values: T[], id: T, checked: boolean) =>
+  checked ? [...values, id] : values.filter(value => value !== id);
 
 const formatDate = (value?: string | null) => {
   if (!value) return "Never";
@@ -79,6 +89,7 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [editor, setEditor] = useState<Editor | null>(null);
+  const creatingAdmin = admin && editor?.mode === "create" && editor.role === "Admin";
   const [agentSearch, setAgentSearch] = useState("");
   const [passwordUser, setPasswordUser] = useState<CompanyUser | null>(null);
   const [newPassword, setNewPassword] = useState("");
@@ -141,7 +152,7 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
     const groupIds = memberships.get(user.id)?.map(group => group.id) ?? [];
     setError("");
     setEditor({
-      mode: "edit", user, name: user.name, email: user.email, password: "",
+      mode: "edit", user, role: user.role, name: user.name, email: user.email, password: "",
       groupIds, previousGroupIds: groupIds,
       agentIds: user.assignedAgents.map((agent) => agent.id),
       preferredLocale: user.preferredLocale,
@@ -169,19 +180,20 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
     setSaving(true);
     try {
       if (editor.mode === "create") {
+        const access = creatingAdmin ? { role: "Admin" as const } : admin ? { groupIds: editor.groupIds } : {};
         const created = await createCompanyUser(settings, {
-          ...profile, email: editor.email.trim(), password: editor.password,
-          ...(admin && { groupIds: editor.groupIds }),
+          ...profile, email: editor.email.trim(), password: editor.password, ...access,
         });
         profileSaved = true;
+        const assignAgents = admin && !creatingAdmin && editor.agentIds.length > 0;
         let createdId = Number(created.id);
-        if (admin && editor.agentIds.length && !(createdId > 0)) {
+        if (assignAgents && !(createdId > 0)) {
           const refreshedUsers = await fetchCompanyUsers(settings);
           createdId = refreshedUsers.find(
             (user) => user.email.toLowerCase() === editor.email.trim().toLowerCase(),
           )?.id ?? 0;
         }
-        if (admin && editor.agentIds.length) {
+        if (assignAgents) {
           if (!(createdId > 0)) throw new Error(text("agentSaveError"));
           await assignCompanyUserAgents(settings, createdId, editor.agentIds);
         }
@@ -234,8 +246,10 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
     finally { setSaving(false); }
   };
 
-  const visibleAgents = agents.filter((agent) =>
-    `${agent.name} ${agent.externalId ?? ""}`.toLowerCase().includes(agentSearch.toLowerCase()));
+  const query = agentSearch.trim().toLowerCase();
+  const visibleAgents = query ? agents.filter(agent =>
+    `${agent.name} ${agent.externalId ?? ""}`.toLowerCase().includes(query)) : agents;
+  const closeEditor = () => { if (!saving) { setEditor(null); setError(""); } };
 
   return (
     <section className="panel user-management">
@@ -341,41 +355,113 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
         </div>}
 
       </>}
-      {editor ? <div className="modal-backdrop" role="presentation">
-        <section className="modal-card user-modal" role="dialog" aria-modal="true" aria-labelledby="user-editor-title">
-          <div className="modal-heading"><h2 id="user-editor-title">{editor.mode === "create" ? "Create user" : "Edit user"}</h2><button type="button" className="modal-close" onClick={() => setEditor(null)} aria-label="Close">×</button></div>
-          <form className="grid-form" onSubmit={submitEditor}>
-            <label>Name<input value={editor.name} onChange={(e) => setEditor({ ...editor, name: e.target.value })} required /></label>
-            <label>Email<input type="email" value={editor.email} onChange={(e) => setEditor({ ...editor, email: e.target.value })} disabled={editor.mode === "edit"} required /></label>
-            <label>Language<select value={editor.preferredLocale} onChange={(e) => setEditor({ ...editor, preferredLocale: e.target.value as LocaleCode })}>{options.supportedLocales.map((option) => <option key={option.code} value={option.code}>{option.nativeName}</option>)}</select></label>
-            {editor.mode === "create" ? <label>Password<input type="password" minLength={8} value={editor.password} onChange={(e) => setEditor({ ...editor, password: e.target.value })} required /><small>At least 8 characters</small></label> : null}
-            {admin && editor.user?.role !== "Admin" && groups && (
-              <fieldset className="agent-picker group-picker full-width" disabled={saving} data-i18n-skip>
-                <legend>{text("title")}</legend>
-                {groups.length ? <div className="agent-options">
-                  {groups.map(group => <label key={group.id}>
-                    <input type="checkbox" checked={editor.groupIds.includes(group.id)}
-                      onChange={e => setEditor({ ...editor, groupIds: e.target.checked
-                        ? [...editor.groupIds, group.id] : editor.groupIds.filter(id => id !== group.id) })} />
-                    <span>{group.name}</span>
-                  </label>)}
-                </div> : <p>{text("empty")}</p>}
-                {!editor.groupIds.length && <small role="status">{text("accountOnlyHelp")}</small>}
-              </fieldset>
+      {editor && <dialog ref={openUserDialog} className="modal-card user-modal user-editor"
+        aria-labelledby="user-editor-title" aria-modal="true"
+        onCancel={event => { event.preventDefault(); closeEditor(); }}>
+        <form onSubmit={submitEditor}>
+          <div className="modal-heading">
+            <span className="ue-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/>
+                <path d="M2.5 20v-1a6.5 6.5 0 0 1 13 0v1"/>
+                <path d={editor.mode === "create" ? "M19 8v6m-3-3h6" : "m15 13 5-5 2 2-5 5-3 1z"}/>
+              </svg>
+            </span>
+            <h2 id="user-editor-title">{t(editor.mode === "create" ? "Create user" : "Edit user")}</h2>
+            <button type="button" className="modal-close" disabled={saving} onClick={closeEditor} aria-label={t("Close")}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <div className="ue-body" data-i18n-skip>
+            {admin && editor.mode === "create" && (
+              <div className="ue-roles" role="radiogroup" aria-label={t("Role")}>
+                {(["User", "Admin"] as const).map(role => (
+                  <label key={role}>
+                    <input type="radio" name="role" value={role} checked={editor.role === role} disabled={saving}
+                      onChange={() => setEditor({ ...editor, role })} />
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      {role === "User" ? <><circle cx="12" cy="8" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></>
+                        : <path d="M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5zM8.5 12l2.5 2.5 4.5-5"/>}
+                    </svg>
+                    {text(role === "User" ? "standardUser" : "companyAdmin")}
+                  </label>
+                ))}
+              </div>
             )}
-            {!admin && <div className="assignment-notice full-width" data-i18n-skip>
+            {admin && editor.role === "Admin" && (
+              <div className="ue-info" role="status">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg>
+                <div>{editor.mode === "edit" && <strong>{text("companyAdmin")}</strong>}{text("companyAdminHelp")}</div>
+              </div>
+            )}
+            <div className="ue-fields">
+              <label>{t("Name")}
+                <input autoFocus autoComplete="off" value={editor.name} disabled={saving}
+                  onChange={e => setEditor({ ...editor, name: e.target.value })} required />
+              </label>
+              <label>{t("Email")}
+                <input type="email" autoComplete="off" value={editor.email} disabled={saving || editor.mode === "edit"}
+                  onChange={e => setEditor({ ...editor, email: e.target.value })} required />
+              </label>
+              <label>{t("Language")}
+                <select value={editor.preferredLocale} disabled={saving}
+                  onChange={e => setEditor({ ...editor, preferredLocale: e.target.value as LocaleCode })}>
+                  {options.supportedLocales.map(option => <option key={option.code} value={option.code}>{option.nativeName}</option>)}
+                </select>
+              </label>
+              {editor.mode === "create" && <label>{t("Password")}
+                <input type="password" autoComplete="new-password" minLength={8} placeholder={t("At least 8 characters")}
+                  value={editor.password} disabled={saving} onChange={e => setEditor({ ...editor, password: e.target.value })} required />
+              </label>}
+            </div>
+            {!admin && <div className="ue-info">
               {editor.mode === "create" && text("accountOnlyHelp") + " "}{text("viewOnly")}
             </div>}
-            {!admin ? null : editor.user?.role !== "Admin" ? <fieldset className="agent-picker full-width"><legend>Assigned agents</legend>
-              <input type="search" placeholder="Search agents" aria-label="Search agents" value={agentSearch} onChange={(e) => setAgentSearch(e.target.value)} />
-              <div className="agent-options">{visibleAgents.length ? visibleAgents.map((agent) => <label key={agent.id}><input type="checkbox" checked={editor.agentIds.includes(agent.id)} onChange={(e) => setEditor({ ...editor, agentIds: e.target.checked ? [...editor.agentIds, agent.id] : editor.agentIds.filter((id) => id !== agent.id) })} /><span>{agent.name}{agent.externalId ? ` — ${agent.externalId}` : ""}</span></label>) : <p>No matching agents.</p>}</div>
-              <small>No assigned agents means this user cannot see call data.</small>
-            </fieldset> : <div className="assignment-notice full-width" data-i18n-skip>{text("admins")}</div>}
-            {error && <div className="form-message error-message full-width" role="alert">{error}</div>}
-            <div className="modal-actions full-width"><button type="button" className="secondary-button" onClick={() => setEditor(null)}>Cancel</button><button type="submit" disabled={saving || loading}>{saving ? "Saving…" : "Save user"}</button></div>
-          </form>
-        </section>
-      </div> : null}
+            {admin && editor.role === "User" && groups && <>
+              <section className="ue-section" aria-labelledby="ue-groups">
+                <h3 id="ue-groups">{text("title")} <span>{editor.groupIds.length}</span></h3>
+                {groups.length ? <div className="ue-groups">
+                  {groups.map(group => <label key={group.id}>
+                    <input type="checkbox" disabled={saving} checked={editor.groupIds.includes(group.id)}
+                      onChange={e => setEditor({ ...editor, groupIds: updateSelection(editor.groupIds, group.id, e.target.checked) })} />
+                    {group.name}
+                  </label>)}
+                </div> : <small>{text("empty")}</small>}
+                {!editor.groupIds.length && <small role="status">{text("accountOnlyHelp")}</small>}
+              </section>
+              <section className="ue-section" aria-labelledby="ue-agents">
+                <div className="ue-agent-header">
+                  <h3 id="ue-agents">{t("Assigned agents")} <span>{editor.agentIds.length}</span></h3>
+                  <div className="ue-search">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+                    <input type="search" placeholder={t("Search agents")} aria-label={t("Search agents")} value={agentSearch}
+                      disabled={saving} onChange={e => setAgentSearch(e.target.value)} />
+                  </div>
+                </div>
+                <div className="ue-agents">
+                  {visibleAgents.length ? visibleAgents.map(agent => {
+                    const code = agent.externalId?.trim();
+                    return <label key={agent.id}>
+                      <input type="checkbox" disabled={saving} checked={editor.agentIds.includes(agent.id)}
+                        onChange={e => setEditor({ ...editor, agentIds: updateSelection(editor.agentIds, agent.id, e.target.checked) })} />
+                      <span>{agent.name}{code && code.toLowerCase() !== agent.name.trim().toLowerCase() && <small>{code}</small>}</span>
+                    </label>;
+                  }) : <small role="status">{t("No matching agents.")}</small>}
+                </div>
+                {!editor.agentIds.length && <small>{text("noAgents")}</small>}
+              </section>
+            </>}
+          </div>
+          <div className="ue-footer">
+            {error && <div className="form-message error-message" role="alert">{error}</div>}
+            <div className="modal-actions">
+              <button type="button" className="secondary-button" disabled={saving} onClick={closeEditor}>{t("Cancel")}</button>
+              <button type="submit" disabled={saving || loading || !canWrite || (admin && !groups && editor.user?.role !== "Admin")}>
+                {saving ? t("Saving…") : creatingAdmin ? text("createAdmin") : t("Save user")}
+              </button>
+            </div>
+          </div>
+        </form>
+      </dialog>}
 
       {passwordUser ? <div className="modal-backdrop" role="presentation"><section className="modal-card user-modal" role="dialog" aria-modal="true" aria-labelledby="password-title">
         <div className="modal-heading"><h2 id="password-title">Reset password</h2><button type="button" className="modal-close" onClick={() => setPasswordUser(null)} aria-label="Close">×</button></div>
