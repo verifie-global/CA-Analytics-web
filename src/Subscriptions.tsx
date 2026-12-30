@@ -14,7 +14,7 @@ type Terms = Record<Quota,number|null> & {
   start:string; end:string|null; state:string; analytics:boolean; voice:boolean; api:boolean; widget:boolean; historyDays:number;
 };
 export type Summary = Pick<Terms,"analytics"|"voice"|"plan"|"end"> & {companyId:number; status:string; version:number; addOns?:AddOnAccess|null};
-export type Contract = {bundle?:Bundle|null;
+export type Contract = {bundle?:Bundle|null; currentAddOns?:AddOnAccess;
   bundleHistory?:{version:number;startPeriod:number;createdAt:string;actorId:number;currency:string;offers:Offer[]}[];
   companyId:number; status:string; version:number; terms?:Terms;
   usage:{ period:number; uploads:number; audioMs:number; sessions:number; concurrent:number; deployments:number };
@@ -237,8 +237,14 @@ export function ContractEditor({company,record,busy,t,close,onSave,error}:{
       </div><small>{t("The live API and web widget require Voice Agents. Existing user permissions still apply.",
         "API-ն և վիջեթը պահանջում են Voice Agents։ Օգտատերերի իրավունքները մնում են ուժի մեջ։",
         "Для API и виджета нужны Voice Agents. Права пользователей сохраняются.")}</small></fieldset>
-      <div data-part="extras" tabIndex={-1}>{record.bundle?<CustomerServices scope={{analytics,voice}} bundle={record.bundle} t={t}/>:<AddOnEditor initial={initial?.addOns} required={initial?.addOns!=null || record.status==="pending" || terms?.state==="pending"}
-        parent={analytics} currency={currency} t={t}/>}</div>
+      <div data-part="extras" tabIndex={-1}>
+        {record.bundle ? <CustomerServices bundle={record.bundle} t={t}
+          scope={{analytics:!!terms?.analytics,voice:!!terms?.voice}}
+          current={{access:record.currentAddOns,companyActive:company.isActive}}/>
+        : <AddOnEditor access={record.currentAddOns} initial={initial?.addOns}
+          required={initial?.addOns!=null || record.status==="pending" || terms?.state==="pending"}
+          parent={analytics} currency={currency} t={t}/>}
+      </div>
       <fieldset tabIndex={-1} data-part="limits"><legend>{t("Usage limits","Օգտագործման սահմանաչափեր","Лимиты использования")}</legend>
         <p>{pbxTrial && state==="trial" ? t("The trial has one audio allowance across all calendar months. It expires without automatic charges.",
           "Ամբողջ փորձաշրջանի համար գործում է րոպեների մեկ ընդհանուր սահմանաչափ։ Փորձաշրջանն ավարտվում է առանց ինքնաշխատ գանձումների։",
