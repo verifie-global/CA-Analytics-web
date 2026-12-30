@@ -111,16 +111,117 @@ it("keeps owner actions scoped to the chosen company and asks before changing st
   expect(location.search).toContain("company=2");
 });
 
-it("accepts an invitation without an existing user session",async () => {
-  const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+const preview = {
+  companyName: "Pilot", agreementRequired: true, agreementVersion: "1.0", contractVersion: 7,
+  trialDays: 14, audioMinutes: 100, plan: "Pilot plan", locale: "en", expiresAt: "2030-03-01T12:00:00Z"
+};
+const terms = (language: string) => ({
+  version: "1.0", language, effectiveDate: "2026-12-30", title: "Terms " + language,
+  acceptance: "I have authority to accept for my company " + language,
+  sections: [{ heading: "Section " + language, paragraphs: ["Agreement in " + language] }]
+});
+const receipt = {
+  companyId: 4, email: "first@example.test", agreementVersion: "1.0",
+  agreementLanguage: "en", agreementAcceptedAt: "2027-02-03T12:25:34Z"
+};
+function credentials() {
+  for (const input of screen.getAllByLabelText(/password/i)) fireEvent.change(input, {target:{value:"a-synthetic-password"}});
+}
+
+it("accepts a member invitation without a session or company agreement", async () => {
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
     expect(init.body).toContain("invitation");
     expect(init.headers).not.toHaveProperty("Authorization");
+    expect(init.credentials).toBe("omit");
+    expect(url).not.toContain("invitation-token");
+    if (url.endsWith("/invitations/preview")) return Response.json({...preview, agreementRequired:false, agreementVersion:null, contractVersion:null});
+    expect(url).toContain("/accept-invitation");
+    expect(init.body).not.toContain("agreement");
     return Response.json({companyId:4,email:"first@example.test"});
   });
   vi.stubGlobal("fetch", fetch);
-  render(<InvitationPage token="invitation" baseUrl={settings.baseUrl}/>);
-  for (const input of screen.getAllByLabelText(/password/i)) fireEvent.change(input,{target:{value:"a-synthetic-password"}});
-  fireEvent.click(screen.getByText("Activate account"));
+  render(<InvitationPage token="invitation-token" baseUrl={settings.baseUrl}/>);
+  const submit = await screen.findByText("Activate account");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  credentials();
+  fireEvent.click(submit);
   await screen.findByText(/first@example.test/);
-  expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("requires affirmative company acceptance, updates all three languages and displays the server receipt", async () => {
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith("/invitations/preview")) {
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(String(init.body))).toEqual({token:"invitation"});
+      return Response.json(preview);
+    }
+    if (url.includes("/agreement/1.0/")) {
+      expect(init.body).toBeUndefined();
+      return Response.json(terms(url.split("/").at(-1)!));
+    }
+    expect(url.endsWith("/accept-invitation")).toBe(true);
+    expect(JSON.parse(String(init.body))).toEqual({
+      token:"invitation", fullName:"Company Admin", password:"a-synthetic-password", agreementAccepted:true,
+      agreementVersion:"1.0", agreementLanguage:"en", companyName:"Pilot", contractVersion:7
+    });
+    return Response.json(receipt);
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(<InvitationPage token="invitation" baseUrl={settings.baseUrl}/>);
+  await screen.findByText("Agreement in en");
+  expect(screen.getByText(/Pilot plan/).textContent).toMatch(/14.*100/);
+  const activate = () => screen.getByRole<HTMLButtonElement>("button", {name:"Start free trial"});
+  const checkbox = () => screen.getByRole<HTMLInputElement>("checkbox");
+  credentials();
+  fireEvent.change(screen.getByLabelText("Full name"), {target:{value:"Company Admin"}});
+  expect(activate().disabled).toBe(true);
+  expect(checkbox().checked).toBe(false);
+  fireEvent.submit(activate().form!);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  for (const language of ["hy", "ru", "en"]) {
+    fireEvent.click(checkbox());
+    fireEvent.change(screen.getByRole("combobox"), {target:{value:language}});
+    await screen.findByText("Agreement in " + language);
+    expect(checkbox().checked).toBe(false);
+  }
+  fireEvent.click(checkbox());
+  expect(activate().disabled).toBe(false);
+  fireEvent.click(activate());
+  const accepted = await screen.findByText(/Agreement accepted/);
+  expect(accepted.textContent).toContain("1.0");
+  expect(accepted.querySelector("time")?.dateTime).toBe(receipt.agreementAcceptedAt);
+  expect(screen.getByText(/first@example.test/, {selector:".company-fields p"})).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.getByRole("button",{name:"Download copy"})).toBeTruthy();
+});
+
+it("refreshes a changed order and requires fresh consent", async () => {
+  let revision = 1;
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith("/preview")) return Response.json({...preview, trialDays:null, contractVersion:revision, fullName:"Company Admin"});
+    if (url.includes("/agreement/")) return Response.json(terms("en"));
+    revision++;
+    return Response.json({code:"agreement_changed"}, {status:409});
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(<InvitationPage token="invitation" baseUrl={settings.baseUrl}/>);
+  fireEvent.click(await screen.findByRole("checkbox"));
+  credentials();
+  fireEvent.click(screen.getByRole("button", {name:"Activate company"}));
+  await screen.findByText(/Order version 2/);
+  expect(screen.getByRole("alert").textContent).toContain("changed");
+  expect(screen.getByRole<HTMLInputElement>("checkbox").checked).toBe(false);
+  expect(screen.getByRole<HTMLButtonElement>("button", {name:"Activate company"}).disabled).toBe(true);
+});
+
+it("blocks activation if the terms are missing or a different version is returned", async () => {
+  const fetch = vi.fn(async (url: string) => url.endsWith("/preview")
+    ? Response.json(preview) : Response.json({...terms("en"), version:"0.9"}));
+  vi.stubGlobal("fetch", fetch);
+  render(<InvitationPage token="invitation" baseUrl={settings.baseUrl}/>);
+  expect((await screen.findByRole("alert")).textContent).toContain("could not be loaded");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>("button", {name:"Start free trial"}).disabled).toBe(true);
+  expect(fetch).toHaveBeenCalledTimes(2);
 });

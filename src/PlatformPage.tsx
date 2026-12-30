@@ -5,6 +5,8 @@ import "./adminWorkspace.css";
 import { useEffect, useState, useRef, type FormEvent, type ReactNode } from "react";
 import type { AppSettings, LocaleCode } from "./types";
 import "./platform.css";
+import { AgreementReceipt, type AgreementRecord } from "./CompanyActivation";
+export { InvitationPage } from "./CompanyActivation";
 import { FinancialOverview, CostManagement, defaultFinance, type FinanceReport, type FinanceQuery, type CostView } from "./Finance";
 import { TariffManagement, type Catalog } from "./TariffManagement";
 import { Invoices, type BillingView } from "./Billing";
@@ -71,7 +73,7 @@ function CompanyActions({label,busy,children}:{label:string;busy:boolean;childre
 }
 
 type Access = { allowed: boolean; enrolled: boolean; canResume?: boolean; role: string };
-type Company = { id: number; name: string; isActive: boolean; createdAt: string; users: number; admins: number; invitation?: string };
+type Company = AgreementRecord & { id: number; name: string; isActive: boolean; createdAt: string; users: number; admins: number; invitation?: string };
 type Operator = { id: number; email: string; fullName?: string; role?: string; enrolled: boolean };
 type Directory = { subscriptions?: Summary[]; companies: Company[]; operators?: Operator[]; role: string; actorId: number };
 type Audit = { items: { id: number; actorId?: number; targetId: number; action: string; detail: string; occurredAt: string }[]; more: boolean };
@@ -130,39 +132,6 @@ export function usePlatformAccess(settings: AppSettings, enabled: boolean) {
     return () => { cancelled = true; };
   }, [enabled, identity]);
   return enabled && state?.identity === identity ? state.access : undefined;
-}
-
-export function InvitationPage({ token, baseUrl }: { token: string; baseUrl: string }) {
-  const [result, setResult] = useState<{ companyId: number; email: string }>();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const t = tr(navigator.language.slice(0,2));
-  useEffect(() => { window.history.replaceState(null, "", window.location.pathname); }, []);
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    if (form.get("password") !== form.get("confirm")) return setError(t("Passwords do not match.", "Գաղտնաբառերը չեն համընկնում։", "Пароли не совпадают."));
-    setBusy(true); setError("");
-    try {
-      const res = await fetch(root(baseUrl) + "/accept-invitation", { method: "POST", redirect: "error",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, password: form.get("password"),
-          fullName: String(form.get("fullName") ?? "").trim() || undefined }) });
-      if (!res.ok) throw new Error();
-      setResult(await res.json());
-    } catch { setError(t("Unable to activate. Check the link or request a new invitation.", "Ստուգեք հղումը կամ խնդրեք նոր հրավեր։", "Проверьте ссылку или запросите новое приглашение.")); }
-    finally { setBusy(false); }
-  }
-  return <main className="auth-shell pa"><section className="auth-card pa-card">
-    <div className="pa-tag">SatisfAI</div>
-    <h1>{t("Company invitation","Ընկերության հրավեր","Приглашение в компанию")}</h1>
-    {result ? <><p>{t("Your account is ready.","Ձեր հաշիվը պատրաստ է։","Аккаунт готов.")}</p>
-      <p>Company ID <b>{result.companyId}</b> · {result.email}</p><a href={`/?signIn=${result.companyId}`}>{t("Sign in","Մուտք","Войти")}</a></> :
-      <form onSubmit={submit}>
-        <label>{t("Full name (optional)","Անուն և ազգանուն (ըստ ցանկության)","Имя и фамилия (необязательно)")}<input name="fullName" maxLength={200} autoComplete="name"/></label>
-        <label>{t("New password · 12+ characters","Նոր գաղտնաբառ · առնվազն 12 նիշ","Новый пароль · от 12 символов")}<input type="password" name="password" required minLength={12} maxLength={256} autoComplete="new-password"/></label>
-        <label>{t("Confirm password","Հաստատել գաղտնաբառը","Повторите пароль")}<input name="confirm" type="password" required autoComplete="new-password"/></label>
-        {error && <p role="alert">{error}</p>}<button className="pa-primary" disabled={busy}>{t("Activate account","Ակտիվացնել","Активировать")}</button></form>}
-  </section></main>;
 }
 
 function Modal({ title, close, children, busy }: { title: string; close: () => void; children: ReactNode; busy: boolean }) {
@@ -614,6 +583,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
       if((e.target as Element).closest("form, .sub-editor fieldset")&&!(e.target as Element).closest(".fn-sim, .svc-compare, [type=search]"))nav.dirty.current=true;
     }}>
     {tab==="subscription"&&company&&contract&&directory.role==="Owner"&&<>
+      <AgreementReceipt record={company} locale={locale}/>
       <ContractEditor key={company.id} company={company} record={contract} t={t} busy={busy} error=""
         close={closeContract} onSave={data=>void run(async()=>{
           await call(settings,"/companies/"+company.id+"/subscription",proof,data,"PUT");
@@ -692,6 +662,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
             await call(settings,"/companies/"+panel.id+"/tariff",proof,data,"PUT");
             await loadPanel("usage",panel.id,route.period); setPriced(true);
           })}/>}
+        {panel?.members && selected && <AgreementReceipt record={selected} locale={locale}/> }
         {panel?.members && selected && <MemberPanel key={panel.id+"-"+panel.members.invitations.length}
           data={panel.members} busy={busy} t={t} active={selected.isActive}
           create={data=>void run(async()=>{

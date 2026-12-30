@@ -1,0 +1,158 @@
+.company-activation {
+  min-height: 100dvh;
+  padding: clamp(.75rem, 3vw, 2rem);
+  background: var(--bg-page);
+}
+.pa.company-activation .company-card {
+  width: min(100%, 490px);
+  margin: 0;
+  gap: 1.25rem;
+  padding: clamp(1.15rem, 3.4vw, 2rem);
+  box-shadow: var(--shadow-soft);
+}
+.pa.company-activation .company-card.with-terms { width: min(100%, 1110px); }
+.company-top, .company-retry, .company-document-tools {
+  display: flex;
+  gap: .75rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.company-top, .company-retry { justify-content: space-between; }
+.company-top strong { color: var(--blue-ink); font-size: 1.35rem; letter-spacing: -.04em; }
+.company-activation .company-top select { min-height: 36px; padding: .4rem .65rem; font-size: .84rem; }
+.company-card form, .company-fields, .company-confirm {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  align-content: start;
+}
+.company-card .company-name { color: var(--ink-soft); font-weight: 600; margin-top: .45rem; }
+.company-activation .company-card h1 { font-size: clamp(1.35rem, 2.25vw, 1.8rem); }
+.company-card .company-fields input { font-size: 1rem; font-weight: 400; }
+.company-card .company-check {
+  display: flex;
+  align-items: flex-start;
+  gap: .7rem;
+  font-size: .86rem;
+  font-weight: 400;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.company-card .company-check input[type=checkbox] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  padding: 0;
+  margin-top: .1rem;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
+.company-card .company-confirm .pa-primary, .company-sign-in {
+  min-height: 46px;
+  font-size: .94rem;
+  font-weight: 600;
+}
+.company-sign-in { color: var(--blue-ink); }
+.company-document {
+  min-width: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.company-document > header {
+  padding: 1.1rem 1.25rem .7rem;
+  background: var(--panel-soft);
+  border-bottom: 1px solid var(--line);
+}
+.company-card .company-document h2 { font-size: 1.02rem; margin: 0 0 .3rem; }
+.company-card .company-document header p { font-size: .8rem; }
+.company-document-tools { gap: .3rem; margin: .35rem 0 0 -.45rem; }
+.company-card .company-document-tools button {
+  background: transparent;
+  border-color: transparent;
+  padding: .35rem .4rem;
+  color: var(--blue-ink);
+  min-height: 36px;
+}
+.company-document-tools svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.company-terms {
+  padding: 1.2rem;
+  max-height: clamp(19rem, 43dvh, 34rem);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.company-terms:focus-visible { outline: 3px solid #97bcff; outline-offset: -3px; }
+.company-document .company-terms p {
+  color: var(--ink-soft);
+  font-size: .9rem;
+  margin: .65rem 0;
+  line-height: 1.65;
+  white-space: pre-line;
+}
+.company-document .company-terms .company-order {
+  margin: 0;
+  background: var(--blue-row);
+  border-radius: var(--radius-sm);
+  padding: .75rem .9rem;
+  color: #23477e;
+  font-size: .85rem;
+}
+.company-terms h3 { font-size: 1rem; line-height: 1.45; margin: 1.35rem 0 .45rem; }
+.company-statement { margin-top: 1rem; padding-top: .35rem; border-top: 1px solid var(--line); }
+.pa .company-accepted {
+  background: #edf9f3;
+  color: #165f43;
+  border-radius: var(--radius-sm);
+  font-size: .86rem;
+  padding: .85rem 1rem;
+  overflow-wrap: anywhere;
+}
+.aw-card > .company-accepted { margin-bottom: 1rem; }
+@media screen and (min-width: 900px) {
+  .company-activation .with-terms form {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+    grid-template-rows: auto 1fr;
+    gap: 1.25rem 2rem;
+  }
+  .company-document {
+    grid-area: 1 / 2 / 3 / 3;
+    display: flex;
+    flex-direction: column;
+  }
+  .company-terms { flex: 1 1 0; min-height: clamp(20rem, 43dvh, 34rem); max-height: none; }
+}
+@media screen and (max-width: 540px) {
+  .company-terms, .company-document > header { padding: .85rem; }
+  .company-terms { max-height: 46dvh; }
+  .company-card .company-document-tools button { font-size: .78rem; }
+}
+@media print {
+  .company-activation .company-top, .company-activation .company-fields,
+  .company-activation .company-confirm, .company-activation .company-document-tools,
+  .company-activation .company-retry { display: none; }
+  .pa.company-activation, .pa.company-activation .company-card, .pa.company-activation form,
+  .pa.company-activation .company-document, .pa.company-activation .company-terms {
+    display: block;
+    padding: 0;
+    margin: 0;
+    border: none;
+    width: auto;
+    max-height: none;
+    min-height: 0;
+    background: white;
+    box-shadow: none;
+    overflow: visible;
+  }
+  .company-activation .company-document > header { padding: 0 0 .8rem; }
+  .company-activation .company-terms h3 { break-after: avoid; }
+  .company-activation .company-terms p { widows: 3; orphans: 3; }
+}
