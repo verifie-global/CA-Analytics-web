@@ -73,9 +73,9 @@ describe("Agent Studio", () => {
   });
 
   it.each([
-    ["en", "Settings", "Adaptive · 200–900 ms"],
-    ["ru", "Настройки", "Адаптивная · 200–900 мс"],
-    ["hy", "Կարգավորումներ", "Հարմարվող · 200–900 մվ"],
+    ["en", "Settings", "Adaptive · 200–700 ms"],
+    ["ru", "Настройки", "Адаптивная · 200–700 мс"],
+    ["hy", "Կարգավորումներ", "Հարմարվող · 200–700 մվ"],
   ])("shows the live question range in %s without changing the draft", async (locale, tab, label) => {
     localStorage.setItem(LOCALE_STORAGE_KEY, locale);
     const { onDirtyChange, fetchMock } = mount(url => url.endsWith("/agents") ? json([initial]) :
@@ -85,7 +85,7 @@ describe("Agent Studio", () => {
     const option = await screen.findByRole("option", { name: label }) as HTMLOptionElement;
     expect(option.selected).toBe(true);
     expect(option.value).toBe("adaptive");
-    expect(screen.getByText(/Viva 900.*200.*400.*600.*900/)).toBeTruthy();
+    expect(screen.getByText(/Viva 900.*200.*280–360.*500–700/)).toBeTruthy();
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
     expect(fetchMock.mock.calls.every(([, options]) => !options?.method || options.method === "GET")).toBe(true);
   });
@@ -102,13 +102,13 @@ describe("Agent Studio", () => {
     });
     await screen.findByDisplayValue("Help desk");
     click("Settings");
-    expect(await screen.findByText(/Viva 900 · Adaptive · 200–900 ms/)).toBeTruthy();
+    expect(await screen.findByText(/Viva 900 · Adaptive · 200–700 ms/)).toBeTruthy();
     const toggle = screen.getByLabelText("Use enhanced voice settings") as HTMLInputElement;
     expect(toggle.checked).toBe(false);
     fireEvent.click(toggle);
-    expect(screen.getByRole("option", { name: "Adaptive · 200–900 ms" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Adaptive · 200–700 ms" })).toBeTruthy();
     change("End-of-speech pause", "standard");
-    expect(screen.getByText(/Viva 900 · Adaptive · 200–900 ms/)).toBeTruthy();
+    expect(screen.getByText(/Viva 900 · Adaptive · 200–700 ms/)).toBeTruthy();
     expect((screen.getByLabelText("End-of-speech pause") as HTMLSelectElement).value).toBe("standard");
     click("Save draft");
     await screen.findByText("Draft saved.");
