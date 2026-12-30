@@ -1,0 +1,56 @@
+.pa .aw-agreement-line,
+.pa .aw-agreement {
+  --agreement-ink: #52627a;
+  --agreement-bg: #eff3f8;
+  overflow-wrap: anywhere;
+}
+.pa :is(.aw-agreement-line, .aw-agreement)[data-state=accepted] {
+  --agreement-ink: #116748;
+  --agreement-bg: #e3f6ee;
+}
+.pa :is(.aw-agreement-line, .aw-agreement):is([data-state=pending], [data-state=expired], [data-state=incomplete]) {
+  --agreement-ink: #875314;
+  --agreement-bg: #fff3da;
+}
+.pa .aw-agreement-line {
+  display: block;
+  margin-top: .15rem;
+  font: 500 .75rem/1.4 var(--aw-ui);
+  color: var(--agreement-ink);
+  white-space: normal;
+}
+.pa .aw-agreement {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem 1.6rem;
+  padding: .9rem 1.1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font: 400 .86rem/1.45 var(--aw-ui);
+}
+.pa .aw-agreement-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .3rem;
+}
+.pa .aw-agreement-title strong {font-size: .94rem}
+.pa .aw-agreement-title span {
+  font-size: .76rem;
+  font-weight: 600;
+  padding: .16rem .56rem;
+  border-radius: 1rem;
+  color: var(--agreement-ink);
+  background: var(--agreement-bg);
+}
+.pa .aw-agreement dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .7rem 1.6rem;
+  margin: 0;
+}
+.pa .aw-agreement dt {font-size: .78rem; color: var(--console-muted)}
+.pa .aw-agreement dd {margin: .15rem 0 0; font-weight: 600; font-variant-numeric: tabular-nums}
+.pa .aw-agreement-info {flex: 1 1 17rem; color: var(--console-muted)}

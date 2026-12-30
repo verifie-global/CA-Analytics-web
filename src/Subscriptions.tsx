@@ -1,11 +1,12 @@
 import { CustomerServices, Features, type Offer, type Bundle } from "./ServiceProducts";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { AppSettings } from "./types";
+import type { AppSettings, LocaleCode } from "./types";
+import { CustomerAgreement, type CustomerReceipt } from "./CustomerAgreement";
 import { AddOnEditor, AddOnSummary, keys, names, type AddOnFees, type AddOnAccess } from "./AddOns";
 import "./subscriptions.css";
 
 type Translate = (en:string, hy:string, ru:string) => string;
-type Company = { id:number; name:string; isActive:boolean };
+type Company = CustomerReceipt & { name:string; isActive:boolean };
 type Quota = "uploads"|"audioMinutes"|"sessions"|"concurrent"|"deployments"|"sessionSeconds";
 type Terms = Record<Quota,number|null> & {
   pbxTrial?:{days:number;audioMinutes:number};
@@ -99,7 +100,8 @@ export function ProductNotice({value,locale}:{value:Summary;locale:string}) {
     {value.end && <span>{l.end} · {value.end}</span>}</div>;
 }
 
-export function Subscriptions({ companies, summaries, busy, open, t, filters, onFilter }: {
+export function Subscriptions({ companies, summaries, busy, open, t, filters, onFilter, locale="en" }: {
+  locale?:LocaleCode;
   filters?:{query:string;status:string}; onFilter?:(v:{query:string;status:string})=>void;
   companies:Company[]; summaries:Summary[]; busy:boolean; open:(id:number)=>void; t:Translate;
 }) {
@@ -118,7 +120,9 @@ export function Subscriptions({ companies, summaries, busy, open, t, filters, on
     {rows.map(c=>{
       const s=byId.get(c.id);
       return <div className="sub-line" key={c.id}>
-        <div><b>{c.name}</b><small>#{c.id}{!c.isActive && " · "+l.suspended}</small></div>
+        <div><b>{c.name}</b><small>#{c.id}{!c.isActive && " · "+l.suspended}</small>
+          <CustomerAgreement compact company={c} locale={locale}/>
+        </div>
         <div><b>{s && s.status!=="pending" ? s.plan : l[s?.status || "legacy"]}</b><small>{products(s)}</small></div>
         <div><span className={"pa-badge "+(s?.status || "legacy")}>{l[s?.status || "legacy"]}</span>{s?.end && <small>{l.end} · {s.end}</small>}</div>
         <button disabled={busy} onClick={()=>open(c.id)}>{t("Manage","Կառավարել","Управлять")}</button>

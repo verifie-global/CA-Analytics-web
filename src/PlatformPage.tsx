@@ -5,7 +5,7 @@ import "./adminWorkspace.css";
 import { useEffect, useState, useRef, type FormEvent, type ReactNode } from "react";
 import type { AppSettings, LocaleCode } from "./types";
 import "./platform.css";
-import { AgreementReceipt, type AgreementRecord } from "./CompanyActivation";
+import { CustomerAgreement, type CustomerReceipt } from "./CustomerAgreement";
 export { InvitationPage } from "./CompanyActivation";
 import { FinancialOverview, CostManagement, defaultFinance, type FinanceReport, type FinanceQuery, type CostView } from "./Finance";
 import { TariffManagement, type Catalog } from "./TariffManagement";
@@ -73,7 +73,7 @@ function CompanyActions({label,busy,children}:{label:string;busy:boolean;childre
 }
 
 type Access = { allowed: boolean; enrolled: boolean; canResume?: boolean; role: string };
-type Company = AgreementRecord & { id: number; name: string; isActive: boolean; createdAt: string; users: number; admins: number; invitation?: string };
+type Company = CustomerReceipt & { name: string; isActive: boolean; createdAt: string; users: number; admins: number };
 type Operator = { id: number; email: string; fullName?: string; role?: string; enrolled: boolean };
 type Directory = { subscriptions?: Summary[]; companies: Company[]; operators?: Operator[]; role: string; actorId: number };
 type Audit = { items: { id: number; actorId?: number; targetId: number; action: string; detail: string; occurredAt: string }[]; more: boolean };
@@ -250,12 +250,20 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
         }
       }
     }
-    setLoading(true);
-    void load().catch(e=>{
+    // Only unresolved activation invitations can become accepted during this session.
+    // Recheck on entry, without polling or holding up the company tab.
+    function reportFailure(e:unknown){
       if(abort.signal.aborted)return;
       if(e instanceof Failure&&(e.status===401||e.status===403)){clear();if(e.status===401)onUnauthorized();}
       else setError(t("Unable to load this page. Try Refresh.","Չհաջողվեց բեռնել էջը։ Թարմացրեք այն։","Не удалось загрузить страницу. Обновите её."));
-    }).finally(()=>{if(!abort.signal.aborted){setLoading(false);markLoaded(route);}});
+    }
+    if(companyViews.includes(tab) && directory.companies.some(c=>c.id===id && c.invitation)){
+      void get<Directory>("/directory").then(latest=>{
+        if(!abort.signal.aborted)setDirectory(current=>current===directory ? latest : current);
+      }).catch(reportFailure);
+    }
+    setLoading(true);
+    void load().catch(reportFailure).finally(()=>{if(!abort.signal.aborted){setLoading(false);markLoaded(route);}});
     return ()=>abort.abort();
   },[ready,route,revision,directory?.role]);
   useEffect(()=>{
@@ -547,6 +555,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
   const actionTitle = action && (action.type === "status" ? (action.company.isActive ? labels.suspend : labels.restore) : labels[action.type]);
   const name = t("Company name","Ընկերության անվանում","Название компании");
   const owner = directory?.role==="Owner";
+  const customer = owner && companyViews.includes(tab) ? list.find(c=>c.id===route.id) : undefined;
   const statusLabel = t("Status","Կարգավիճակ","Статус");
   const planLabel = t("Plan","Փաթեթ","Тариф");
   const usersLabel = t("Users / admins","Օգտատերեր / ադմիններ","Пользователи / админы");
@@ -577,13 +586,13 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
         <button className="pa-primary" disabled={busy} onClick={()=>show({type:"create"})}><Icon name="plus"/>{labels.create}</button>
       </div>}
     </AdminNav>}
+    {customer && <CustomerAgreement company={customer} locale={locale}/>}
     {(!directory||loading||route!==loaded)&&!error&&<p role="status" className="aw-wait">{t("Loading…","Բեռնվում է…","Загрузка…")}</p>}
     {!action&&alert}
     {directory&&loaded===route&&!loading&&<div className={"pa-card aw-card"+(tab==="companies"?" aw-directory-card":"")} onChangeCapture={e=>{
       if((e.target as Element).closest("form, .sub-editor fieldset")&&!(e.target as Element).closest(".fn-sim, .svc-compare, [type=search]"))nav.dirty.current=true;
     }}>
     {tab==="subscription"&&company&&contract&&directory.role==="Owner"&&<>
-      <AgreementReceipt record={company} locale={locale}/>
       <ContractEditor key={company.id} company={company} record={contract} t={t} busy={busy} error=""
         close={closeContract} onSave={data=>void run(async()=>{
           await call(settings,"/companies/"+company.id+"/subscription",proof,data,"PUT");
@@ -662,7 +671,6 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
             await call(settings,"/companies/"+panel.id+"/tariff",proof,data,"PUT");
             await loadPanel("usage",panel.id,route.period); setPriced(true);
           })}/>}
-        {panel?.members && selected && <AgreementReceipt record={selected} locale={locale}/> }
         {panel?.members && selected && <MemberPanel key={panel.id+"-"+panel.members.invitations.length}
           data={panel.members} busy={busy} t={t} active={selected.isActive}
           create={data=>void run(async()=>{
@@ -676,7 +684,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
       </>}
       {tab==="subscriptions" && directory?.role==="Owner" && <>
         {saved && <p role="status" className="pa-hint">{t("Subscription saved.","Բաժանորդագրությունը պահպանվեց։","Подписка сохранена.")}</p>}
-        <Subscriptions filters={subscriptionFilter} onFilter={filterSubscriptions} companies={list} summaries={directory.subscriptions || []} busy={busy} open={openContract} t={t}/>
+        <Subscriptions locale={locale} filters={subscriptionFilter} onFilter={filterSubscriptions} companies={list} summaries={directory.subscriptions || []} busy={busy} open={openContract} t={t}/>
       </>}
       {tab==="companies" && <div className="aw-directory">
         <table aria-label={labels.companies}>
@@ -702,6 +710,7 @@ export function PlatformPage({ settings, locale, access, onUnauthorized }: Props
                     ? <button className="aw-name" disabled={busy} onClick={()=>openContract(c.id)}>{c.name}</button>
                     : <b>{c.name}</b>}
                     <span className="aw-id">#{c.id}</span>
+                    <CustomerAgreement compact company={c} locale={locale}/>
                   </div>
                 </div>
               </td>
