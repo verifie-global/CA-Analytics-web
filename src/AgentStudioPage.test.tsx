@@ -70,24 +70,24 @@ describe("Agent Studio", () => {
     expect(toggle.checked).toBe(false);
     fireEvent.click(toggle);
     expect(check("Let callers interrupt playback").checked).toBe(true);
-    expect(check("Match paraphrases with the enabled model").checked).toBe(false);
+    expect(check("Match paraphrases with the enabled model").checked).toBe(true);
     change("End-of-speech pause", "standard");
     fireEvent.click(check("Let callers interrupt playback"));
     fireEvent.click(check("Match paraphrases with the enabled model"));
     expect(saved).toBeUndefined();
     click("Save draft");
     await waitFor(() => expect(saved).toMatchObject({ voiceSettings: {
-      pauseMode: "standard", allowInterruptions: false, knowledgeAnswers: true, cacheAnswers: true, matchWithModel: true,
+      pauseMode: "standard", allowInterruptions: false, knowledgeAnswers: true, cacheAnswers: true, matchWithModel: false,
     } }));
   });
 
   it.each(["en", "ru", "hy"] as const)("creates independent, provider-neutral defaults in %s", lang => {
     const a = newAgentDraft(lang);
     expect(a).toMatchObject({ processingMode: "localOnly", voiceEngine: "company", voiceSettings: {
-      pauseMode: "adaptive", allowInterruptions: true, knowledgeAnswers: true, cacheAnswers: true, matchWithModel: false,
+      pauseMode: "adaptive", allowInterruptions: true, knowledgeAnswers: true, cacheAnswers: true, matchWithModel: true,
     } });
-    a.voiceSettings!.matchWithModel = true;
-    expect(newAgentDraft(lang).voiceSettings?.matchWithModel).toBe(false);
+    a.voiceSettings!.matchWithModel = false;
+    expect(newAgentDraft(lang).voiceSettings?.matchWithModel).toBe(true);
   });
 
   it("saves speech recognition and a separate OpenRouter model on the draft", async () => {

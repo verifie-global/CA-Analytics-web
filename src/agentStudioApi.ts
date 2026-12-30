@@ -10,7 +10,7 @@ export type VoiceSettings = {
   knowledgeAnswers: boolean; cacheAnswers: boolean; matchWithModel: boolean;
 };
 export const voiceDefaults = (): VoiceSettings => ({
-  pauseMode: "adaptive", allowInterruptions: true, knowledgeAnswers: true, cacheAnswers: true, matchWithModel: false,
+  pauseMode: "adaptive", allowInterruptions: true, knowledgeAnswers: true, cacheAnswers: true, matchWithModel: true,
 });
 export type AgentDraft = {
   name: string;

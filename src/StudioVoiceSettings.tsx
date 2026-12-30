@@ -23,9 +23,9 @@ const copy = {
   cache: ["Reuse audio for fixed, approved FAQ answers", "Повторно использовать аудио утверждённых ответов FAQ", "Կրկին օգտագործել հաստատված ՀՏՀ պատասխանների ձայնը"],
   match: ["Match paraphrases with the enabled model", "Искать перефразированные вопросы с помощью модели", "Վերաձևակերպված հարցերը համադրել միացված մոդելի միջոցով"],
   matchHint: [
-    "If local search misses, the configured model can select an approved question. It receives caller wording and relevant approved questions, including the previous topic when needed. It cannot write a new answer.",
-    "Если локальный поиск не дал ответа, настроенная модель может выбрать утверждённый вопрос. Она получит фразу абонента и подходящие вопросы, при необходимости и предыдущую тему. Ответ берётся только из базы.",
-    "Եթե տեղային որոնումը արդյունք չտա, կարգավորված մոդելը կարող է ընտրել հաստատված հարց։ Այն ստանում է զանգահարողի խոսքը և համապատասխան հարցերը, անհրաժեշտության դեպքում նաև նախորդ թեման։ Պատասխանը վերցվում է միայն բազայից։"
+    "On by default for calls with an enabled model. If local search misses, the model receives the caller’s wording and approved questions, including the previous topic when relevant. It selects a question. The answer comes from approved knowledge. This setting does not enable a provider.",
+    "По умолчанию включено для звонков с активной моделью. Если локальный поиск не дал ответа, модель получает фразу абонента и утверждённые вопросы, при необходимости и предыдущую тему. Она выбирает вопрос, а ответ берётся из утверждённой базы. Эта настройка не подключает провайдера.",
+    "Լռելյայն միացված է այն զանգերի համար, որոնցում մոդելն ակտիվ է։ Եթե տեղային որոնումն արդյունք չի տալիս, մոդելը ստանում է զանգահարողի խոսքը և հաստատված հարցերը, անհրաժեշտության դեպքում նաև նախորդ թեման։ Այն ընտրում է հարցը, իսկ պատասխանը վերցվում է հաստատված բազայից։ Այս կարգավորումը չի միացնում ծառայության մատակարարին։"
   ],
 };
 
