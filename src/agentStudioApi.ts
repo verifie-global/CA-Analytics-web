@@ -98,6 +98,16 @@ export async function listStudioAgents(settings: AppSettings, companyId: number,
 }
 
 const agentPath = (id: string) => `agents/${encodeURIComponent(id)}`;
+// The effective line is bound to the published agent. Only use its read-only
+// timing hint. Never merge a refreshed server draft into an in-progress edit.
+export async function liveQuestionPause(settings: AppSettings, id: string, signal: AbortSignal) {
+  const companyId = Number(settings.companyId);
+  const view = await call<Pick<StudioAgent, "id" | "companyId" | "archived"> & { liveQuestionPauseMs?: number }>(
+    settings, companyId, agentPath(id), { signal });
+  return view.id === id && view.companyId === companyId && view.archived === false &&
+    view.liveQuestionPauseMs === 200 ? 200 : undefined;
+}
+
 export const getStudioHistory = (settings: AppSettings, companyId: number, id: string, signal?: AbortSignal) =>
   call<StudioAudit[]>(settings, companyId, agentPath(id) + "/history", { signal });
 

@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "rea
 import type { AppSettings } from "./types";
 import { useI18n } from "./i18n";
 import {
-  getStudioHistory, listStudioAgents, listStudioCompanies, newAgentDraft, phoneModels,
+  getStudioHistory, listStudioAgents, listStudioCompanies, liveQuestionPause, newAgentDraft, phoneModels,
   saveStudioAgent, setStudioArchived, StudioError,
   type AgentDraft, type StudioAgent, type StudioAudit, type StudioCompany, type StudioLanguage,
 } from "./agentStudioApi";
@@ -165,8 +165,20 @@ function MessageFields({ draft, change, disabled }: FieldsProps & { disabled: bo
   </>;
 }
 
-function SettingsFields({ draft, change }: FieldsProps) {
+function SettingsFields({ draft, change, session, liveAgent }: FieldsProps & {
+  session: AppSettings; liveAgent?: string;
+}) {
   const t = studioMessages(useI18n().locale);
+  const [quick, setQuick] = useState(false);
+  useEffect(() => {
+    if (!liveAgent) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    liveQuestionPause(session, liveAgent, signal).then(ms => {
+      if (!signal.aborted) setQuick(ms === 200);
+    }).catch(() => { if (!signal.aborted) setQuick(false); });
+    return () => controller.abort();
+  }, [liveAgent, session.baseUrl, session.companyId, session.accessToken]);
   function numeric(field: "temperature" | "maxDurationSeconds" | "maxTurns", label: StudioMessage,
     min: number, max: number, step: number | "any" = 1) {
     return <label>{t(label)}
@@ -210,7 +222,8 @@ function SettingsFields({ draft, change }: FieldsProps) {
       </label>
     </div>
     <p className="as-hint">{t("speechHint")}</p>
-    <StudioVoiceSettings settings={draft.voiceSettings} change={voiceSettings => change({ voiceSettings })} />
+    <StudioVoiceSettings settings={draft.voiceSettings} quickQuestions={quick}
+      change={voiceSettings => change({ voiceSettings })} />
     <h3>{t("limits")}</h3>
     <div className="as-trio">
       {numeric("temperature", "temperature", 0, 2, "any")}
@@ -657,7 +670,9 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
                 <PhraseStatus settings={settings} agent={agent} onUnauthorized={onUnauthorized}
                   compact={locked || !permits(settings, "studioVoice", "write")} />}
             </>}
-            {section === "settings" && <fieldset className="as-fields" disabled={locked}><SettingsFields {...fields} /></fieldset>}
+            {section === "settings" && <fieldset className="as-fields" disabled={locked}>
+              <SettingsFields {...fields} key={agent?.id} session={settings} liveAgent={agent?.archived ? undefined : agent?.id} />
+            </fieldset>}
             {section === "history" && agent && <AgentHistory key={agent.revision}
               settings={settings} agent={agent} onUnauthorized={onUnauthorized} />}
           </div>

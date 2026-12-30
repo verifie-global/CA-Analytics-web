@@ -54,6 +54,92 @@ afterEach(() => {
 });
 
 describe("Agent Studio", () => {
+  it.each([
+    ["en", "Settings", "Adaptive · 200–900 ms"],
+    ["ru", "Настройки", "Адаптивная · 200–900 мс"],
+    ["hy", "Կարգավորումներ", "Հարմարվող · 200–900 մվ"],
+  ])("shows the live question range in %s without changing the draft", async (locale, tab, label) => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+    const { onDirtyChange, fetchMock } = mount(url => url.endsWith("/agents") ? json([initial]) :
+      json({ ...initial, liveQuestionPauseMs: 200 }));
+    await screen.findByDisplayValue("Help desk");
+    click(tab);
+    const option = await screen.findByRole("option", { name: label }) as HTMLOptionElement;
+    expect(option.selected).toBe(true);
+    expect(option.value).toBe("adaptive");
+    expect(screen.getByText(/Viva 900.*200.*400.*600.*900/)).toBeTruthy();
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    expect(fetchMock.mock.calls.every(([, options]) => !options?.method || options.method === "GET")).toBe(true);
+  });
+
+  it("keeps the active line visible when the generic profile is off or fixed and saves no live metadata", async () => {
+    const legacy = { ...initial, draft: { ...initial.draft, voiceSettings: null } };
+    let saved: Record<string, unknown> | undefined;
+    mount((url, init) => {
+      if (init.method === "PUT") {
+        saved = JSON.parse(String(init.body));
+        return json({ ...initial, revision: 4, draft: saved });
+      }
+      return url.endsWith("/agents") ? json([legacy]) : json({ ...legacy, liveQuestionPauseMs: 200 });
+    });
+    await screen.findByDisplayValue("Help desk");
+    click("Settings");
+    expect(await screen.findByText(/Viva 900 · Adaptive · 200–900 ms/)).toBeTruthy();
+    const toggle = screen.getByLabelText("Use enhanced voice settings") as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    fireEvent.click(toggle);
+    expect(screen.getByRole("option", { name: "Adaptive · 200–900 ms" })).toBeTruthy();
+    change("End-of-speech pause", "standard");
+    expect(screen.getByText(/Viva 900 · Adaptive · 200–900 ms/)).toBeTruthy();
+    expect((screen.getByLabelText("End-of-speech pause") as HTMLSelectElement).value).toBe("standard");
+    click("Save draft");
+    await screen.findByText("Draft saved.");
+    expect(saved).toEqual({ ...initial.draft, voiceSettings: { ...initial.draft.voiceSettings, pauseMode: "standard" } });
+  });
+
+  it.each([{}, {id: "different"}, {companyId: 2}, {archived: true}, {liveQuestionPauseMs: 160}])(
+    "never infers a special line from the name or mismatched metadata %j", async override => {
+      const named = { ...initial, draft: { ...initial.draft, name: "AnyTuff · Stone Consultant" } };
+      const details = Object.keys(override).length ? { ...named, liveQuestionPauseMs: 200, ...override } : named;
+      const { fetchMock } = mount(url => url.endsWith("/agents") ? json([named]) : json(details));
+      await screen.findByDisplayValue(named.draft.name);
+      await act(async () => click("Settings"));
+      expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/agents/" + named.id))).toBe(true);
+      expect(screen.getByRole("option", { name: "Adaptive · 400–900 ms" })).toBeTruthy();
+      expect(screen.getByText(/^Allow 400 ms/)).toBeTruthy();
+      expect(screen.queryByText(/Viva 900/)).toBeNull();
+    });
+
+  it("cancels an outdated lookup when switching agents and checks the binding again after reassignment", async () => {
+    const next = { ...initial, id: "another-agent", draft: { ...initial.draft, name: "Sales" } };
+    let finish!: (reply: Response) => void;
+    let previous!: AbortSignal;
+    let request = 0;
+    mount((url, init) => {
+      if (url.endsWith("/agents")) return json([initial, next]);
+      if (url.endsWith("/another-agent")) return json(next);
+      if (++request === 1) {
+        previous = init.signal!;
+        return new Promise<Response>(resolve => { finish = resolve; });
+      }
+      return json(request === 2 ? { ...initial, liveQuestionPauseMs: 200 } : initial);
+    });
+    await screen.findByDisplayValue("Help desk");
+    click("Settings");
+    click("Sales");
+    click("Settings");
+    expect(previous.aborted).toBe(true);
+    await act(async () => finish(json({ ...initial, liveQuestionPauseMs: 200 })));
+    expect(screen.queryByText(/Viva 900/)).toBeNull();
+    click("Help desk");
+    click("Settings");
+    await screen.findByText("Adaptive · 200–900 ms");
+    click("Profile");
+    await act(async () => click("Settings"));
+    expect(screen.getByText("Adaptive · 400–900 ms")).toBeTruthy();
+    expect(screen.queryByText(/Viva 900/)).toBeNull();
+  });
+
   it("preserves existing phone behavior until an editor enables and saves voice settings", async () => {
     const legacy = { ...initial.draft };
     delete legacy.voiceSettings;

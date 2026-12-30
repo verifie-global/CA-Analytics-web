@@ -12,6 +12,12 @@ const copy = {
   legacy: ["Keep this agent’s existing phone behavior.", "Сохраняется прежний режим звонков.", "Պահպանվում է գործակալի զանգերի ընթացիկ ռեժիմը։"],
   pause: ["End-of-speech pause", "Пауза после речи", "Դադար խոսքի ավարտից հետո"],
   adaptive: ["Adaptive · 400–900 ms", "Адаптивная · 400–900 мс", "Հարմարվող · 400–900 մվ"],
+  quick: ["Adaptive · 200–900 ms", "Адаптивная · 200–900 мс", "Հարմարվող · 200–900 մվ"],
+  quickHint: [
+    "On Viva 900, the pause can be as short as 200 ms when the agent recognizes a complete Armenian question early. Other clear speech gets 400 ms, a hesitation 600 ms and an unfinished list or number 900 ms.",
+    "На линии Viva 900 пауза может сократиться до 200 мс, если агент вовремя распознал законченный вопрос на армянском. После обычной фразы — 400 мс, при заминке — 600 мс, после незаконченного перечисления или числа — 900 мс.",
+    "Viva 900 գծում դադարը կարող է կրճատվել մինչև 200 մվ, եթե գործակալը ժամանակին ճանաչում է հայերեն հարցն ամբողջությամբ։ Հստակ խոսքից հետո դադարը 400 մվ է, վարանելու դեպքում՝ 600 մվ, իսկ անավարտ թվարկման կամ թվի դեպքում՝ 900 մվ։"
+  ],
   standard: ["Fixed · 600 ms", "Фиксированная · 600 мс", "Հաստատուն · 600 մվ"],
   pauseHint: [
     "Allow 400 ms after clear speech, 600 ms after a hesitation and 900 ms after an unfinished list or number.",
@@ -29,8 +35,8 @@ const copy = {
   ],
 };
 
-export function StudioVoiceSettings({ settings, change }: {
-  settings?: VoiceSettings | null; change: (next: VoiceSettings | null) => void;
+export function StudioVoiceSettings({ settings, change, quickQuestions = false }: {
+  settings?: VoiceSettings | null; change: (next: VoiceSettings | null) => void; quickQuestions?: boolean;
 }) {
   const column = { en: 0, ru: 1, hy: 2 }[useI18n().locale];
   const t = (key: keyof typeof copy) => copy[key][column];
@@ -48,14 +54,14 @@ export function StudioVoiceSettings({ settings, change }: {
       <div className="as-pair">
         <label>{t("pause")}
           <select value={settings.pauseMode} onChange={e => update({ pauseMode: e.target.value as VoiceSettings["pauseMode"] })}>
-            <option value="adaptive">{t("adaptive")}</option>
+            <option value="adaptive">{t(quickQuestions ? "quick" : "adaptive")}</option>
             <option value="standard">{t("standard")}</option>
           </select>
         </label>
         <label className="as-check"><input type="checkbox" checked={settings.allowInterruptions}
           onChange={e => update({ allowInterruptions: e.target.checked })} />{t("interrupt")}</label>
       </div>
-      {settings.pauseMode === "adaptive" && <p className="as-hint">{t("pauseHint")}</p>}
+      {settings.pauseMode === "adaptive" && <p className="as-hint">{t(quickQuestions ? "quickHint" : "pauseHint")}</p>}
       <label className="as-check">
         <input type="checkbox" checked={settings.knowledgeAnswers} onChange={e => update({ knowledgeAnswers: e.target.checked })} />
         {t("answer")}
@@ -70,5 +76,9 @@ export function StudioVoiceSettings({ settings, change }: {
         <p className="as-hint">{t("matchHint")}</p>
       </div>}
     </>}
+    {quickQuestions && settings?.pauseMode !== "adaptive" && <div className="as-hint">
+      <strong>Viva 900 · {t("quick")}</strong>
+      <p>{t("quickHint")}</p>
+    </div>}
   </section>;
 }
