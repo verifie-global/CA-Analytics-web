@@ -4,5 +4,6 @@
       "source": "/((?!api/|assets/|mediapipe/|.*\\..*).*)",
       "destination": "/index.html"
     }
-  ]
+  ],
+  "buildCommand": "npm run test -- src/PlatformPage.test.tsx src/CustomerAgreement.test.tsx && npm run build"
 }
