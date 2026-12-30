@@ -317,6 +317,45 @@ describe("Agent Studio deployment", () => {
       expect(screen.queryByText(/Average wait/)).toBeNull();
     });
 
+    it("separates the chosen pause and the recovery interval from the successful wait", async () => {
+      await open(() => json({conversation:apiCall, messages:[
+        opening, visitor, {...reply(103), voiceTiming:{...measured, waitMs:1911, silenceMs:598, streamed:false,
+          endpoint:{targetMs:600, reason:"buffered", retries:1, recoveryMs:7437}}},
+        visitor, {...reply(104), voiceTiming:{...measured, silenceMs:109,
+          endpoint:{targetMs:100, reason:"question", retries:0}}},
+        visitor, {...reply(105), voiceTiming:{...measured, waitMs:1451}},
+      ]}));
+      select(/API · v1/);
+      await screen.findByText("Reply 103");
+      expect(stats()["Average wait"]).toBe("1604 ms");
+      const summary = screen.getByText("Wait 1911 ms · Processing 103 ms · Retries 1");
+      fireEvent.click(summary);
+      const detail = within(summary.closest("details")!);
+      expect(detail.getByText("End-of-speech pause").nextElementSibling?.textContent).toBe("598 ms");
+      expect(detail.getByText("Pause target · Buffered audio").nextElementSibling?.textContent).toBe("600 ms");
+      expect(detail.getByText("First failed capture to reply").nextElementSibling?.textContent).toBe("7437 ms");
+      expect(detail.getByText(/includes any repeat prompts and caller speech/)).toBeTruthy();
+      const next = within(screen.getByText("Wait 1450 ms · Processing 104 ms").closest("details")!);
+      expect(next.getByText("Pause target · Complete question").nextElementSibling?.textContent).toBe("100 ms");
+      expect(next.queryByText(/Retries|failed capture/)).toBeNull();
+      const earlier = within(screen.getByText("Wait 1451 ms · Processing 105 ms").closest("details")!);
+      expect(earlier.queryByText(/Pause target|Retries|failed capture/)).toBeNull();
+    });
+
+    it("preserves real measurements when optional detector details are missing or malformed", async () => {
+      const invalid = [
+        {reason:"constructor", targetMs:600, retries:0},
+        {reason:"question", targetMs:-1, retries:1},
+        {reason:"short", targetMs:600, retries:50},
+      ];
+      await open(() => json({conversation:apiCall, messages:[opening, ...invalid.flatMap((endpoint, i) =>
+        [visitor, {...reply(i), voiceTiming:{...measured, endpoint}}])]}));
+      select(/API · v1/);
+      await screen.findByText("Reply 2");
+      expect(stats()["Average wait"]).toBe("1450 ms");
+      expect(screen.queryByText(/Pause target|Retries|failed capture/)).toBeNull();
+    });
+
     it("ignores invalid voice measurements and accepts omitted model time", async () => {
       const invalid = [{waitMs:0}, {waitMs:"1500"}, {waitMs:10.4}, {waitMs:1800001}, {recognitionMs:undefined},
         {recognitionMs:1500}, {silenceMs:-1}, {synthesisMs:null}, {llmMs:-20}, {streamed:"true"}, {cached:1}, {cached:true}];

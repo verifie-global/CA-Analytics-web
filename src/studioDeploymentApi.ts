@@ -47,6 +47,7 @@ export type Activity = {
 export type VoiceTiming = {
   waitMs: number; silenceMs: number; recognitionMs: number; llmMs?: number | null;
   synthesisMs: number; cached: boolean; streamed: boolean;
+  endpoint?: {targetMs?: number | null; reason: string; retries: number; recoveryMs?: number | null} | null;
 };
 export type Transcript = {
   conversation: Conversation;

@@ -405,17 +405,44 @@ function measuredVoice(value: VoiceTiming | null | undefined) {
   return value;
 }
 
+const pauseReasons = {
+  question: "pauseQuestion", complete: "pauseComplete", acoustic: "pauseAcoustic",
+  nopartial: "pauseNoWords", position: "pausePosition", continuing: "pauseContinuing",
+  hesitation: "pauseHesitation", fragment: "pauseFragment", restart: "pauseRestart",
+  short: "pauseShort", noise: "pauseNoise", silence: "pauseClock", buffered: "pauseBuffered",
+  timeout: "pauseTimeout", unavailable: "pauseOffline", cancelled: "pauseOffline",
+} as const satisfies Record<string, DeploymentLabel>;
+
+// The gateway only sends this optional detail for measured Viva 900 replies.
+// A missing or unknown detail must not invalidate an otherwise valid wait.
+function measuredEndpoint(voice: VoiceTiming) {
+  const end = voice.endpoint;
+  if (!end || typeof end.reason !== "string" || !Object.hasOwn(pauseReasons, end.reason) ||
+      ![0, 1, 2].includes(end.retries)) return;
+  if (end.reason === "timeout" ? end.targetMs != null :
+      end.targetMs == null || ![100, 200, 280, 360, 500, 600, 700].includes(end.targetMs)) return;
+  const recovery = end.recoveryMs;
+  return {...end, label: pauseReasons[end.reason as keyof typeof pauseReasons],
+    recoveryMs: end.retries > 0 && recovery != null && Number.isSafeInteger(recovery) &&
+      recovery >= voice.waitMs && recovery <= 30 * 60 * 1000 ? recovery : undefined};
+}
+
 function ReplyTiming({voice, processing}: {voice: VoiceTiming; processing: number}) {
   const {t} = useLabels();
+  const end = measuredEndpoint(voice);
   const ms = (value: number) => Number.isFinite(value) && value >= 0 ? value + " " + t("ms") : "—";
   return <details className="sd-reply-timing">
-    <summary>{t("waitTime")} {ms(voice.waitMs)} · {t("processingTime")} {ms(processing)}</summary>
+    <summary>{t("waitTime")} {ms(voice.waitMs)} · {t("processingTime")} {ms(processing)}
+      {end && end.retries > 0 && <> · {t("voiceRetries")} {end.retries}</>}</summary>
     <dl>
       <div><dt>{t("silence")}</dt><dd>{ms(voice.silenceMs)}</dd></div>
+      {end && <div><dt>{t("pauseTarget")} · {t(end.label)}</dt><dd>{end.targetMs == null ? "—" : ms(end.targetMs)}</dd></div>}
       <div><dt>{t("recognition")}{voice.streamed && " · " + t("streamed")}</dt><dd>{ms(voice.recognitionMs)}</dd></div>
       <div><dt>{t("modelTime")}</dt><dd>{voice.llmMs == null ? t("unused") : ms(voice.llmMs)}</dd></div>
       <div><dt>{t("voiceStartup")}{voice.cached && " · " + t("cached")}</dt><dd>{ms(voice.synthesisMs)}</dd></div>
+      {end?.recoveryMs != null && <div><dt>{t("voiceRecovery")}</dt><dd>{ms(end.recoveryMs)}</dd></div>}
     </dl>
+    {end?.recoveryMs != null && <small>{t("voiceRecoveryHint")}</small>}
   </details>;
 }
 
