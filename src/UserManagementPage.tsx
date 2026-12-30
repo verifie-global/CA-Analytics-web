@@ -74,6 +74,7 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
   const [users, setUsers] = useState<CompanyUser[]>([]);
   const [agents, setAgents] = useState<CompanyAgent[]>([]);
   const [groups, setGroups] = useState<AccessGroup[] | null>(null);
+  const [canDelegateSettings, setCanDelegateSettings] = useState(false);
   const memberships = useMemo(() => {
     const byUser = new Map<number, AccessGroup[]>();
     for (const group of groups ?? []) {
@@ -130,6 +131,7 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
         ...user, assignedAgents: user.assignedAgents.map(agent => directoryAgents.get(agent.id) ?? agent),
       })));
       setAgents(nextAgents.filter((agent) => agent.id > 0));
+      setCanDelegateSettings(directory?.canDelegateSettings === true);
       if (directory?.groups.every(group => Array.isArray(group.userIds))) setGroups(directory.groups);
     } catch (caught) {
       if (controller.signal.aborted) return;
@@ -298,7 +300,8 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
             </thead>
             <tbody>{users.map((user) => {
               const isSelf = String(user.id) === currentUserId;
-              const canEdit = admin || (!isSelf && user.role !== "Admin");
+              const restricted = !canDelegateSettings && memberships.get(user.id)?.some(group => group.hasSettings);
+              const canEdit = !restricted && (admin || (!isSelf && user.role !== "Admin"));
               const statusAction = t(user.isActive ? "Deactivate" : "Activate");
               const name = user.name.trim();
               return <tr key={user.id}>
@@ -420,8 +423,9 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
               <section className="ue-section" aria-labelledby="ue-groups">
                 <h3 id="ue-groups">{text("title")} <span>{editor.groupIds.length}</span></h3>
                 {groups.length ? <div className="ue-groups">
-                  {groups.map(group => <label key={group.id}>
-                    <input type="checkbox" disabled={saving} checked={editor.groupIds.includes(group.id)}
+                  {groups.map(group => <label key={group.id}
+                    title={group.hasSettings && !canDelegateSettings ? text("settingsRestricted") : undefined}>
+                    <input type="checkbox" disabled={saving || (group.hasSettings && !canDelegateSettings)} checked={editor.groupIds.includes(group.id)}
                       onChange={e => setEditor({ ...editor, groupIds: updateSelection(editor.groupIds, group.id, e.target.checked) })} />
                     {group.name}
                   </label>)}

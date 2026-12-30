@@ -12,12 +12,16 @@ vi.mock("./api", () => ({
 
 const apiSettings: AppSettings = {
   baseUrl: "https://analytics.example.com",
-  companyId: "42",
+  companyId: "1",
   accessToken: "staff-token",
   apiToken: "",
 };
 
-const settings: AppSettings = { ...apiSettings, userId: 1, userRole: "Admin" };
+const settings: AppSettings = { ...apiSettings, userId: 1, userRole: "Admin", permissions: {
+  "processingSettings.stt": "write", "processingSettings.diarization": "write",
+  "processingSettings.redaction": "write", "processingSettings.asrCorrection": "write",
+  "processingSettings.qaEvaluation": "write", "processingSettings.analysis": "write",
+} };
 const emptyStage: ProcessingStageSettings = {
   url: null,
   model: null,
@@ -31,7 +35,7 @@ const emptyStage: ProcessingStageSettings = {
 };
 
 const snapshot = {
-  companyId: 42,
+  companyId: 1,
   version: 7,
   sttProvider: "custom",
   stt: { ...emptyStage, defaultUrl: "https://stt.example.com/transcribe" },
@@ -52,7 +56,7 @@ const putSettings = vi.mocked(updateCompanyProcessingSettings);
 const form = (name: string) => within(screen.getByRole("form", { name }));
 const save = (name: string) => fireEvent.click(form(name).getByRole("button", { name: "Save settings" }));
 const sttSettings = {
-  value: { companyId: 42, provider: "custom" as const, model: null, defaultLanguage: "hy", enableAudioEnhancement: true },
+  value: { companyId: 1, provider: "custom" as const, model: null, defaultLanguage: "hy", enableAudioEnhancement: true },
   forbidden: false,
   loading: false,
   saving: false,
@@ -74,7 +78,7 @@ describe("ProcessingSettingsPage", () => {
     const session: AppSettings = { ...apiSettings, userId: 11, userRole: "User", permissions: {
       "processingSettings.qaEvaluation": "read", "processingSettings.analysis": "write",
     } };
-    const limited = { companyId: 42, version: 7, qaEvaluation: emptyStage, analysis: emptyStage };
+    const limited = { companyId: 1, version: 7, qaEvaluation: emptyStage, analysis: emptyStage };
     getSettings.mockResolvedValue(limited);
     putSettings.mockResolvedValue({ ...limited, version: 8, analysis: { ...emptyStage, model: "custom-analysis" } });
     render(<ProcessingSettingsPage settings={session} sttSettings={sttSettings} />);
@@ -398,15 +402,21 @@ describe("ProcessingSettingsPage", () => {
       .toBe("https://openai.example.com/v1/audio/transcriptions");
   });
 
-  it("ignores a settings response from a previous company", async () => {
+  it("blocks Settings outside Company 1 even if previous grants are present", async () => {
+    render(<ProcessingSettingsPage settings={{ ...settings, companyId: "84" }} sttSettings={sttSettings} />);
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(getSettings).not.toHaveBeenCalled();
+  });
+
+  it("ignores a settings response from a previous session", async () => {
     let resolvePrevious: (value: CompanyProcessingSettings) => void = () => {};
     getSettings.mockImplementationOnce(() => new Promise((resolve) => {
       resolvePrevious = resolve;
     }));
-    getSettings.mockResolvedValueOnce({ ...snapshot, companyId: 84, sttProvider: "gcp" });
+    getSettings.mockResolvedValueOnce({ ...snapshot, sttProvider: "gcp" });
 
     const { rerender } = render(<ProcessingSettingsPage settings={settings} sttSettings={sttSettings} />);
-    rerender(<ProcessingSettingsPage settings={{ ...settings, companyId: "84" }} sttSettings={sttSettings} />);
+    rerender(<ProcessingSettingsPage settings={{ ...settings, accessToken: "next-session" }} sttSettings={sttSettings} />);
     await screen.findByRole("form", { name: "STT endpoint" });
 
     await act(async () => resolvePrevious(snapshot));

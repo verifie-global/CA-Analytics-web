@@ -9,7 +9,7 @@ import { AlertBell, AlertFilters, AlertMarkers, alertLabel, useAlertMarkers } fr
 import { useStudioConfirm } from "./useStudioConfirm";
 import { AccessGroupsPage, UserManagementTabs } from "./AccessGroupsPage";
 import { groupMessages } from "./groupMessages";
-import { permits, isCompanyAdmin } from "./permissions";
+import { permits, isCompanyAdmin, canOpenSettings } from "./permissions";
 import {
   Fragment,
   FormEvent,
@@ -141,7 +141,7 @@ export type AppRoute =
 // Keep the existing Surveys landing page for users without Calls access.
 const landingPages: AppRoute[] = [
   "overview", "surveys", "reports", "agent-studio", "qa-profile", "workflow-automations",
-  "voice-connectors", "text-connector-poc", "user-management", "access-groups",
+  "voice-connectors", "text-connector-poc", "user-management", "access-groups", "processing-settings",
 ];
 
 type AppNavKey =
@@ -1830,7 +1830,7 @@ function App() {
   const canOpenQaWizard = showQaEditor && showQaScoring && read("qaProfile.wizard");
   const canManageQaScore = write("qaReviews.corrections");
   const canRunRecalculation = productAccess?.analytics !== false && write("qaReviews.recalculation");
-  const canManageProcessing = !!platformAccess;
+  const canManageProcessing = canOpenSettings(settings) && (!admin || !!platformAccess);
   const canManageStudio = productAccess?.voice !== false && read("agentStudio");
   const canSeeAlerts = canSeeCalls && read("alerts");
   const filters = useMemo(() => {
@@ -3955,7 +3955,7 @@ function App() {
     surveys: routeAllowed.surveys,
     reports: routeAllowed.reports, "agent-studio": canManageStudio, dataset: showDatasetStudioMenu,
     demo: routeAllowed["demo-call"], qa: routeAllowed["qa-profile"], workflow: routeAllowed["workflow-automations"],
-    processing: admin, users: routeAllowed["user-management"] || routeAllowed["access-groups"],
+    processing: canManageProcessing, users: routeAllowed["user-management"] || routeAllowed["access-groups"],
     connectors: canViewVoice || canViewText, logout: true,
   };
 

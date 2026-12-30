@@ -9,10 +9,11 @@ export type GroupDraft = {
   permissions: Record<string, GroupAccess>;
 };
 
-export type AccessGroup = GroupDraft & { id: string; version: number; memberCount?: number };
+export type AccessGroup = GroupDraft & { id: string; version: number; memberCount?: number; hasSettings?: boolean };
 export type GroupDirectory = {
   users: { id: number; email: string; fullName: string | null; isActive: boolean }[];
   components: string[];
+  canDelegateSettings?: boolean;
   parents?: Record<string, string>;
   readOnlyComponents?: string[];
   groups: AccessGroup[];

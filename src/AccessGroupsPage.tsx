@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { getGroups, saveGroup, deleteGroup, type AccessGroup, type GroupDirectory, type GroupDraft, type GroupAccess } from "./accessGroupsApi";
 import { groupMessages } from "./groupMessages";
 import { useI18n } from "./i18n";
-import { isCompanyAdmin, permits } from "./permissions";
+import { isCompanyAdmin, isSettingsPermission, permits } from "./permissions";
 import type { AppSettings } from "./types";
 import "./accessGroups.css";
 
@@ -100,6 +100,7 @@ function PermissionMatrix({ catalog, permissions, onChange }: {
 
   function row(key: string, depth: number, includeAll: boolean): ReactNode {
     const nested = children.get(key) ?? [];
+    const editable = !!onChange && (!isSettingsPermission(key) || !!catalog.canDelegateSettings);
     const inheritable = !!catalog.parents?.[key];
     const selected = permissions[key] ?? (inheritable ? "inherit" : "none");
     const effective = levels.get(key)!;
@@ -108,7 +109,7 @@ function PermissionMatrix({ catalog, permissions, onChange }: {
       (level !== "inherit" || inheritable) && (level !== "write" || !viewOnly(catalog, key)));
     const overrides = nested.filter(k => catalog.parents?.[k] && permissions[k] != null).length;
     return <li key={key}>
-      <div className="group-rule" data-root={!depth} data-editable={!!onChange}>
+      <div className="group-rule" data-root={!depth} data-editable={editable}>
         <div>
           {nested.length ? <button type="button" className="group-expand" aria-expanded={open}
             aria-label={label(key)} disabled={!!query}
@@ -116,12 +117,13 @@ function PermissionMatrix({ catalog, permissions, onChange }: {
             <span aria-hidden="true">›</span>{label(key)}
           </button> : <strong>{label(key)}</strong>}
           {depth > 0 && !inheritable && <small>{text("independent")}</small>}
+          {key === "processingSettings" && <small>{text(catalog.canDelegateSettings ? "sharedSettings" : "settingsRestricted")}</small>}
           {key === "surveyFeedback" && <small>{text("feedbackAccess")}</small>}
           {key === "users.groups" && <small>{text("viewOnly")}</small>}
           {overrides > 0 && <small>{text("overrides")} · {overrides}</small>}
           {implied.has(key) && <small>{text("implied")}</small>}
         </div>
-        {onChange && <div className="group-choices" role="radiogroup" aria-label={label(key)}>
+        {editable && onChange && <div className="group-choices" role="radiogroup" aria-label={label(key)}>
           {choices.map(level => <label key={level}>
             <input type="radio" name={key} checked={selected === level}
               aria-label={label(key) + " · " + text(level)}
@@ -167,6 +169,8 @@ function GroupEditor({ settings, onUnauthorized }: Props) {
   const [directory, setDirectory] = useState<GroupDirectory>();
   const [editing, setEditing] = useState<AccessGroup>();
   const [draft, setDraft] = useState<GroupDraft>();
+  const mayEdit = (group?: AccessGroup) => admin && (!group?.hasSettings || !!directory?.canDelegateSettings);
+  const canEdit = mayEdit(editing);
   const [filter, setFilter] = useState("");
   const [notice, setNotice] = useState<"saved" | "removed">();
   const [error, setError] = useState<"error" | "conflict" | "forbidden">();
@@ -215,7 +219,7 @@ function GroupEditor({ settings, onUnauthorized }: Props) {
 
   async function submit(event: FormEvent, remove = false) {
     event.preventDefault();
-    if (!admin || !draft || busy || (!remove && !draft.name.trim())) return;
+    if (!canEdit || !draft || busy || (!remove && !draft.name.trim())) return;
     if (remove && (!editing || !window.confirm(text("confirm")))) return;
     setBusy(true);
     setError(undefined);
@@ -231,7 +235,7 @@ function GroupEditor({ settings, onUnauthorized }: Props) {
   const maySeeMembers = admin || permits(settings, "users");
   const query = filter.trim().toLowerCase();
   const matches = directory?.users.filter(user =>
-    (admin || draft?.userIds.includes(user.id)) &&
+    (canEdit || draft?.userIds.includes(user.id)) &&
     [user.fullName, user.email].some(value => value?.toLowerCase().includes(query)));
   return <section className="panel group-page" data-i18n-skip>
     <div className="section-heading">
@@ -257,27 +261,27 @@ function GroupEditor({ settings, onUnauthorized }: Props) {
             {levels.filter(access => access === level).length}
           </td>)}
           <td><button type="button" className="secondary-button small-button" onClick={() => open(group)}>
-            {text(admin ? "edit" : "view")}</button></td>
+            {text(mayEdit(group) ? "edit" : "view")}</button></td>
         </tr>;
       })}</tbody></table>
     </div> : <p>{text("empty")}</p>)}
     {directory && draft && <form onSubmit={submit}>
       <fieldset className="group-editor" disabled={busy}>
-        <legend>{admin ? text(editing ? "edit" : "add") : draft.name}</legend>
+        <legend>{canEdit ? text(editing ? "edit" : "add") : draft.name}</legend>
         <div className="group-columns">
           <div>
-            {admin ? <label>{text("name")}
+            {canEdit ? <label>{text("name")}
               <input type="text" value={draft.name} autoFocus required maxLength={120}
                 onChange={event => setDraft({ ...draft, name: event.currentTarget.value })} />
             </label> : <button type="button" className="secondary-button" onClick={() => reset(false)}>{text("back")}</button>}
-            <h3>{text("members")} ({admin ? draft.userIds.length : editing?.memberCount ?? draft.userIds.length})</h3>
+            <h3>{text("members")} ({canEdit ? draft.userIds.length : editing?.memberCount ?? draft.userIds.length})</h3>
             {!maySeeMembers ? <p>{text("membersHidden")}</p> : <>
-              {admin && <p>{text("admins")}</p>}
+              {canEdit && <p>{text("admins")}</p>}
               <input type="search" aria-label={text("search")} placeholder={text("search")}
                 value={filter} onChange={event => setFilter(event.currentTarget.value)} />
               <div className="group-members">
                 {matches?.length ? matches.map(user => <label key={user.id}>
-                  {admin && <input type="checkbox" checked={draft.userIds.includes(user.id)}
+                  {canEdit && <input type="checkbox" checked={draft.userIds.includes(user.id)}
                     onChange={event => setDraft({ ...draft, userIds: event.currentTarget.checked
                       ? [...draft.userIds, user.id] : draft.userIds.filter(id => id !== user.id) })} />}
                   <span>{user.fullName || user.email}{!user.isActive && " · " + text("inactive")}
@@ -287,9 +291,9 @@ function GroupEditor({ settings, onUnauthorized }: Props) {
             </>}
           </div>
           <PermissionMatrix catalog={directory} permissions={draft.permissions}
-            onChange={admin ? permissions => setDraft({ ...draft, permissions }) : undefined} />
+            onChange={canEdit ? permissions => setDraft({ ...draft, permissions }) : undefined} />
         </div>
-        {admin && <div className="group-actions">
+        {canEdit && <div className="group-actions">
           {editing && <button type="button" className="secondary-button" onClick={event => void submit(event, true)}>
             {text("remove")}</button>}
           <button type="button" className="secondary-button" onClick={() => reset(false)}>{text("cancel")}</button>

@@ -24,12 +24,22 @@ export function permits(session: AppSettings, component: string, action: "read" 
     if ((root==="alerts" || root==="workflows") && !modules[root]) return false;
   }
   if (!session.accessToken) return false;
-  if (/^(processingSettings|smtpSettings|smsSettings)(\.|$)/.test(component) &&
-      (!isCompanyAdmin(session) || String(session.companyId) !== "1")) return false;
-  if (isCompanyAdmin(session)) return true;
+  if (isSettingsPermission(component)) {
+    if (session.apiToken || session.userId == null || String(session.companyId) !== "1") return false;
+  } else if (isCompanyAdmin(session)) return true;
   const grants = session.apiToken ? partner : session.permissions;
   const grant = grants?.[component];
   return grant === "write" || (grant === "read" && action === "read");
+}
+
+export const isSettingsPermission = (key: string) =>
+  /^(processingSettings|smtpSettings|smsSettings)(\.|$)/.test(key);
+
+export function canOpenSettings(session: AppSettings) {
+  // The root can be implied by one child or overridden by all of them.
+  return ["smtpSettings", "smsSettings", "processingSettings.stt", "processingSettings.diarization",
+    "processingSettings.redaction", "processingSettings.asrCorrection", "processingSettings.qaEvaluation",
+    "processingSettings.analysis"].some(key => permits(session, key));
 }
 
 export function parsePermissions(value: unknown): Permissions {

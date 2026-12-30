@@ -76,6 +76,16 @@ const messages = {
   inherit: ["Inherit", "Ժառանգել", "Наследовать"],
   effective: ["Effective access", "Գործող իրավունք", "Итоговый доступ"],
   implied: ["Required to open this section", "Անհրաժեշտ է այս բաժինը բացելու համար", "Требуется для открытия раздела"],
+  sharedSettings: [
+    "Changes to shared services affect all companies.",
+    "Ընդհանուր ծառայությունների փոփոխությունները վերաբերում են բոլոր ընկերություններին։",
+    "Изменения общих сервисов затрагивают все компании.",
+  ],
+  settingsRestricted: [
+    "Only platform Owners and Operations can manage this access.",
+    "Այս հասանելիությունը կարող են կառավարել միայն հարթակի սեփականատերերն ու կառավարիչները։",
+    "Этим доступом управляют только владельцы и операторы платформы.",
+  ],
   independent: ["Separate permission", "Առանձին իրավունք", "Отдельное право"],
   feedbackAccess: [
     "Requires read access to surveys and individual responses.",
@@ -147,7 +157,7 @@ const labels: Record<string, readonly string[]> = {
   qaProfile: ["QA profile", "Որակի պրոֆիլ", "Профиль оценки"],
   knowledgeBase: ["Knowledge base", "Գիտելիքների բազա", "База знаний"],
   knowledgeChecks: ["Knowledge checks", "Գիտելիքների ստուգումներ", "Проверки знаний"],
-  processingSettings: ["Processing settings", "Մշակման կարգավորումներ", "Настройки обработки"],
+  processingSettings: ["Settings", "Կարգավորումներ", "Настройки"],
   transcription: ["Transcription", "Վերծանում", "Расшифровка"],
   workflows: ["Workflows", "Աշխատանքային հոսքեր", "Рабочие процессы"],
   voiceConnectors: ["Voice connectors", "Ձայնային ինտեգրումներ", "Голосовые интеграции"],
