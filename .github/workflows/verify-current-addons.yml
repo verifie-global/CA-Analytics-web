@@ -1,0 +1,20 @@
+name: Verify add-on access display
+on:
+  push:
+    branches: ['checks/current-addon-web-261230-2']
+permissions: 
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run test -- src/AddOnAccess.test.tsx src/Subscriptions.test.tsx src/CustomerAgreement.test.tsx src/PlatformPage.test.tsx
+      - run: npm run build
