@@ -177,7 +177,10 @@
   display: grid; gap: .85rem; min-width: 0; padding: 1rem;
   border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-alt);
 }
-.agent-studio .as-voice-settings .as-pair { align-items: center; }
+.agent-studio .as-voice-settings .as-pair {
+  align-items: center; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+.agent-studio .as-voice-settings select { font-size: .9rem; padding-inline-start: .65rem; }
 .agent-studio .as-voice-settings .as-hint { margin: 0; line-height: 1.55; }
 .agent-studio .as-voice-sub { display: grid; gap: .7rem; padding-inline-start: 1.65rem; }
 .agent-studio .as-languages label { border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: .6rem .85rem; }
