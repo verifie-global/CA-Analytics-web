@@ -15,6 +15,43 @@ export function names(t:T) {
   };
 }
 
+export function accessNames(t:T) {
+  return {...names(t),
+    aiAlerts:t("AI alert evaluations","ԱԲ ստուգումներ","Проверки ИИ"),
+    churn:t("Predictive churn","Հեռացման կանխատեսում","Прогноз оттока")
+  };
+}
+
+export function accessTitle(t:T) {
+  return t("Current access","Ընթացիկ հասանելիություն","Текущий доступ");
+}
+
+export function AccessBadge({value,t}:{value?:boolean;t:T}) {
+  return <span className={"pa-badge sub-access-badge "+(value===true?"active":"aw-muted")} data-i18n-skip>
+    {value===true ? t("Available","Հասանելի է","Доступно")
+      : value===false ? t("Unavailable","Անհասանելի է","Недоступно")
+      : t("Unknown","Անհայտ է","Неизвестно")}
+  </span>;
+}
+
+// The six access flags come from the saved subscription, independent of the four editable fees.
+function CurrentAccess({access,t}:{access?:AddOnAccess;t:T}) {
+  const labels=accessNames(t);
+  const services=["autoQa","knowledgeChecks","workflows","alerts","aiAlerts","churn"] as const;
+  const title=accessTitle(t);
+  return <section className="sub-current-access" aria-label={title} data-i18n-skip>
+    <strong>{title}</strong>
+    <small>{access ? t("Based on the saved subscription. User permissions and feature settings still apply.",
+      "Ըստ պահպանված բաժանորդագրության։ Գործում են նաև օգտատերերի իրավունքներն ու գործառույթների կարգավորումները։",
+      "По сохранённой подписке. Также действуют права пользователей и настройки функций.")
+      : t("Refresh to load current access.","Թարմացրեք՝ ընթացիկ հասանելիությունը տեսնելու համար։","Обновите страницу, чтобы проверить доступ.")}</small>
+    <dl>{services.map(key=><div key={key}>
+      <dt>{labels[key]}</dt>
+      <dd><AccessBadge value={access?.[key]} t={t}/></dd>
+    </div>)}</dl>
+  </section>;
+}
+
 export function addOnRows(fees:AddOnFees | null | undefined,t:T,format:(amount:number)=>string) {
   return keys.flatMap(k=>{
     const fee=fees?.[k];
@@ -33,7 +70,8 @@ export function AddOnSummary({fees,currency,t}:{fees?:AddOnFees|null;currency:st
   </div>;
 }
 
-export function AddOnEditor({initial,required,parent,currency,t}:{
+export function AddOnEditor({initial,required,parent,currency,t,access}:{
+  access?:AddOnAccess;
   initial?:AddOnFees|null; required:boolean; parent:boolean; currency:string; t:T;
 }) {
   const [managed,setManaged]=useState(required);
@@ -42,6 +80,7 @@ export function AddOnEditor({initial,required,parent,currency,t}:{
   const monthly=t("Monthly fee","Ամսավճար","Плата за месяц");
   return <fieldset>
     <legend>{t("Call Analytics add-ons","Call Analytics-ի լրացուցիչ ծառայություններ","Дополнения Call Analytics")}</legend>
+    <CurrentAccess access={access} t={t}/>
     {managed && <input type="hidden" name="managed" value="1"/>}
     {!required && <div className="sub-switches"><label><input type="checkbox" checked={managed} disabled={!parent}
       onChange={e=>setManaged(e.target.checked)}/>{t("Manage add-ons separately","Կառավարել ծառայություններն առանձին","Управлять дополнениями отдельно")}</label></div>}

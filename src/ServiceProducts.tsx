@@ -2,7 +2,7 @@ import {useState} from "react";
 import type {AppSettings} from "./types";
 import type {Catalog,Plan,Props} from "./TariffManagement";
 import type {Prices} from "./Commercial";
-import {names} from "./AddOns";
+import {accessNames, accessTitle, AccessBadge, type AddOnAccess} from "./AddOns";
 
 type T=(en:string,hy:string,ru:string)=>string;
 type Rates={fee:number;included:number;rate:number;vat:number};
@@ -14,8 +14,7 @@ export type Bundle={tariff:number;currency:string;items:Option[]};
 export type Line={code:string;name:string;unit:string;used:number;included:number;fee:number;overage:number;amount:number};
 export type Model={currency:string;period:number;audio:number;voice:number;monthly:number};
 const units:Record<string,string[]>={autoQa:["minute","call"],knowledgeChecks:["call"],alerts:["alert"],workflows:["execution"],churn:["call"],aiAlerts:["evaluation"],storage:["gb"],history:["month"]};
-const labels=(t:T):Record<string,string>=>({...names(t),churn:t("Predictive churn","Հեռացման կանխատեսում","Прогноз оттока"),
-  aiAlerts:t("AI alert evaluations","ԱԲ ստուգումներ","Проверки ИИ"),evaluation:t("evaluation","ստուգում","проверка"),
+const labels=(t:T):Record<string,string>=>({...accessNames(t),evaluation:t("evaluation","ստուգում","проверка"),
   allowance:t("Included with allowance","Ներառված սահմանաչափով","Включено с лимитом"),storage:t("Additional storage","Լրացուցիչ պահոց","Дополнительное место"),history:t("Extended history","Ընդլայնված պատմություն","Расширенная история"),
   minute:t("minute","րոպե","минута"),call:t("call","զանգ","звонок"),alert:t("alert","ահազանգ","оповещение"),execution:t("execution","գործարկում","запуск"),
   month:t("month","ամիս","месяц"),gb:"GB",included:t("Included","Ներառված","Включено"),optional:t("Optional","Ընտրովի","По выбору"),
@@ -195,7 +194,9 @@ export function Decisions({data,busy,t,save}:Props){
     })}</>;
 }
 
-export function CustomerServices({bundle,settings,t,refresh,scope}:{scope?:{analytics:boolean;voice:boolean};bundle:Bundle;settings?:AppSettings;t:T;refresh?:()=>Promise<void>}){
+export function CustomerServices({bundle,settings,t,refresh,scope,current}:{
+  current?:{access?:AddOnAccess;companyActive:boolean};
+  scope?:{analytics:boolean;voice:boolean};bundle:Bundle;settings?:AppSettings;t:T;refresh?:()=>Promise<void>}){
   const l=labels(t);
   const [busy,wait]=useState(false);
   const [error,fail]=useState(false);
@@ -212,21 +213,25 @@ export function CustomerServices({bundle,settings,t,refresh,scope}:{scope?:{anal
   }
   if(scope&&!settings){
     const enabled=(code:string)=>code==="history"?scope.voice:scope.analytics;
-    const alerts=bundle.items.some(a=>a.offer.code==="alerts"&&a.active&&a.enabled);
+    const alerts=current?.access?.alerts ?? bundle.items.some(a=>a.offer.code==="alerts"&&a.active&&a.enabled);
     return <section className="sub-extras"><h3>{t("Add-ons","Լրացումներ","Дополнения")} · {t("Tariff","Սակագին","Тариф")} v{bundle.tariff}</h3>
       <small>{t("These settings belong to the assigned tariff. Access also requires an active subscription and user permissions.","Կարգավորումները սահմանվում են սակագնով։ Պահանջվում են նաև ակտիվ բաժանորդագրություն և օգտատիրոջ իրավունքներ։","Настройки заданы тарифом. Для доступа также нужны активная подписка и права пользователя.")}</small>
       <div className="aw-bundle aw-head"><b>{t("Feature","Գործառույթ","Функция")}</b><b>{t("In tariff","Սակագնում","В тарифе")}</b>
-        <b>{t("Company setting","Ընկերության կարգավորում","Настройка компании")}</b><b>{t("Product access","Հասանելիություն","Доступ")}</b></div>
+        <b>{t("Company setting","Ընկերության կարգավորում","Настройка компании")}</b><b>{current ? accessTitle(t) : t("Product access","Հասանելիություն","Доступ")}</b></div>
       {Object.keys(units).map(code=>{
         const a=bundle.items.find(item=>item.offer.code===code);
         const missing=!enabled(code)?parent(code):code==="churn"&&!alerts?l.alerts:"";
         const on=!!a?.active&&a.enabled&&!missing;
+        const saved=code==="storage" || code==="history"
+          ? current?.companyActive && on
+          : current?.access?.[code as keyof AddOnAccess];
         return <div className="aw-bundle" key={code}><div><b>{a?.offer.name||l[code]}</b>
           {missing&&<small>{t("Requires","Պահանջվում է","Требуется")} {missing}</small>}
           {a?.offer.mode==="optional"&&<small>{price(a.offer,bundle.currency,t)}</small>}</div>
-          <span>{a?l[a.offer.mode]:l.unavailable}</span>
+          <span>{a?l[a.offer.mode]:code==="aiAlerts"&&saved?t("With Alerts","Ահազանգերի հետ","Вместе с оповещениями"):l.unavailable}</span>
           <span>{a?.status==="request"?l.request:a?.offer.mode==="included"?t("Use tariff","Ըստ սակագնի","По тарифу"):a?.active?l.active:"—"}</span>
-          <span className={"pa-badge "+(on?"active":"aw-muted")}>{on?t("Enabled","Միացված","Включено"):t("Disabled","Անջատված","Отключено")}</span>
+          {current ? <AccessBadge value={saved} t={t}/>
+            : <span className={"pa-badge "+(on?"active":"aw-muted")}>{on?t("Enabled","Միացված","Включено"):t("Disabled","Անջատված","Отключено")}</span>}
         </div>;
       })}
     </section>;
