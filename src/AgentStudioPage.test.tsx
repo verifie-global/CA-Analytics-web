@@ -55,6 +55,24 @@ afterEach(() => {
 
 describe("Agent Studio", () => {
   it.each([
+    ["en", "Settings", "Adaptive · 100–700 ms"],
+    ["ru", "Настройки", "Адаптивная · 100–700 мс"],
+    ["hy", "Կարգավորումներ", "Հարմարվող · 100–700 մվ"],
+  ])("renders the dedicated 100–700 ms range in %s only when reported by the server", async (locale, tab, label) => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+    const { onDirtyChange, fetchMock } = mount(url => url.endsWith("/agents") ? json([initial]) :
+      json({ ...initial, liveQuestionPauseMs: 100 }));
+    await screen.findByDisplayValue("Help desk");
+    click(tab);
+    const option = await screen.findByRole("option", { name: label }) as HTMLOptionElement;
+    expect(option.selected).toBe(true);
+    expect(option.value).toBe("adaptive");
+    expect(screen.getByText(/Viva 900.*100–200.*280–360.*500–700/)).toBeTruthy();
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    expect(fetchMock.mock.calls.every(([, options]) => !options?.method || options.method === "GET")).toBe(true);
+  });
+
+  it.each([
     ["en", "Settings", "Adaptive · 200–900 ms"],
     ["ru", "Настройки", "Адаптивная · 200–900 мс"],
     ["hy", "Կարգավորումներ", "Հարմարվող · 200–900 մվ"],
@@ -100,7 +118,7 @@ describe("Agent Studio", () => {
   it.each([{}, {id: "different"}, {companyId: 2}, {archived: true}, {liveQuestionPauseMs: 160}])(
     "never infers a special line from the name or mismatched metadata %j", async override => {
       const named = { ...initial, draft: { ...initial.draft, name: "AnyTuff · Stone Consultant" } };
-      const details = Object.keys(override).length ? { ...named, liveQuestionPauseMs: 200, ...override } : named;
+      const details = Object.keys(override).length ? { ...named, liveQuestionPauseMs: 100, ...override } : named;
       const { fetchMock } = mount(url => url.endsWith("/agents") ? json([named]) : json(details));
       await screen.findByDisplayValue(named.draft.name);
       await act(async () => click("Settings"));
@@ -122,18 +140,18 @@ describe("Agent Studio", () => {
         previous = init.signal!;
         return new Promise<Response>(resolve => { finish = resolve; });
       }
-      return json(request === 2 ? { ...initial, liveQuestionPauseMs: 200 } : initial);
+      return json(request === 2 ? { ...initial, liveQuestionPauseMs: 100 } : initial);
     });
     await screen.findByDisplayValue("Help desk");
     click("Settings");
     click("Sales");
     click("Settings");
     expect(previous.aborted).toBe(true);
-    await act(async () => finish(json({ ...initial, liveQuestionPauseMs: 200 })));
+    await act(async () => finish(json({ ...initial, liveQuestionPauseMs: 100 })));
     expect(screen.queryByText(/Viva 900/)).toBeNull();
     click("Help desk");
     click("Settings");
-    await screen.findByText("Adaptive · 200–900 ms");
+    await screen.findByText("Adaptive · 100–700 ms");
     click("Profile");
     await act(async () => click("Settings"));
     expect(screen.getByText("Adaptive · 400–900 ms")).toBeTruthy();

@@ -169,14 +169,15 @@ function SettingsFields({ draft, change, session, liveAgent }: FieldsProps & {
   session: AppSettings; liveAgent?: string;
 }) {
   const t = studioMessages(useI18n().locale);
-  const [quick, setQuick] = useState(false);
+  const [pauseMs, setPauseMs] = useState<100 | 200>();
   useEffect(() => {
+    setPauseMs(undefined);
     if (!liveAgent) return;
     const controller = new AbortController();
     const { signal } = controller;
     liveQuestionPause(session, liveAgent, signal).then(ms => {
-      if (!signal.aborted) setQuick(ms === 200);
-    }).catch(() => { if (!signal.aborted) setQuick(false); });
+      if (!signal.aborted && (ms === 100 || ms === 200)) setPauseMs(ms);
+    }).catch(() => { if (!signal.aborted) setPauseMs(undefined); });
     return () => controller.abort();
   }, [liveAgent, session.baseUrl, session.companyId, session.accessToken]);
   function numeric(field: "temperature" | "maxDurationSeconds" | "maxTurns", label: StudioMessage,
@@ -222,7 +223,7 @@ function SettingsFields({ draft, change, session, liveAgent }: FieldsProps & {
       </label>
     </div>
     <p className="as-hint">{t("speechHint")}</p>
-    <StudioVoiceSettings settings={draft.voiceSettings} quickQuestions={quick}
+    <StudioVoiceSettings settings={draft.voiceSettings} livePauseMs={pauseMs}
       change={voiceSettings => change({ voiceSettings })} />
     <h3>{t("limits")}</h3>
     <div className="as-trio">

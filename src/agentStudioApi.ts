@@ -105,7 +105,7 @@ export async function liveQuestionPause(settings: AppSettings, id: string, signa
   const view = await call<Pick<StudioAgent, "id" | "companyId" | "archived"> & { liveQuestionPauseMs?: number }>(
     settings, companyId, agentPath(id), { signal });
   return view.id === id && view.companyId === companyId && view.archived === false &&
-    view.liveQuestionPauseMs === 200 ? 200 : undefined;
+    (view.liveQuestionPauseMs === 100 || view.liveQuestionPauseMs === 200) ? view.liveQuestionPauseMs : undefined;
 }
 
 export const getStudioHistory = (settings: AppSettings, companyId: number, id: string, signal?: AbortSignal) =>
