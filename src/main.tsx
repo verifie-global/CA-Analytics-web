@@ -1,3 +1,4 @@
+import { handleStaffLoadError } from "./chunkRecovery";
 import { openSurvey, validSurveyToken } from "./publicSurveyApi";
 
 const join = location.hash.match(/^#join=([A-Za-z0-9_-]{43})$/)?.[1];
@@ -24,5 +25,5 @@ if (survey !== null) {
 } else {
   void Promise.all([import("./staffEntry"), import("./i18n"),
     join ? import("./InvitationActivation") : import("./App")])
-    .then(([{ mountStaff }, { I18nProvider }, page]) => mountStaff(I18nProvider, page, join));
+    .then(([{ mountStaff }, { I18nProvider }, page]) => mountStaff(I18nProvider, page, join), join ? undefined : handleStaffLoadError);
 }

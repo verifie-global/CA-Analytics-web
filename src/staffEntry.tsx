@@ -1,3 +1,4 @@
+import { ChunkBoundary } from "./ChunkBoundary";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { PageLoader } from "./PageLoader";
@@ -16,7 +17,7 @@ export function mountStaff(
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <React.Suspense fallback={<PageLoader fullScreen />}>
-        <I18nProvider>{screen}</I18nProvider>
+        <I18nProvider>{join ? screen : <ChunkBoundary>{screen}</ChunkBoundary>}</I18nProvider>
       </React.Suspense>
     </React.StrictMode>,
   );
