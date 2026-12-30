@@ -17,7 +17,7 @@ export type AgreementRecord = {
   agreementAcceptedAt?: string | null;
   agreementLanguage?: LocaleCode | null;
 };
-type Result = AgreementRecord & { companyId: number; email: string };
+type Result = AgreementRecord & { companyId: number; email: string; signerName?: string };
 
 const languages = { hy: "Հայերեն", en: "English", ru: "Русский" };
 const translate = (locale: LocaleCode) => (en: string, hy: string, ru: string) => locale === "hy" ? hy : locale === "ru" ? ru : en;
@@ -68,12 +68,13 @@ function AgreementReader({ preview, agreement, result }: { preview: Preview; agr
     formatDate(agreement.effectiveDate, locale, true) + " · " + languages[locale];
   const order = [
     preview.companyName,
-    preview.partner,
-    preview.plan,
+    preview.partner && !preview.plan?.toLowerCase().startsWith(preview.partner.toLowerCase()) && preview.partner,
+    preview.plan || t("Account setup only", "Միայն հաշվի ստեղծում", "Только создание аккаунта"),
     preview.contractVersion ? t("Order version", "Պատվերի տարբերակ", "Версия заказа") + " " + preview.contractVersion : null,
     preview.trialDays ? t("Free trial (days)", "Անվճար փորձաշրջան (օր)", "Пробный период (дней)") + " " + preview.trialDays : null,
-    preview.trialDays ? t("No charge or automatic paid conversion", "Առանց վճարի և վճարովի ավտոմատ անցման", "Без оплаты и автоматического перехода на платный тариф") : null,
-    preview.audioMinutes != null ? t("Audio minutes", "Ձայնանյութի րոպեներ", "Минуты аудио") + " " + preview.audioMinutes : null
+    preview.audioMinutes != null ? t("Audio minutes", "Ձայնանյութի րոպեներ", "Минуты аудио") + " " + preview.audioMinutes : null,
+    preview.trialDays ? t("No charge or automatic paid conversion", "Առանց վճարի և վճարովի ավտոմատ անցման", "Без оплаты и автоматического перехода на платный тариф")
+      : t("Activation creates no charge", "Ակտիվացումն անվճար է", "Активация бесплатна")
   ].filter(Boolean).join(" · ");
   const terms = [
     agreement.title, meta, order,
@@ -81,7 +82,8 @@ function AgreementReader({ preview, agreement, result }: { preview: Preview; agr
     agreement.acceptance
   ];
   const signature = result?.agreementAcceptedAt
-    ? [result.email + " · ID " + result.companyId, t("Accepted", "Ընդունված է", "Принято") + " " + result.agreementAcceptedAt]
+    ? [[result.signerName, result.email, "ID " + result.companyId].filter(Boolean).join(" · "),
+        t("Accepted", "Ընդունված է", "Принято") + " " + result.agreementAcceptedAt]
     : [];
   return <article className="company-document" aria-labelledby="agreement-title">
     <header>
@@ -192,7 +194,7 @@ function Activation({ token, baseUrl }: Props) {
           companyName: preview.companyName, contractVersion: preview.contractVersion
         } : {})
       });
-      setResult(response);
+      setResult({ ...response, signerName: fullName });
     } catch (e) {
       const code = (e as Error).message;
       if (code === "agreement_changed" || code === "agreement_required") refresh(code);
@@ -201,7 +203,7 @@ function Activation({ token, baseUrl }: Props) {
   }
 
   const submitTitle = !required ? t("Activate account", "Ակտիվացնել հաշիվը", "Активировать")
-    : preview.trialDays ? t("Start free trial", "Սկսել անվճար փորձաշրջանը", "Начать бесплатный пробный период")
+    : preview?.trialDays ? t("Start free trial", "Սկսել անվճար փորձաշրջանը", "Начать бесплатный пробный период")
     : t("Activate company", "Ակտիվացնել ընկերությունը", "Активировать компанию");
   const messages: Record<string, string> = {
     expired: t("This link is unavailable. Request a new invitation.", "Հղումն անհասանելի է։ Խնդրեք նոր հրավեր։", "Ссылка недоступна. Запросите новое приглашение."),
