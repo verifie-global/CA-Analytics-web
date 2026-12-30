@@ -16,6 +16,7 @@ import {
 import { generatorText } from "./studioGeneratorMessages";
 import { GeneratorInputs } from "./StudioGeneratorInputs";
 import { GeneratorPreview } from "./StudioGeneratorPreview";
+import { FaqReview } from "./StudioFaqBuilder";
 import "./studioGenerator.css";
 
 type Props = {
@@ -65,21 +66,24 @@ function GeneratorSession({ settings, agent, companyId, onExit, onApplied, onUna
     useModel: false, consent: false,
   }));
   const [proposal, setProposal] = useState<Proposal>();
+  const [faqLines, setFaqLines] = useState<number[]>([]);
   const [failure, setFailure] = useState<Failure>();
   const [busy, setBusy] = useState<Stage>();
   const pending = useRef<AbortController | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const { name, prompt, language, useModel, consent, materials } = input;
+  const { name, prompt, language, useModel, consent, materials, faqMode = false } = input;
   const editing = !!agent && !!options?.workflowRevision;
   const sample = t(editing ? "sampleEdit" : "sample");
-  const dirty = !!(name || prompt || materials.file || materials.spec || materials.bases.length || useModel || proposal);
+  const dirty = !!(name || prompt || materials.file || materials.spec || materials.bases.length || useModel || proposal || faqMode);
   const { discard, dialog } = useStudioConfirm();
   const reload = ["configuration_changed", "llm_unavailable"].includes(failure?.code ?? "");
   const blocked = reload || failure?.code === "denied";
   const needsConsent = useModel && options?.external;
   const invalidMapping = materials.spec?.operations.some(({ draft }) =>
     materials.selected.includes(draft.alias) && !isHttpsBase(draft.baseUrl) && !isHttpsBase(materials.spec!.baseUrl.trim()));
-  const canPreview = !!options && !busy && !blocked && prompt.trim().length >= 5 && prompt.length <= 3000
+  const canPreview = !!options && !busy && !blocked &&
+    (faqMode ? !agent && !useModel && !materials.spec && (!!materials.file || materials.bases.length > 0)
+      : prompt.trim().length >= 5 && prompt.length <= 3000)
     && (!needsConsent || consent) && !invalidMapping && (!materials.spec || materials.selected.length > 0);
 
   async function run(stage: Stage, task: (signal: AbortSignal) => Promise<void>) {
@@ -164,15 +168,16 @@ function GeneratorSession({ settings, agent, companyId, onExit, onApplied, onUna
     if (!canPreview || !options) return;
     setInput(current => ({ ...current, consent: false }));
     void run("preview", async signal => {
-      const next = await api.preview(options, input, signal);
+      const next = await api.preview(options, faqMode ? { ...input, prompt: t("faqMode") } : input, signal);
       signal.throwIfAborted();
+      setFaqLines([]);
       setProposal(next);
     });
   }
   function apply() {
     if (!proposal || failure || Date.parse(proposal.expiresAt) <= Date.now()) return;
     void run("apply", async signal => {
-      const saved = await api.apply(proposal.proposalId, signal);
+      const saved = await api.apply(proposal.proposalId, signal, faqLines);
       signal.throwIfAborted();
       onApplied(saved);
     });
@@ -198,7 +203,11 @@ function GeneratorSession({ settings, agent, companyId, onExit, onApplied, onUna
     </header>
     {!options && (alert || <p role="status">{s("loading")}</p>)}
     {options && <div className="as-editor" aria-busy={!!busy}>
-      {proposal ? <GeneratorPreview proposal={proposal} mappings={selectedTools(materials)} /> :
+      {proposal ? <>
+        <GeneratorPreview proposal={proposal} mappings={selectedTools(materials)} />
+        {proposal.faqPreview && <div className="as-body"><FaqReview preview={proposal.faqPreview}
+          selected={faqLines} change={setFaqLines} busy={!!busy} language={proposal.draft.defaultLanguage} /></div>}
+      </> :
         <fieldset className="as-fields" disabled={!!busy || blocked}>
           <div className="as-body">
             <div className={agent ? "sg-single" : "sg-columns"}>
@@ -214,6 +223,11 @@ function GeneratorSession({ settings, agent, companyId, onExit, onApplied, onUna
                     </select>
                   </label>
                 </div>
+                {!agent && !materials.spec && <label className="as-check">
+                  <input type="checkbox" checked={faqMode} onChange={e => update({ faqMode: e.target.checked, useModel: false })} />
+                  {t("faqMode")}
+                </label>}
+                {faqMode ? <p className="as-hint">{t("faqHelp")}</p> : <>
                 <div className="sg-stack">
                   <label>{t(editing ? "change" : "brief")}
                     <textarea rows={editing ? 4 : 6} value={prompt} placeholder={sample} maxLength={3000}
@@ -239,8 +253,9 @@ function GeneratorSession({ settings, agent, companyId, onExit, onApplied, onUna
                     {t("consent")}
                   </label>}
                 </div>
+                </>}
               </div>
-              {!agent && <GeneratorInputs value={materials} options={options} update={updateMaterials} upload={upload} />}
+              {!agent && <GeneratorInputs value={materials} options={options} update={updateMaterials} upload={upload} faqMode={faqMode} />}
             </div>
           </div>
         </fieldset>}

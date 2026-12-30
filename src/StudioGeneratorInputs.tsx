@@ -37,6 +37,7 @@ function toggle(items: string[], id: string) {
 }
 
 type Props = {
+  faqMode?: boolean;
   options: GeneratorOptions; value: Materials; update: (patch: Partial<Materials>) => void;
   upload: (kind: "spec" | "file", file?: File) => void;
 };
@@ -87,7 +88,7 @@ function Operations({ spec, selected, update }: {
   </div>;
 }
 
-export function GeneratorInputs({ options, value, update, upload }: Props) {
+export function GeneratorInputs({ options, value, update, upload, faqMode }: Props) {
   const { locale } = useI18n();
   const t = generatorText(locale);
   const a = apiText(locale);
@@ -96,12 +97,12 @@ export function GeneratorInputs({ options, value, update, upload }: Props) {
   return <div className="sg-stack sg-materials">
     <div className="as-row">
       <h2>{t("attachments")}</h2>
-      <small>{t("optional")}</small>
+      <small>{t(faqMode ? "faqSource" : "optional")}</small>
     </div>
     <Upload title={t("document")} hint={value.file ? t("unapproved") : k("fileHint")} accept={fileTypes}
       name={value.file?.name} choose={file => upload("file", file)} />
-    <Upload title="Swagger / OpenAPI" hint={value.spec ? "" : a("importHint")} accept=".json,.yaml,.yml"
-      name={value.spec?.name} choose={file => upload("spec", file)} />
+    {!faqMode && <Upload title="Swagger / OpenAPI" hint={value.spec ? "" : a("importHint")} accept=".json,.yaml,.yml"
+      name={value.spec?.name} choose={file => upload("spec", file)} />}
     {value.spec && <Operations spec={value.spec} selected={value.selected} update={update} />}
     {options.bases.length > 0 && <div className="sg-stack">
       <div className="as-row">

@@ -1,6 +1,6 @@
 import { callStudio, StudioError, type AgentDraft, type StudioAgent, type StudioLanguage } from "./agentStudioApi";
 import type { FlowVariable, WorkflowDocument } from "./studioFlowModel";
-import { fileSupported } from "./studioKnowledgeApi";
+import { fileSupported, type FaqPreview } from "./studioKnowledgeApi";
 import type { ImportedOperation } from "./studioOpenApi";
 import type { ToolDraft } from "./studioToolsApi";
 import type { AppSettings } from "./types";
@@ -14,12 +14,14 @@ export type Proposal = {
   intents: string[]; examples: { title: string; turns: string[] }[];
   tools: { alias: string; method: string; description: string; inputs: FlowVariable[] }[];
   bases: string[]; documentPreview: string | null; engine: "local" | "model";
+  faqPreview?: FaqPreview | null;
 };
 export type Materials = {
   file?: File; bases: string[]; spec?: { name: string; operations: ImportedOperation[]; baseUrl: string }; selected: string[];
 };
 export type GeneratorInput = {
   prompt: string; name: string; language: StudioLanguage; useModel: boolean; consent: boolean; materials: Materials;
+  faqMode?: boolean;
 };
 
 export function isHttpsBase(value: string) {
@@ -89,13 +91,14 @@ export function studioGeneratorApi(settings: AppSettings, companyId: number, age
       const tools = agent ? [] : selectedTools(materials);
       return send<Proposal>("/preview", {
         agentId: agent?.id, agentRevision, workflowRevision, prompt: prompt.trim(), language,
+        ...(!agent && input.faqMode && { faqMode: true }),
         useModel, model: useModel ? options.model : undefined, externalConsent: useModel && external && consent,
         name: !agent && name.trim() || undefined, bases: agent ? [] : bases, tools,
         ...(!agent && file && { fileName: file.name, fileBase64: await readUpload(file, signal, "data") }),
       }, signal);
     },
-    async apply(proposalId: string, signal: AbortSignal) {
-      const result = await send<StudioAgent>("/apply", { proposalId }, signal);
+    async apply(proposalId: string, signal: AbortSignal, faqLines?: number[]) {
+      const result = await send<StudioAgent>("/apply", { proposalId, ...(faqLines?.length && { faqLines }) }, signal);
       if (result.companyId !== companyId || (agent && result.id !== agent.id))
         throw new StudioError(409, "invalid_response");
       return result;

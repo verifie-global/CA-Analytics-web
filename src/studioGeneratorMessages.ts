@@ -2,6 +2,13 @@ import type { StudioLanguage } from "./agentStudioApi";
 import { locales } from "./studioFlowModel";
 
 const labels = {
+  faqMode: ["Create a phone FAQ agent", "Создать телефонного FAQ-агента", "Ստեղծել ՀՏՀ հեռախոսային գործակալ"],
+  faqHelp: [
+    "Upload a document or select an approved knowledge base. Callers can ask several questions and say goodbye. This template runs locally and takes no orders or bookings. Review drafts before publishing.",
+    "Загрузите документ или выберите утверждённую базу знаний. Абонент сможет задать несколько вопросов и попрощаться. Шаблон создаётся локально, без оформления заказов или бронирования. Проверьте черновики перед публикацией.",
+    "Վերբեռնեք փաստաթուղթ կամ ընտրեք հաստատված գիտելիքների բազա։ Զանգահարողը կարող է մի քանի հարց տալ և հրաժեշտ տալ։ Ձևանմուշը ստեղծվում է տեղային եղանակով և պատվերներ կամ ամրագրումներ չի կատարում։ Հրապարակելուց առաջ ստուգեք սևագրերը։"
+  ],
+  faqSource: ["A document or knowledge base is required", "Нужен документ или база знаний", "Անհրաժեշտ է փաստաթուղթ կամ գիտելիքների բազա"],
   create: ["Create from description", "Создать по описанию", "Ստեղծել նկարագրությամբ"],
   edit: ["Edit workflow by prompt", "Изменить сценарий по описанию", "Փոփոխել սցենարը նկարագրությամբ"],
   back: ["Back to agents", "К списку агентов", "Դեպի գործակալների ցանկ"],

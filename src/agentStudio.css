@@ -173,6 +173,13 @@
 .agent-studio .as-languages label:focus-within { box-shadow: 0 0 0 4px var(--blue-soft); }
 .agent-studio .as-check { display: flex; align-items: center; gap: .56rem; }
 .agent-studio .as-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--blue); flex-shrink: 0; }
+.agent-studio .as-voice-settings {
+  display: grid; gap: .85rem; min-width: 0; padding: 1rem;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-alt);
+}
+.agent-studio .as-voice-settings .as-pair { align-items: center; }
+.agent-studio .as-voice-settings .as-hint { margin: 0; line-height: 1.55; }
+.agent-studio .as-voice-sub { display: grid; gap: .7rem; padding-inline-start: 1.65rem; }
 .agent-studio .as-languages label { border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: .6rem .85rem; }
 .agent-studio .as-languages label:has(:checked) { background: var(--blue-row); border-color: var(--blue); }
 .agent-studio .as-auto { align-self: center; display: grid; gap: .4rem; }

@@ -68,6 +68,44 @@ const upload = (title: string, file: File) => fireEvent.change(screen.getByLabel
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); ui.locale = "en"; });
 
 describe("Studio draft generation", () => {
+  it("templates a read-only phone workflow without a prompt, a tool or an external call", async () => {
+    const { calls } = mount();
+    await shown("Use this example");
+    fill("Agent name", "Guide");
+    click("Company model");
+    fireEvent.click(screen.getByLabelText("Create a phone FAQ agent"));
+    expect(button("Preview draft").disabled).toBe(true);
+    expect(screen.queryByLabelText("Swagger / OpenAPI")).toBeNull();
+    expect(screen.queryByLabelText(/I agree/)).toBeNull();
+    fireEvent.click(screen.getByLabelText(/Visiting hours/));
+    click("Preview draft");
+    await shown("Review proposal");
+    expect(calls[1].data).toMatchObject({ name: "Guide", faqMode: true, useModel: false,
+      externalConsent: false, bases: ["b1"], tools: [] });
+    expect(calls[1].data).not.toHaveProperty("model");
+  });
+
+  it("passes only the chosen line numbers with a reviewed generator proposal", async () => {
+    const question = "Is parking available?";
+    const { calls, onApplied } = mount(undefined, call => call.path.endsWith("/preview") ? response({
+      ...proposal, documentPreview: "Parking policy", faqPreview: {
+        items: [{ line: 7, question, answer: "Parking is available in the courtyard." }],
+        duplicates: 0, conflicts: 0, omitted: 0,
+      },
+    }) : undefined);
+    await shown("Use this example");
+    click("Use this example");
+    upload("Business document", new File(["Parking policy"], "parking.txt", { type: "text/plain" }));
+    click("Preview draft");
+    await shown("Review proposal");
+    const option = screen.getByLabelText(question) as HTMLInputElement;
+    expect(option.checked).toBe(false);
+    fireEvent.click(option);
+    click("Accept and save draft");
+    await waitFor(() => expect(onApplied).toHaveBeenCalledWith(saved));
+    expect(calls[2].data).toEqual({ proposalId: proposal.proposalId, faqLines: [7] });
+  });
+
   it("preserves an edited brief on backdrop dismissal and exits only after confirmation", async () => {
     const { calls, onExit } = mount();
     await shown("Use this example");

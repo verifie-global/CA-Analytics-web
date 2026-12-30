@@ -5,6 +5,13 @@ export type StudioLanguage = "en" | "hy" | "ru";
 export const quickReplies = ["greeting", "thanks", "soundCheck", "wellbeing", "identity"] as const;
 export type QuickReply = typeof quickReplies[number];
 export type StudioCompany = { id: number; name: string };
+export type VoiceSettings = {
+  pauseMode: "adaptive" | "standard"; allowInterruptions: boolean;
+  knowledgeAnswers: boolean; cacheAnswers: boolean; matchWithModel: boolean;
+};
+export const voiceDefaults = (): VoiceSettings => ({
+  pauseMode: "adaptive", allowInterruptions: true, knowledgeAnswers: true, cacheAnswers: true, matchWithModel: false,
+});
 export type AgentDraft = {
   name: string;
   description: string;
@@ -27,6 +34,7 @@ export type AgentDraft = {
   voiceEngine: "company" | "pocket" | "higgs";
   asrEngine?: "default" | "tinyasr" | null;
   phoneModel?: keyof typeof phoneModels | null;
+  voiceSettings?: VoiceSettings | null;
   model: string;
 };
 
@@ -53,7 +61,7 @@ export function newAgentDraft(language: StudioLanguage): AgentDraft {
     greeting: { en: "", hy: "", ru: "" }, goodbye: { en: "", hy: "", ru: "" },
     temperature: 0.2, maxTurns: 50, maxDurationSeconds: 900,
     fallback: "clarify", transferTarget: "", recordingPolicy: "off",
-    processingMode: "localOnly", voiceEngine: "company", model: "",
+    processingMode: "localOnly", voiceEngine: "company", model: "", voiceSettings: voiceDefaults(),
   };
 }
 

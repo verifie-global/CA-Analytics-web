@@ -59,13 +59,73 @@ function mount(initial: Base[] = [base], handle?: (call: Call) => Response | Pro
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); ui.locale = "en"; });
 
 describe("Agent Studio knowledge", () => {
+  const preview = { items: [
+    { line: 1, question: "Do you rent bikes?", answer: "Rentals are available at the reception desk." },
+    { line: 4, question: "Are helmets included?", answer: "Helmets are included with every rental." },
+  ], duplicates: 3, conflicts: 1, omitted: 2, filteredLines: [7, 13] };
+
+  it("builds a first base from pasted text and saves only explicitly selected lines as drafts", async () => {
+    let saved = false;
+    const { calls, onDirtyChange } = mount([], call => {
+      if (call.path === root + "/faq-preview") return respond(preview);
+      if (call.path === root + "/faq-drafts") {
+        saved = true;
+        return respond({ id: base.id, count: 1 });
+      }
+      if (saved) return respond({ bases: [base] });
+    });
+    fireEvent.click(await findButton("Build from a document"));
+    fill("Base name", "Visitor policies");
+    fill("Source", "paste");
+    fill("Title", "Rentals");
+    const text = preview.items.map(item => item.question + "\n" + item.answer).join("\n\n");
+    fill("Text", text);
+    click("Preview FAQs");
+    const select = await findButton("Select all");
+    expect(button(/Save selected drafts/).disabled).toBe(true);
+    expect(screen.getByText(/Duplicates 3 · Conflicts 1 · Skipped 2/)).toBeTruthy();
+    expect(screen.getByText("Line 7, 13")).toBeTruthy();
+    expect(screen.getByText(/original source retains this text/)).toBeTruthy();
+    expect(calls.at(-1)?.body).toEqual({ name: "Visitor policies", assigned: true, language: "en", title: "Rentals", text });
+    expect(saved).toBe(false);
+    fireEvent.click(select);
+    fireEvent.click(screen.getByLabelText(preview.items[0].question));
+    click(/Save selected drafts/);
+    await screen.findByText(/Drafts saved/);
+    expect(calls.filter(call => call.method !== "GET").map(call => call.path)).toEqual([root + "/faq-preview", root + "/faq-drafts"]);
+    expect(calls[2].body).toEqual({ ...calls[1].body, selected: [4] });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("uses the selected source revision and discards the old preview when switching inputs", async () => {
+    const source = { ...faq, kind: "file" as const, revision: 8, title: "Rental policy" };
+    const { calls } = mount([{ ...base, documents: [source] }], call =>
+      call.path === root + "/faq-preview" ? respond(preview) : undefined);
+    fireEvent.click(await findButton("Generate FAQs"));
+    click("Preview FAQs");
+    fireEvent.click(await findButton("Select all"));
+    expect(calls.at(-1)?.body).toEqual({ baseId: "b1", baseRevision: 2, sourceId: "d1", sourceRevision: 8 });
+    click("Change source");
+    fill("Source", "file");
+    fireEvent.change(screen.getByLabelText(/^File/, { selector: "input" }), { target: { files: [new File(["test"], "test.txt")] } });
+    expect(button("Preview FAQs").disabled).toBe(false);
+    fill("Source", "paste");
+    fill("Source", "file");
+    expect(button("Preview FAQs").disabled).toBe(true);
+    fill("Source", "saved");
+    click("Preview FAQs");
+    await findButton("Select all");
+    expect(button(/Save selected drafts/).disabled).toBe(true);
+    expect(calls.some(call => call.path.includes("faq-drafts"))).toBe(false);
+  });
+
   it("supports review by an approver who cannot edit source material", async () => {
     const { calls } = mount([{ ...base, documents: [faq] }], call =>
       call.path.endsWith("/d1") ? respond({ versions: [faq] }) : undefined,
       { studioKnowledge: "read", "studioKnowledge.approval": "write" });
     fireEvent.click(await findButton(/Opening hours/));
     await findButton("Approve revision");
-    for (const name of ["Add source", "New revision", "Settings"]) {
+    for (const name of ["Add source", "New revision", "Settings", "Generate FAQs", "Build from a document"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
     click("Approve revision");

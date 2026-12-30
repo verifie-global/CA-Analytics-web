@@ -54,6 +54,42 @@ afterEach(() => {
 });
 
 describe("Agent Studio", () => {
+  it("preserves existing phone behavior until an editor enables and saves voice settings", async () => {
+    const legacy = { ...initial.draft };
+    delete legacy.voiceSettings;
+    let saved: Record<string, unknown> | undefined;
+    mount((_, init) => {
+      if (init.method !== "PUT") return json([{ ...initial, draft: legacy }]);
+      saved = JSON.parse(String(init.body));
+      return json({ ...initial, revision: 4, draft: saved });
+    });
+    await screen.findByDisplayValue("Help desk");
+    click("Settings");
+    const check = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+    const toggle = check("Use enhanced voice settings");
+    expect(toggle.checked).toBe(false);
+    fireEvent.click(toggle);
+    expect(check("Let callers interrupt playback").checked).toBe(true);
+    expect(check("Match paraphrases with the enabled model").checked).toBe(false);
+    change("End-of-speech pause", "standard");
+    fireEvent.click(check("Let callers interrupt playback"));
+    fireEvent.click(check("Match paraphrases with the enabled model"));
+    expect(saved).toBeUndefined();
+    click("Save draft");
+    await waitFor(() => expect(saved).toMatchObject({ voiceSettings: {
+      pauseMode: "standard", allowInterruptions: false, knowledgeAnswers: true, cacheAnswers: true, matchWithModel: true,
+    } }));
+  });
+
+  it.each(["en", "ru", "hy"] as const)("creates independent, provider-neutral defaults in %s", lang => {
+    const a = newAgentDraft(lang);
+    expect(a).toMatchObject({ processingMode: "localOnly", voiceEngine: "company", voiceSettings: {
+      pauseMode: "adaptive", allowInterruptions: true, knowledgeAnswers: true, cacheAnswers: true, matchWithModel: false,
+    } });
+    a.voiceSettings!.matchWithModel = true;
+    expect(newAgentDraft(lang).voiceSettings?.matchWithModel).toBe(false);
+  });
+
   it("saves speech recognition and a separate OpenRouter model on the draft", async () => {
     let saved: Record<string, unknown> | undefined;
     mount((_, init) => {

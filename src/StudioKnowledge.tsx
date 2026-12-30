@@ -10,6 +10,7 @@ import {
   studioKnowledgeApi, type Base, type BaseInput, type KnowledgeMatch, type Source, type SourceInput, type Version,
 } from "./studioKnowledgeApi";
 import { BaseForm, SourceForm, SourceSearch, SourceUrl } from "./StudioKnowledgeForms";
+import { StudioFaqBuilder, faqText } from "./StudioFaqBuilder";
 import "./studioKnowledge.css";
 
 type Props = {
@@ -21,7 +22,8 @@ type Props = {
 };
 
 type Preview = { mode: "preview"; versions: Version[]; selected: number };
-type Page = { mode: "sources" | "settings" | "create" | "search" } | Preview | { mode: "edit"; from?: Preview };
+type Page = { mode: "sources" | "settings" | "create" | "search" } | Preview | { mode: "edit"; from?: Preview }
+  | { mode: "generate"; newBase: boolean; from?: Preview };
 type Task = (signal: AbortSignal) => Promise<void>;
 
 function SourceStatus({ doc }: { doc: Source }) {
@@ -33,8 +35,15 @@ function SourceStatus({ doc }: { doc: Source }) {
   </span>;
 }
 
-function SourceList({ base, busy, add, open }: {
-  base: Base; busy: boolean; add?: () => void; open: (id: string) => void;
+function sourceTag(tag: string, base: Base, line: string) {
+  const ref = /^FAQ ([a-f0-9]{32})\/(\d+)\/(\d+)$/.exec(tag);
+  if (!ref) return tag;
+  const name = base.documents.find(d => d.id.replace(/-/g, "") === ref[1])?.title;
+  return [name || "FAQ", "v" + ref[2], line + " " + ref[3]].join(" · ");
+}
+
+function SourceList({ base, busy, add, generate, open }: {
+  base: Base; busy: boolean; add?: () => void; generate?: () => void; open: (id: string) => void;
 }) {
   const { locale } = useI18n();
   const t = knowledgeText(locale);
@@ -46,7 +55,10 @@ function SourceList({ base, busy, add, open }: {
     {!base.assigned && <p className="as-notice">{t("detachedHint")}</p>}
     <div className="as-row">
       <h3>{t("sources")} · {base.documents.length}</h3>
-      {add && <button className="as-primary" disabled={busy} onClick={add}><span aria-hidden="true">+</span>{t("add")}</button>}
+      {add && <div className="as-actions">
+        {generate && <button disabled={busy} onClick={generate}>{faqText(locale)("generate")}</button>}
+        <button className="as-primary" disabled={busy} onClick={add}><span aria-hidden="true">+</span>{t("add")}</button>
+      </div>}
     </div>
     {base.documents.length === 0 ? <p className="as-hint">{t("empty")}</p> : <>
       <input type="search" aria-label={t("find")} placeholder={t("find")} value={filter}
@@ -56,7 +68,7 @@ function SourceList({ base, busy, add, open }: {
         {rows.map(doc => <button key={doc.id} disabled={busy} onClick={() => open(doc.id)}>
           <span className="sk-label">
             <strong>{doc.title}</strong>
-            <small>{[t(doc.kind), s(doc.language), doc.tag].filter(Boolean).join(" · ")}</small>
+            <small>{[t(doc.kind), s(doc.language), sourceTag(doc.tag, base, faqText(locale)("line"))].filter(Boolean).join(" · ")}</small>
           </span>
           <SourceStatus doc={doc} />
         </button>)}
@@ -65,7 +77,8 @@ function SourceList({ base, busy, add, open }: {
   </div>;
 }
 
-function Review({ page, busy, select, edit, review }: {
+function Review({ page, base, busy, select, edit, review, generate }: {
+  base: Base; generate?: () => void;
   page: Preview; busy: boolean; select: (revision: number) => void; edit?: () => void;
   review?: (action: "approve" | "withdraw") => void;
 }) {
@@ -88,7 +101,7 @@ function Review({ page, busy, select, edit, review }: {
       </label>
       <div className="sk-meta">
         <h3>{current.title}</h3>
-        <small>{[t(current.kind), s(current.language), current.tag, t(active === current.revision ? "indexed" : "notIndexed")]
+        <small>{[t(current.kind), s(current.language), sourceTag(current.tag, base, faqText(locale)("line")), t(active === current.revision ? "indexed" : "notIndexed")]
           .filter(Boolean).join(" · ")}</small>
         <SourceUrl value={current.sourceUrl} />
       </div>
@@ -102,6 +115,8 @@ function Review({ page, busy, select, edit, review }: {
           {t("approve")}
         </button>}
         {edit && <button disabled={busy} onClick={edit}>{t("newRevision")}</button>}
+        {generate && latest.kind !== "faq" && latest.status !== "withdrawn" &&
+          <button disabled={busy} onClick={generate}>{faqText(locale)("generate")}</button>}
         {review && latest.status !== "withdrawn" && <button disabled={busy} className="sk-withdraw" onClick={() => review("withdraw")}>
           {t("withdraw")}
         </button>}
@@ -135,7 +150,7 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
   const pending = useRef<AbortController | null>(null);
   const base = bases?.find(b => b.id === baseId);
   const blocked = error === "conflict" || error === "uncertain" || error === "denied";
-  const editing = page.mode === "edit" || page.mode === "create" || page.mode === "settings";
+  const editing = page.mode === "edit" || page.mode === "create" || page.mode === "settings" || page.mode === "generate";
 
   function show(next: Page, selected = baseId, message?: KnowledgeLabel) {
     setPage(next);
@@ -263,7 +278,9 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
     changed: (value: boolean) => { setDirty(value); if (!blocked) setError(undefined); },
   };
   const language = agent.draft.defaultLanguage;
-  const creating = page.mode === "create";
+  const generating = page.mode === "generate";
+  const creating = page.mode === "create" || generating && page.newBase;
+  const f = faqText(locale);
   const activeTab = page.mode === "edit" || page.mode === "preview" ? "sources" : page.mode;
   return <div className="sk-knowledge">
     {dialog}
@@ -277,8 +294,11 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
           <small>{agent.draft.name} · {t("scope")}</small>
         </div>
       </div>
-      {canWrite && bases && bases.length > 0 && <button className="as-primary" disabled={busy || creating}
-        onClick={() => navigate({ mode: "create" })}><span aria-hidden="true">+</span>{t("newBase")}</button>}
+      {canWrite && bases && <div className="as-actions">
+        <button disabled={busy || generating && creating} onClick={() => navigate({ mode: "generate", newBase: true })}>{f("build")}</button>
+        {bases.length > 0 && <button className="as-primary" disabled={busy || creating}
+          onClick={() => navigate({ mode: "create" })}><span aria-hidden="true">+</span>{t("newBase")}</button>}
+      </div>}
     </header>
     {!bases ? alert || <p role="status">{s("loading")}</p> :
       <div className={bases.length ? "as-layout" : "sk-first"}>
@@ -296,7 +316,8 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
         </aside>}
         <div className="as-editor" key={baseId} aria-busy={busy}>
           <header className="as-row as-editor-head">
-            <h2>{creating ? t(canWrite ? "newBase" : "catalog") : base?.name}</h2>
+            <h2>{generating ? creating ? f("build") : base?.name + " · " + f("generate") :
+              creating ? t(canWrite ? "newBase" : "catalog") : base?.name}</h2>
             {base && !creating && <span className={base.assigned ? "as-badge" : "sk-pill"}>
               {t(base.assigned ? "assigned" : "detached")}
             </span>}
@@ -312,11 +333,24 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange }: P
             {!editing && alert}
             {(notice || busy) && <span role="status" className="as-hint">{busy ? s("loading") : notice && t(notice)}</span>}
           </div>}
-          {canWrite && (creating || page.mode === "settings") && <BaseForm key={page.mode} {...editor}
+          {canWrite && (page.mode === "create" || page.mode === "settings") && <BaseForm key={page.mode} {...editor}
             base={creating ? undefined : base} save={saveBase} />}
-          {base && page.mode === "sources" && <SourceList base={base} busy={busy} add={canWrite ? () => navigate({ mode: "edit" }) : undefined} open={open} />}
+          {canWrite && generating && (creating || base) && <StudioFaqBuilder {...editor} key={creating ? "new" : base?.id}
+            language={language} base={creating ? undefined : base} source={page.from?.versions[0]?.id}
+            cancel={() => navigate(page.from ?? (base ? { mode: "sources" } : { mode: "create" }))}
+            run={run} preview={api.previewFaqs} save={(input, selected) => {
+              if (blocked) return;
+              void run(async signal => {
+                const result = await api.saveFaqs(input, selected, signal);
+                await refresh(signal, result.id, undefined, "faqSaved");
+              }, true);
+            }} />}
+          {base && page.mode === "sources" && <SourceList base={base} busy={busy}
+            generate={canWrite ? () => navigate({ mode: "generate", newBase: false }) : undefined}
+            add={canWrite ? () => navigate({ mode: "edit" }) : undefined} open={open} />}
           {canWrite && base && page.mode === "edit" && <SourceForm {...editor} language={language} save={saveSource} source={page.from?.versions[0]} />}
-          {base && page.mode === "preview" && <Review page={page} busy={busy || blocked}
+          {base && page.mode === "preview" && <Review page={page} base={base} busy={busy || blocked}
+            generate={canWrite ? () => navigate({ mode: "generate", newBase: false, from: page }) : undefined}
             edit={canWrite ? () => navigate({ mode: "edit", from: page }) : undefined} review={canApprove ? review : undefined}
             select={selected => { setPage({ ...page, selected }); setNotice(undefined); }} />}
           {base && page.mode === "search" && <SourceSearch base={base} busy={busy} language={language}

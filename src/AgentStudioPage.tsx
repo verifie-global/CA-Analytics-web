@@ -14,6 +14,7 @@ import { PhraseStatus, StudioPhrases, validPhrases } from "./StudioPhrases";
 import { flowText } from "./studioFlowMessages";
 import { chatText } from "./studioChatMessages";
 import { generatorText } from "./studioGeneratorMessages";
+import { StudioVoiceSettings } from "./StudioVoiceSettings";
 import { deploymentText } from "./studioDeploymentMessages";
 import { phoneText } from "./studioPhoneMessages";
 
@@ -209,6 +210,7 @@ function SettingsFields({ draft, change }: FieldsProps) {
       </label>
     </div>
     <p className="as-hint">{t("speechHint")}</p>
+    <StudioVoiceSettings settings={draft.voiceSettings} change={voiceSettings => change({ voiceSettings })} />
     <h3>{t("limits")}</h3>
     <div className="as-trio">
       {numeric("temperature", "temperature", 0, 2, "any")}
@@ -324,6 +326,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
   // Preserve the API projection for edits so no placeholder can be submitted.
   function displayDraft(draft: AgentDraft, id?: string): AgentDraft {
     const fallback = newAgentDraft(locale);
+    if (id) delete fallback.voiceSettings;
     fallback.name = id ? "#" + id.slice(0, 8) : "";
     fallback.supportedLanguages = languages;
     return { ...fallback, ...draft };

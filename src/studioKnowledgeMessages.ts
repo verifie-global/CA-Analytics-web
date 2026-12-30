@@ -1,6 +1,7 @@
 import type { StudioLanguage } from "./agentStudioApi";
 
 const labels = {
+  faqSaved: ["Drafts saved. Open each FAQ to review and approve it.", "Черновики сохранены. Откройте каждый FAQ для проверки и утверждения.", "Սևագրերը պահպանվել են։ Բացեք յուրաքանչյուր հարցը ստուգելու և հաստատելու համար։"],
   back: ["Back to agent", "К агенту", "Դեպի գործակալ"],
   heading: ["Knowledge bases", "Базы знаний", "Գիտելիքների բազաներ"],
   scope: ["For agent replies. Call quality checks use separate sources.", "Для ответов агента. У проверки качества звонков свои источники.", "Գործակալի պատասխանների համար։ Զանգերի որակի ստուգումն ունի առանձին աղբյուրներ։"],

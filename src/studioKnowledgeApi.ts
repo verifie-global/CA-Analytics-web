@@ -9,6 +9,13 @@ export type Source = {
   approvedRevision: number | null; updatedAt: string;
 };
 export type Version = Source & { text: string; question: string | null };
+export type FaqItem = { question: string; answer: string; line: number };
+export type FaqPreview = { items: FaqItem[]; duplicates: number; conflicts: number; omitted: number; filteredLines?: number[] };
+export type FaqInput = {
+  baseId?: string; baseRevision?: number; name?: string; assigned?: boolean;
+  sourceId?: string; sourceRevision?: number; title?: string; language?: StudioLanguage;
+  text?: string; fileName?: string; fileBase64?: string;
+};
 export type BaseInput = { name: string; threshold: number; assigned: boolean };
 export type Base = BaseInput & { id: string; revision: number; documents: Source[] };
 export type SourceInput = {
@@ -37,7 +44,7 @@ export function sourceLink(value: string) {
   } catch { return null; }
 }
 
-function readFile(file: File | undefined, signal: AbortSignal) {
+export function readKnowledgeFile(file: File | undefined, signal: AbortSignal) {
   return new Promise<string>((resolve, reject) => {
     signal.throwIfAborted();
     if (!file || !fileSupported(file)) throw new StudioError(400, "invalid_file");
@@ -64,6 +71,9 @@ export function studioKnowledgeApi(settings: AppSettings, agent: StudioAgent) {
     });
   }
   return {
+    previewFaqs: (input: FaqInput, signal: AbortSignal) => send<FaqPreview>("/faq-preview", input, signal),
+    saveFaqs: (input: FaqInput, selected: number[], signal: AbortSignal) =>
+      send<{ id: string; count: number }>("/faq-drafts", { ...input, selected }, signal),
     list: (signal: AbortSignal) => callStudio<{ bases: Base[] }>(settings, agent.companyId, root, { signal }),
     saveBase: (base: Base | undefined, input: BaseInput, signal: AbortSignal) =>
       send<{ id: string }>(base ? segment(base.id) : "",
@@ -74,7 +84,7 @@ export function studioKnowledgeApi(settings: AppSettings, agent: StudioAgent) {
     saveSource: async (base: Base, original: Source | undefined, input: SourceInput, signal: AbortSignal) => {
       const { kind, title, tag, language } = input;
       const contents = kind === "file"
-        ? { fileName: input.file?.name, fileBase64: await readFile(input.file, signal) }
+        ? { fileName: input.file?.name, fileBase64: await readKnowledgeFile(input.file, signal) }
         : { text: input.text.trim(), question: kind === "faq" ? input.question.trim() : undefined,
             sourceUrl: kind === "website" ? input.sourceUrl.trim() : undefined };
       signal.throwIfAborted();
