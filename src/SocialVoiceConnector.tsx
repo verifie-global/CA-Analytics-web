@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { testVoiceConnector, updateVoiceConnector, type RequestError } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { fetchMessagingGateway, testVoiceConnector, updateVoiceConnector, type RequestError } from "./api";
 import { permits } from "./permissions";
 import type { AppSettings, VoiceConnectorAccount } from "./types";
 import type { SocialSource } from "./studioDeploymentApi";
@@ -12,6 +12,42 @@ export const platforms = {
 } satisfies Record<SocialSource, string>;
 export const socialIds = Object.keys(platforms) as SocialSource[];
 export const isSocial = (id: string): id is SocialSource => Object.hasOwn(platforms, id);
+
+function MessagingGateway({ settings, provider }: { settings: AppSettings; provider: SocialSource }) {
+  const t = useSourceText();
+  const [gateway, setGateway] = useState<Awaited<ReturnType<typeof fetchMessagingGateway>> | null>();
+  const [copied, setCopied] = useState(false);
+  const callback = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    let active = true;
+    let timer: number | undefined;
+    async function refresh() {
+      const result = await fetchMessagingGateway(settings, provider).catch(() => null);
+      if (!active) return;
+      setGateway(result);
+      timer = window.setTimeout(refresh, 20000);
+    }
+    void refresh();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [settings, provider]);
+  const url = gateway?.webhook_path ? settings.baseUrl.replace(/\/+$/, "") + gateway.webhook_path : "";
+  return <>
+    <p><strong>{t(gateway === undefined ? "gatewayLoading" : !gateway ? "gatewayUnavailable" :
+      gateway.online ? "workerOnline" : gateway.paired ? "workerOffline" : "workerMissing")}</strong></p>
+    {url && <>
+      <div className="vs-fields"><label>{t("callbackUrl")}
+        <input ref={callback} readOnly value={url} onFocus={event => event.currentTarget.select()} />
+      </label></div>
+      <div className="vs-actions">
+        <button className="secondary-button" type="button" onClick={async () => {
+          try { await navigator.clipboard.writeText(url); setCopied(true); }
+          catch { callback.current?.focus(); callback.current?.select(); }
+        }}>{t(copied ? "callbackCopied" : "copyCallback")}</button>
+      </div>
+      <p>{t(provider === "telegram-voice" ? "telegramCallback" : "metaCallback")}</p>
+    </>}
+  </>;
+}
 
 type Props = {
   provider: SocialSource; settings: AppSettings; account?: VoiceConnectorAccount;
@@ -82,6 +118,7 @@ export function SocialVoiceConnector({ provider, settings, account, update, busy
 
   return <section className="vs-card">
     <h3>{platforms[provider]}</h3>
+    <MessagingGateway key={settings.companyId} settings={settings} provider={provider} />
     <p>{t(telegram ? "socialBotHelp" : "socialMetaHelp")}</p>
     <div className="vs-fields">
       {field("line", telegram ? "botId" : provider === "messenger-live" ? "pageId" : "phoneId")}

@@ -56,6 +56,8 @@ function mount(accounts: VoiceConnectorAccount[] = [], handle?: Mock, session: A
     if (url.pathname === root + "catalog") return json(catalog);
     if (url.pathname === root) return json(accounts);
     const path = url.pathname + url.search;
+    if (path.endsWith("/gateway")) return json({ paired: true, online: true,
+      webhook_path: `/api/voice/social/42/${path.split("/").at(-2)}/webhook` });
     const call = { path, method: init.method || "GET", body: init.body };
     if (path.endsWith("/recordings/background")) {
       background.push(call);
@@ -96,6 +98,9 @@ describe("Recording sources", () => {
       secrets:{access_token:"12345:synthetic-credential",webhook_verify_token:"webhook-synthetic-credential"}, clear_secrets:[]
     });
     click(/Facebook Messenger/);
+    await screen.findByText("Gateway online");
+    expect((screen.getByLabelText("Webhook callback URL") as HTMLInputElement).value)
+      .toBe("https://api.example.test/api/voice/social/42/messenger-live/webhook");
     expect(screen.getByLabelText("Facebook Page ID")).toBeTruthy();
     click(/WhatsApp Business/);
     expect(screen.getByLabelText("Business phone number ID")).toBeTruthy();

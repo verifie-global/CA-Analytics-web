@@ -588,6 +588,12 @@ export async function fetchVoiceConnectorAccounts(
   return unwrapArray(payload, "items", "connectors", "accounts") as VoiceConnectorAccount[];
 }
 
+export function fetchMessagingGateway(settings: AppSettings, provider: string) {
+  return request<{ paired: boolean; online: boolean; webhook_path: string | null }>(
+    settings, `/api/v1/admin/connectors/${encodeURIComponent(provider)}/gateway`,
+  );
+}
+
 export function fetchVoiceConnectorAccount(settings: AppSettings, provider: string) {
   return request<VoiceConnectorAccount>(
     settings,

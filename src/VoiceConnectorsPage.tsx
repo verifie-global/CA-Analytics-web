@@ -216,7 +216,8 @@ function Workspace({ settings, onUnauthorized }: Props) {
                 onClick={() => { if (active !== id && leave()) setPlatform(id); }}>
                 <span><strong>{platforms[id]}</strong>
                   <small className={accountFor(id)?.runtime_active ? "vs-active" : ""}>
-                    {t(id === "telegram-voice" ? "botVoice" : "metaVoice")} · {t(accountFor(id)?.runtime_active ? "on" : "off")}
+                    {t(id === "telegram-voice" ? "botVoice" : "metaVoice")} · {t(accountFor(id)?.runtime_active
+                      ? "routingOn" : accountFor(id)?.secret_fields?.access_token ? "routingOff" : "needsAccount")}
                   </small>
                 </span>
               </button>)}
