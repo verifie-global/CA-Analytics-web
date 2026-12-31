@@ -1,0 +1,14 @@
+.agent-studio .as-library { min-width:0; container: voices / inline-size; }
+.agent-studio .as-library .as-row { align-items:center; }
+.agent-studio .as-library .as-row button,.agent-studio .as-library .vl-remove { margin-inline-start:auto; }
+.agent-studio .as-library .vl-remove { color:var(--danger,#b33d44); }
+.agent-studio .as-library audio { display:block; width:100%; height:42px; }
+.agent-studio .as-library .vl-add { display:grid; grid-template-columns:minmax(0,1fr); gap:.9rem; }
+.agent-studio .as-library .as-actions>label { min-width:0; flex:1 1 15rem; }
+.agent-studio .as-library .as-actions>label input[type=file] { padding:.56rem; width:100%; }
+.agent-studio .as-library button[aria-pressed=true] { color:var(--danger,#b33d44); }
+.agent-studio .as-library [role=alert] { font-size:.87rem; color:var(--danger,#b33d44); }
+@container voices (max-width: 430px) {
+  .agent-studio .as-library .as-pair { grid-template-columns:minmax(0,1fr); }
+  .agent-studio .as-library .as-actions>button { flex:1 0 auto; }
+}

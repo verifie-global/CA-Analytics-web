@@ -15,6 +15,7 @@ import { flowText } from "./studioFlowMessages";
 import { chatText } from "./studioChatMessages";
 import { generatorText } from "./studioGeneratorMessages";
 import { StudioVoiceSettings } from "./StudioVoiceSettings";
+import { StudioVoiceLibrary } from "./StudioVoiceLibrary";
 import { deploymentText } from "./studioDeploymentMessages";
 import { phoneText } from "./studioPhoneMessages";
 
@@ -223,6 +224,7 @@ function SettingsFields({ draft, change, session, liveAgent }: FieldsProps & {
       </label>
     </div>
     <p className="as-hint">{t("speechHint")}</p>
+    {permits(session,"studioVoice") && <StudioVoiceLibrary key={session.companyId + "/" + (liveAgent ?? "new") + "/" + draft.processingMode} session={session} draft={draft} change={change} writable={permits(session,"studioVoice","write")}/>}
     <StudioVoiceSettings settings={draft.voiceSettings} livePauseMs={pauseMs}
       change={voiceSettings => change({ voiceSettings })} />
     <h3>{t("limits")}</h3>
@@ -244,7 +246,7 @@ function SettingsFields({ draft, change, session, liveAgent }: FieldsProps & {
     <h3>{t("privacy")}</h3>
     <div className="as-pair">
       <label>{t("mode")}
-        <select value={draft.processingMode} onChange={e => change({ processingMode: e.target.value as AgentDraft["processingMode"] })}>
+        <select value={draft.processingMode} onChange={e => change({ processingMode: e.target.value as AgentDraft["processingMode"], ...(e.target.value==="localOnly" && draft.voiceId ? {voiceId:null}: {}) })}>
           <option value="localOnly">{t("local")}</option><option value="approvedExternal">{t("approved")}</option>
         </select>
       </label>
