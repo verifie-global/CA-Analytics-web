@@ -176,6 +176,52 @@ function Workspace({ settings, agent, onUnauthorized, onExit, onDirtyChange, ini
   </div>;
 }
 
+function privateRelease(row: Release) {
+  return row.version === 3 && row.name === "Ani · NURI Test · Private SIP 900" &&
+    row.agentRevision === 7 && row.workflowRevision === 3 && row.usesTools;
+}
+
+function PrivateReserve900({data, busy, api, run, ask, update}: Panel) {
+  const {t} = useLabels();
+  const [validation, setValidation] = useState<Validation>();
+  const candidate: Candidate = {
+    revision: data.revision, agentRevision: data.agentRevision, workflowRevision: data.workflowRevision,
+    mode: "workflow", useLlm: false, allowTools: true,
+  };
+  const valid = validation?.scope === "private-sip-900" && validation.valid && validation.tools.length === 5 &&
+    ["lookup", "suggest", "book", "change", "cancel"].every(name => validation.tools.includes("reserve.desk." + name));
+  const ready = valid && validation.validationId;
+  function publish() {
+    if (!ready || !data.reserve900 || !data.active || data.version !== 2) return;
+    const proof = ready;
+    ask(t("reservePrompt"), t("reservePublish"),
+      () => run(signal => api.publishReserve900(signal, candidate, proof), update));
+  }
+  const released = data.versions.some(privateRelease);
+  return <div className="as-body">
+    <h3>{t("reserveTitle")}</h3>
+    <p>{t("reserveDescription")}</p>
+    <small>{t("workflow")} · v3 · {t("tools")} · 5 · {t("model")} · {t("off")}</small>
+    {released ? <strong role="status">{t("reserveSaved")}</strong> : <>
+      {validation && <div className="sd-validation">
+        <strong role="status">{t(ready ? "ready" : "blocked")}</strong>
+        {!!validation.issues.length && <ul role="alert">{validation.issues.map((issue, i) =>
+          <li key={i}>{t(issueLabel(issue))}</li>)}</ul>}
+        <ul>{validation.tools.map(name => <li key={name}>{name}</li>)}</ul>
+      </div>}
+      <div className="as-actions">
+        <button disabled={busy} className={ready ? "secondary-button" : "as-primary"} onClick={() => {
+          setValidation(undefined);
+          run(signal => api.validateReserve900(signal, candidate), setValidation);
+        }}>{t("reserveCheck")}</button>
+        <button disabled={busy || !ready} className={ready ? "as-primary" : "secondary-button"}
+          onClick={publish}>{t("reservePublish")}</button>
+      </div>
+    </>}
+    <p className="as-hint">{t("reserveRoute")}</p>
+  </div>;
+}
+
 function Releases({api, data, busy, run, ask, update, agent}: Panel & { agent: StudioAgent }) {
   const {t, s, flow, date} = useLabels();
   const {revision, agentRevision, workflowRevision} = data;
@@ -193,6 +239,7 @@ function Releases({api, data, busy, run, ask, update, agent}: Panel & { agent: S
   const rollback = (row: Release) => ask(t("rollbackPrompt") + " · v" + row.version, t("rollback"),
     () => run(signal => api.rollback(signal, revision, row.version), update));
   return <div className="sd-grid">
+    {data.reserve900 ? <PrivateReserve900 {...{api, data, busy, run, ask, update}} /> :
     <div className="as-body">
       <div className="as-row">
         <h3>{t("candidate")} · v{agentRevision}</h3>
@@ -244,7 +291,7 @@ function Releases({api, data, busy, run, ask, update, agent}: Panel & { agent: S
         <button disabled={busy || !validation?.valid || !validation.validationId} className={validation?.valid ? "as-primary" : "secondary-button"}
           onClick={publish}>{t("publish")}</button>
       </div>
-    </div>
+    </div>}
     <div className="as-body">
       <h3>{flow("versions")} · {data.versions.length}</h3>
       {!data.versions.length && <p className="as-hint">{t("empty")}</p>}
@@ -257,7 +304,7 @@ function Releases({api, data, busy, run, ask, update, agent}: Panel & { agent: S
           <small>{date(row.createdAt)} · {s("user")} #{row.createdBy}</small>
           <span>{[s("draft") + " v" + row.agentRevision, t(row.mode) + (row.mode === "workflow" ? " v" + row.workflowRevision : ""),
             row.useLlm && t("model"), row.usesTools && t("tools")].filter(Boolean).join(" · ")}</span>
-          {row.version !== data.version && <button disabled={busy} className="secondary-button small-button"
+          {row.version !== data.version && !privateRelease(row) && <button disabled={busy} className="secondary-button small-button"
             onClick={() => rollback(row)}>{t("rollback")}</button>}
         </li>)}
       </ol>

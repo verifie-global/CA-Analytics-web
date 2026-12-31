@@ -1,6 +1,25 @@
 import type { StudioLanguage } from "./agentStudioApi";
 
 const copy = {
+  reserveTitle: ["Private test calls · Viva 900", "Тестовые звонки · Viva 900", "Փորձնական զանգեր · Viva 900"],
+  reserveDescription: [
+    "Only direct calls to 900 from the approved test number can use Ani v3 for NURI Test. AnyTuff, line 702, the public API and the widget keep their current routes.",
+    "Ani v3 для NURI Test доступна только при прямом звонке на 900 с разрешённого номера. Маршруты AnyTuff, линии 702, публичного API и виджета сохраняются.",
+    "NURI Test-ի համար Անիի v3 տարբերակը հասանելի է միայն թույլատրված համարից 900-ին ուղիղ զանգերի համար։ AnyTuff-ի, 702-ի, հանրային API-ի և վիջեթի կարգավորումները մնում են անփոփոխ։"
+  ],
+  reserveCheck: ["Validate Viva 900 only", "Проверить только Viva 900", "Ստուգել միայն Viva 900-ը"],
+  reservePublish: ["Publish only to Viva 900", "Опубликовать только для Viva 900", "Հրապարակել միայն Viva 900-ի համար"],
+  reservePrompt: [
+    "Publish Ani v3 for direct test calls from the approved number to Viva 900 only? This saves five NURI Test API actions. Public channels stay on v2. AnyTuff and 702 stay unchanged. Asterisk routing is configured separately.",
+    "Опубликовать Ani v3 только для прямых тестовых звонков с разрешённого номера на Viva 900? Сохранятся пять действий API для NURI Test. Публичные каналы останутся на v2. AnyTuff и 702 не изменятся. Маршрут Asterisk настраивается отдельно.",
+    "Հրապարակե՞լ Անիի v3 տարբերակը միայն թույլատրված համարից Viva 900-ին ուղիղ փորձնական զանգերի համար։ Կպահպանվեն NURI Test-ի API-ի հինգ գործողությունները։ Հանրային ալիքները կմնան v2-ում։ AnyTuff-ը և 702-ը չեն փոխվի։ Asterisk-ի երթուղին կարգավորվում է առանձին։"
+  ],
+  reserveSaved: ["Ani v3 published for Viva 900 only", "Ani v3 опубликована только для Viva 900", "Անիի v3 տարբերակը հրապարակվել է միայն Viva 900-ի համար"],
+  reserveRoute: [
+    "Asterisk routing and Caller ID require a separate gateway check. Publishing alone does not connect a phone line.",
+    "Маршрут Asterisk и передачу номера нужно проверить на шлюзе. Публикация сама по себе не подключает телефонную линию.",
+    "Asterisk-ի երթուղին և զանգահարողի համարի փոխանցումը պետք է ստուգել առանձին։ Հրապարակումն ինքնին չի միացնում հեռախոսագիծը։"
+  ],
   social_gateway_missing: ["Ask the server administrator to pair the messaging gateway for this company before testing.", "Перед проверкой попросите администратора сервера подключить шлюз мессенджера для этой компании.", "Ստուգումից առաջ խնդրեք սերվերի ադմինիստրատորին միացնել այս ընկերության հաղորդագրությունների ծառայությունը։"],
   sources: ["Call sources","Источники звонков","Զանգերի աղբյուրներ"],
   incoming: ["Incoming calls","Входящие звонки","Մուտքային զանգեր"],

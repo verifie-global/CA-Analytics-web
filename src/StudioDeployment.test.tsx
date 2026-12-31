@@ -56,6 +56,46 @@ function mount(session = settings) {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
 
 describe("Agent Studio deployment", () => {
+  it("never sends a public publish or changes channel versions for the isolated SIP pilot", async () => {
+    const pilot = {...saved, active: true, version: 2, agentRevision: 7, workflowRevision: 3,
+      reserve900: true, versions: [{...first, version: 2}]};
+    const writes: string[] = [];
+    const tools = ["book","cancel","suggest","lookup","change"].map(n => "reserve.desk." + n);
+    stub((path, init) => {
+      if (path === root) return json(pilot);
+      writes.push(path);
+      const body = JSON.parse(String(init.body));
+      expect(body).toMatchObject({agentRevision:7, workflowRevision:3, mode:"workflow", useLlm:false, allowTools:true});
+      if (path === root + "/reserve-900/validate")
+        return json({valid:true, scope:"private-sip-900", tools, validationId:"private-proof", issues:[]});
+      if (path === root + "/reserve-900/publish" && body.validationId === "private-proof")
+        return json({...pilot, versions: [{...first, version:3, agentRevision:7, workflowRevision:3,
+          usesTools:true, name:"Ani · NURI Test · Private SIP 900"}, ...pilot.versions]});
+      throw new Error("Unexpected release mutation");
+    });
+    mount();
+    await screen.findByText("Private test calls · Viva 900");
+    expect(screen.queryByRole("button", {name:"Publish version"})).toBeNull();
+    click("Validate Viva 900 only");
+    await screen.findByText("Ready to publish");
+    click("Publish only to Viva 900");
+    expect(screen.getByRole("dialog").textContent).toContain("Public channels stay on v2");
+    confirm("Publish only to Viva 900");
+    await screen.findByText("Ani v3 published for Viva 900 only");
+    expect(screen.queryByRole("button", {name:"Switch to this version"})).toBeNull();
+    expect(writes).toEqual([root+"/reserve-900/validate", root+"/reserve-900/publish"]);
+  });
+
+  it("rejects a generic validation receipt on the SIP-only panel", async () => {
+    stub(path => path === root ? json({...saved, active:true, version:2, reserve900:true}) :
+      json({valid:true, tools:[], issues:[], validationId:"public-proof"}));
+    mount();
+    await screen.findByText("Private test calls · Viva 900");
+    click("Validate Viva 900 only");
+    await screen.findByText("Review these items before publishing.");
+    expect(button("Publish only to Viva 900").hasAttribute("disabled")).toBe(true);
+  });
+
   it("validates Workflow + LLM without enabling tools or publishing", async () => {
     const writes: unknown[] = [];
     stub((path, init) => {

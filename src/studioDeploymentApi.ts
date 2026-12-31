@@ -11,7 +11,7 @@ export type Channels = { apiEnabled: boolean; widgetEnabled: boolean; origins: s
 export type Deployment = Channels & {
   revision: number; agentRevision: number; workflowRevision: number;
   publicId: string | null; active: boolean; version: number | null;
-  hasKey: boolean; versions: Release[];
+  hasKey: boolean; versions: Release[]; reserve900?: boolean;
 };
 export type SocialSource = "whatsapp-live" | "messenger-live" | "telegram-voice";
 export type CallSourceKind = "sip" | "asterisk-live" | "sip-account" | SocialSource;
@@ -34,7 +34,7 @@ export type SourceChange = {
 export type Candidate = Pick<Deployment, "revision" | "agentRevision" | "workflowRevision">
   & Pick<Release, "mode" | "useLlm"> & { allowTools: boolean };
 export type Validation = {
-  validationId: string;
+  validationId: string; scope?: string;
   valid: boolean; issues: string[]; externalProvider: string | null; tools: string[]; knowledgeCount: number;
 };
 export type Conversation = {
@@ -70,6 +70,10 @@ export function studioDeploymentApi(settings: AppSettings, agent: StudioAgent) {
     sources: (signal: AbortSignal) => call<CallSource[]>("/call-sources", signal),
     source: (signal: AbortSignal, provider: CallSourceKind, change: SourceChange) =>
       call<CallSource>("/call-sources/" + provider, signal, change),
+    validateReserve900: (signal: AbortSignal, draft: Candidate) =>
+      call<Validation>("/reserve-900/validate", signal, draft),
+    publishReserve900: (signal: AbortSignal, draft: Candidate, validationId: string) =>
+      call<Deployment>("/reserve-900/publish", signal, {...draft, validationId}),
     validate: (signal: AbortSignal, draft: Candidate) => call<Validation>("/validate", signal, draft),
     publish: (signal: AbortSignal, draft: Candidate, validationId: string) =>
       call<Deployment>("/publish", signal, {...draft, validationId}),
