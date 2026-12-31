@@ -6,7 +6,7 @@ import { openAsr } from "./studioAsr";
 import { playPcm } from "./studioPlayback";
 import { hasPhonePcm, PhoneAudioTimeout } from "./studioPhonePcm";
 import { checkSpeech } from "./studioSpeechCheck";
-import { captureSpeech, QuietInput, LiveVad, openVoiceMic } from "./studioMicrophone";
+import { captureSpeech, QuietInput, LiveVad, openVoiceMic, type PhonePause } from "./studioMicrophone";
 import { useI18n } from "./i18n";
 
 const labels = {
@@ -112,6 +112,7 @@ type Props = {
   submitted?: number;
   getClip?: () => ReturnType<import("./studioPreload").SessionPhrases["find"]>;
   phoneOutput?: { running: () => AudioContext | undefined; close: () => void };
+  phonePause?: PhonePause;
   busy: boolean;
   hasText: boolean;
   seconds: number;
@@ -121,7 +122,7 @@ type Props = {
   onTranscript: (text: string, send: boolean) => void;
   onFailure: (reason: StudioError) => void;
 };
-export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, busy, hasText, seconds, onTranscript, onServerFinal, onFailure, onMetric, measureSpeech}: Props) {
+export function StudioVoice({ref, api, answer, getClip, phoneOutput, phonePause, submitted, busy, hasText, seconds, onTranscript, onServerFinal, onFailure, onMetric, measureSpeech}: Props) {
   const t = translate(useI18n().locale);
   const [status, setStatus] = useState<Label>();
   const [read, setRead] = useState(true);
@@ -288,7 +289,7 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
       void final.catch(error => { if (!direct && !signal.aborted) failed(error, "retry"); });
     }, () => {
       if (signal.aborted) return;
-      vad.current = new LiveVad(!!phoneOutput && auto);
+      vad.current = new LiveVad(!!phoneOutput && auto, phonePause);
       if (!pending.current) setStatus("listening");
       preparePhoneInput();
     }).catch(error => { if (!signal.aborted) failed(error, "mic"); });
@@ -436,7 +437,7 @@ export function StudioVoice({ref, api, answer, getClip, phoneOutput, submitted, 
       if (!active || answer.actions.length || !handsFree.current) closeMic();
       else {
         warmAttempted.current = false;
-        vad.current = new LiveVad(!!phoneOutput);
+        vad.current = new LiveVad(!!phoneOutput, phonePause);
       }
     }
     void speak().finally(() => { if (!active) phoneOutput?.close(); });

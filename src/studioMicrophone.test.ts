@@ -322,6 +322,61 @@ describe("short phone pauses", () => {
   }
 
   it.each([
+    ["Where can I park?", 200], ["Ե՞րբ եք բացվում։", 200], ["Где находится магазин", 200],
+    ["Thank you.", 280], ["Կրկնեք խնդրում եմ։", 280], ["Как получить 5 билетов?", 280],
+    ["Can I book two rooms?", 280], ["...", 360], ["I need", 500], ["Ի՞նչ է", 500],
+    ["Я хотел бы", 500], ["My number is five", 700], ["Քսանհինգ", 700], ["С пятницы до", 700],
+    ["The address is 148", 700], ["Three items,", 700],
+    ["Could you tell me?", 500], ["Կարո՞ղ եք ասել", 500], ["Есть ли у вас", 500],
+    ["My street number is twenty-three", 700], ["Twenty-three rooms?", 280], ["Երկու եվ", 700],
+  ] as const)("uses the draft adaptive setting for %s (%i ms)", (text, ms) => {
+    const vad = new LiveVad(true, "adaptive");
+    for (let i = 0; i < 50; i++) vad.push(voice, false);
+    vad.partial(text, 1000);
+    expectPause(vad, ms / 20);
+  });
+
+  it("honors fixed pauses even on a covered question or unfinished number", () => {
+    for (const text of ["Where can I park?", "My number is five"]) {
+      const vad = new LiveVad(true, "standard");
+      for (let i = 0; i < 50; i++) vad.push(voice, false);
+      vad.partial(text, 1000);
+      expectPause(vad, 30);
+    }
+  });
+
+  it.each([
+    ["missing", 0, 360], ["invalid", 1020, 600], ["lagging", 960, 280],
+    ["short", 140, 600], ["playback", 1000, 600],
+  ] as const)("protects %s audio in adaptive phone tests", (scenario, end, ms) => {
+    const vad = new LiveVad(true, "adaptive");
+    for (let i = 0; i < (scenario === "short" ? 7 : 50); i++) vad.push(voice, scenario === "playback");
+    if (end) vad.partial("Where can I park?", end);
+    expectPause(vad, ms / 20);
+  });
+
+  it("delays an adaptive cutoff after a revision and cancels it on a resumed word", () => {
+    const vad = new LiveVad(true, "adaptive");
+    for (let i = 0; i < 50; i++) vad.push(voice, false);
+    vad.partial("When do you open?", 1000);
+    for (let i = 0; i < 8; i++) vad.push(silence, false);
+    vad.partial("When do you close?", 1160);
+    for (let i = 0; i < 4; i++) expect(vad.push(silence, false).event).toBe("speech");
+    for (let i = 0; i < 4; i++) expect(vad.push(voice, false).event).toBe("speech");
+    expectPause(vad, 25);
+  });
+
+  it("keeps a recorded test open when another sentence follows", () => {
+    const vad = new LiveVad(true, "adaptive");
+    for (let i = 0; i < 50; i++) vad.push(voice, false);
+    vad.partial("When do you open?", 1000);
+    for (let i = 0; i < 38; i++) expect(vad.push(silence, false, true).event).toBe("speech");
+    for (let i = 0; i < 35; i++) expect(vad.push(voice, false).event).toBe("speech");
+    vad.partial("And when do you close?", 2460);
+    expectPause(vad, 10);
+  });
+
+  it.each([
     {frames: 49, lag: 320, arrival: -3, text: "Ноутбук сильно нагревается"},
     {frames: 68, lag: 160, arrival: 4, text: "Նոթբուքս շատ է տաքանում։"},
     {frames: 141, lag: 320, arrival: 8, text: "Նոթբուքս օգտագործելիս էկրանը երբեմն թարթում է"},

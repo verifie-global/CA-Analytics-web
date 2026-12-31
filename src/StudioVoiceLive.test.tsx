@@ -202,9 +202,9 @@ it("counts only spoken interruptions, sends final speech once and stops both str
   await act(async () => { for(let i=0; i<55; i++) frame(quiet); });
   const endToAudio = await screen.findByText("Speech end to audio");
   const ms = (label: HTMLElement) => Number.parseInt(label.nextElementSibling?.textContent ?? "", 10);
-  // A short answer keeps its full 680 ms pause, even when the synthetic frames
+  // An interrupted greeting keeps the adaptive 600 ms safety pause even when the synthetic frames
   // arrive synchronously. Only the subsequent wait for final counts toward ASR.
-  expect(ms(endToAudio)).toBeGreaterThanOrEqual(ms(screen.getByText("ASR finalization")) + 680);
+  expect(ms(endToAudio)).toBeGreaterThanOrEqual(ms(screen.getByText("ASR finalization")) + 600);
   expect(screen.getByText("Model time").nextElementSibling?.textContent).toBe("91 ms");
   expect(events.filter(e => e.kind === "speech")).toEqual([expect.objectContaining({value:"final"})]);
   click("Hang up");

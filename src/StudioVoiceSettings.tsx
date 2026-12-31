@@ -11,14 +11,13 @@ const copy = {
   ],
   legacy: ["Keep this agent’s existing phone behavior.", "Сохраняется прежний режим звонков.", "Պահպանվում է գործակալի զանգերի ընթացիկ ռեժիմը։"],
   pause: ["End-of-speech pause", "Пауза после речи", "Դադար խոսքի ավարտից հետո"],
-  adaptive: ["Adaptive · 400–900 ms", "Адаптивная · 400–900 мс", "Հարմարվող · 400–900 մվ"],
+  adaptive: ["Adaptive · 200–700 ms", "Адаптивная · 200–700 мс", "Հարմարվող · 200–700 մվ"],
   viva: ["Adaptive · 100–700 ms", "Адаптивная · 100–700 мс", "Հարմարվող · 100–700 մվ"],
   vivaHint: [
     "Viva 900 waits 100–200 ms for a complete Armenian question recognized early, 280–360 ms for ordinary speech and 500–700 ms for hesitations or unfinished numbers and lists. Actual pauses can vary.",
     "На линии Viva 900 пауза составляет 100–200 мс, если вопрос на армянском распознан полностью и вовремя, 280–360 мс после обычной фразы и 500–700 мс при заминке, незавершённом числе или перечислении. Фактическая пауза может отличаться.",
     "Viva 900 գծում դադարը 100–200 մվ է, երբ հայերեն հարցը ժամանակին ու ամբողջությամբ է ճանաչվում, 280–360 մվ՝ սովորական խոսքից հետո և 500–700 մվ՝ վարանելու կամ անավարտ թվի կամ թվարկման դեպքում։ Փաստացի դադարը կարող է տարբեր լինել։"
   ],
-  quick: ["Adaptive · 200–700 ms", "Адаптивная · 200–700 мс", "Հարմարվող · 200–700 մվ"],
   quickHint: [
     "Viva 900 waits at least 200 ms after a fully recognized Armenian question, 280–360 ms after ordinary speech and 500–700 ms for hesitations or unfinished numbers and lists. Actual pauses can vary.",
     "На линии Viva 900 пауза после полностью распознанного вопроса на армянском составляет не менее 200 мс, после обычной фразы — 280–360 мс, при заминке, незавершённом числе или перечислении — 500–700 мс. Фактическая пауза может отличаться.",
@@ -26,9 +25,9 @@ const copy = {
   ],
   standard: ["Fixed · 600 ms", "Фиксированная · 600 мс", "Հաստատուն · 600 մվ"],
   pauseHint: [
-    "Allow 400 ms after clear speech, 600 ms after a hesitation and 900 ms after an unfinished list or number.",
-    "400 мс после законченной фразы, 600 мс при заминке и 900 мс после незавершённого перечисления или числа.",
-    "400 մվ ավարտված խոսքից հետո, 600 մվ տատանման, իսկ 900 մվ անավարտ թվարկման կամ թվի դեպքում։"
+    "Wait at least 200 ms after a fully recognized question, 280–360 ms after ordinary speech and 500–700 ms for hesitations or unfinished numbers and lists. Actual pauses can vary.",
+    "После полностью распознанного вопроса пауза составляет не менее 200 мс, после обычной фразы — 280–360 мс, при заминке, незавершённом числе или перечислении — 500–700 мс. Фактическая пауза может отличаться.",
+    "Ամբողջությամբ ճանաչված հարցից հետո դադառն առնվազն 200 մվ է, սովորական խոսքից հետո՝ 280–360 մվ, իսկ վարանելու կամ անավարտ թվի կամ թվարկման դեպքում՝ 500–700 մվ։ Փաստացի դադարը կարող է տարբեր լինել։"
   ],
   interrupt: ["Let callers interrupt playback", "Разрешить абоненту перебивать", "Թույլատրել զանգահարողին ընդհատել պատասխանը"],
   answer: ["Use short answers from approved knowledge", "Короткие ответы из утверждённой базы знаний", "Կարճ պատասխաններ հաստատված գիտելիքների բազայից"],
@@ -46,7 +45,7 @@ export function StudioVoiceSettings({ settings, change, livePauseMs }: {
 }) {
   const column = { en: 0, ru: 1, hy: 2 }[useI18n().locale];
   const t = (key: keyof typeof copy) => copy[key][column];
-  const range = t(livePauseMs === 100 ? "viva" : livePauseMs === 200 ? "quick" : "adaptive");
+  const range = t(livePauseMs === 100 ? "viva" : "adaptive");
   const hint = t(livePauseMs === 100 ? "vivaHint" : livePauseMs === 200 ? "quickHint" : "pauseHint");
   const update = (patch: Partial<VoiceSettings>) => settings && change({ ...settings, ...patch });
   return <section className="as-voice-settings" aria-label={t("title")}>

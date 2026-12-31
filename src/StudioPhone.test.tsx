@@ -57,7 +57,8 @@ const appear = (name: string) => screen.findByRole("button", { name }, { timeout
 
 type Request = { url: string; signal: AbortSignal; data?: Record<string, unknown> };
 function mount(event: (input: PhoneEvent & { sequence: number }) => Response | Promise<Response>, opts = options,
-  initial = ring, speech?: () => Response, session: AppSettings = settings, server?: () => Response | Promise<Response>) {
+  initial = ring, speech?: () => Response, session: AppSettings = settings, server?: () => Response | Promise<Response>,
+  currentAgent = agent) {
   const calls: Request[] = [];
   const onUnauthorized = vi.fn();
   const onDirtyChange = vi.fn();
@@ -76,7 +77,7 @@ function mount(event: (input: PhoneEvent & { sequence: number }) => Response | P
   }));
   const view = (a: StudioAgent) => <StrictMode><StudioPhone settings={session} agent={a}
     onExit={vi.fn()} onUnauthorized={onUnauthorized} onDirtyChange={onDirtyChange} /></StrictMode>;
-  const rendered = render(view(agent));
+  const rendered = render(view(currentAgent));
   return {
     calls, onDirtyChange, onUnauthorized, switchAgent: () => rendered.rerender(view({ ...agent, id: "another" })),
     unmount: rendered.unmount, events: () => calls.filter(c => c.url.endsWith("/event")).map(c => c.data),
@@ -85,7 +86,9 @@ function mount(event: (input: PhoneEvent & { sequence: number }) => Response | P
 
 async function connect() {
   fireEvent.click(await appear("Simulate call"));
-  fireEvent.click(await appear("Answer"));
+  const answer = await appear("Answer");
+  // Let React finish mounting the voice controls before feeding the first frame.
+  await act(async () => { fireEvent.click(answer); });
   await appear("Transfer to operator");
 }
 
@@ -569,6 +572,42 @@ describe("Studio phone simulator", () => {
       expect(calls.filter(c => c.url.endsWith("/listen"))).toHaveLength(step);
     }
   });
+
+  it.each([["adaptive", 10], ["standard", 30]] as const)(
+    "uses the saved %s pause in hands-free calls and waits for a final before submission", async (mode, frames) => {
+      vi.stubGlobal("AudioContext", class extends EventTarget {
+        state = "running";
+        close = vi.fn().mockResolvedValue(undefined);
+      });
+      let partial!: (text: string, endMs?: number) => void;
+      let feed!: (frame: Float32Array) => void;
+      const finish = vi.fn(() => new Promise<string>(() => {}));
+      vi.spyOn(asr, "openAsr").mockImplementation((_api, _reply, _signal, onPartial) => {
+        partial = onPartial;
+        return { push: vi.fn(), finish };
+      });
+      vi.spyOn(microphone, "openVoiceMic").mockImplementation(async (_signal, frame, ready) => {
+        feed = frame;
+        ready();
+      });
+      const profile = { ...agent, draft: { ...agent.draft, voiceSettings: { ...agent.draft.voiceSettings!, pauseMode: mode } } };
+      const { events } = mount(() => ok(answered), gemini, ring, undefined, settings, undefined, profile);
+      fireEvent.click(await screen.findByRole("checkbox", { name: /Enable voice/ }));
+      await connect();
+      click("Hands-free");
+      const voice = Float32Array.from({length: 320}, (_, i) => .1 * Math.sin(i * .18));
+      const quiet = new Float32Array(320);
+      await act(async () => {
+        for (let i = 0; i < 50; i++) feed(voice);
+        partial("When do you close?", 1000);
+        for (let i = 1; i < frames; i++) feed(quiet);
+      });
+      expect(finish).not.toHaveBeenCalled();
+      await act(async () => feed(quiet));
+      expect(finish).toHaveBeenCalledTimes(1);
+      expect(events()).toHaveLength(1);
+      click("Stop");
+    });
 
   it.each(["direct", "stop", "lost final", "muted", "dictate", "no opt-in",
     "workflow", "workflow muted", "workflow no id", "workflow higgs", "hybrid", "hybrid no id"])(
@@ -1152,7 +1191,7 @@ describe("Studio phone simulator", () => {
     await appear("New call");
     expect(screen.getByText("00:05", { selector: "dd" })).toBeTruthy();
     expect(calls.some(c => c.url.endsWith("/speak"))).toBe(false);
-    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
   });
 
   it("sends one buffered DTMF event, discards cleared digits and confirms only with 1 or 2", async () => {

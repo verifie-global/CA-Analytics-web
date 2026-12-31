@@ -1,15 +1,15 @@
 import { openAsr, type PrepareServerFinal } from "./studioAsr";
 import type { ChatReply, studioChatApi } from "./studioChatApi";
-import { LiveVad } from "./studioMicrophone";
+import { LiveVad, type PhonePause } from "./studioMicrophone";
 import { waitForAudioFrame } from "./studioSpeechCheck";
 
 // A single-use grant must explicitly permit opening during synthesis. With
 // older servers the same ticket is held until the complete WAV is local.
 export function preparePhoneReplay(api: ReturnType<typeof studioChatApi>, opening: ChatReply,
-    signal: AbortSignal) {
+    signal: AbortSignal, pauseMode?: PhonePause) {
   const requestedAt = performance.now();
   const grant = api.listen(signal, opening);
-  const vad = new LiveVad(true);
+  const vad = new LiveVad(true, pauseMode);
   const state = { fallback: false, partialAt: undefined as number | undefined };
   let hypothesis = "";
   let started = false, expired = false;

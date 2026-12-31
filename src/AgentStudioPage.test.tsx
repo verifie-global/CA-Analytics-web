@@ -85,7 +85,7 @@ describe("Agent Studio", () => {
     const option = await screen.findByRole("option", { name: label }) as HTMLOptionElement;
     expect(option.selected).toBe(true);
     expect(option.value).toBe("adaptive");
-    expect(screen.getByText(/Viva 900.*200.*280–360.*500–700/)).toBeTruthy();
+    expect(await screen.findByText(/Viva 900.*200.*280–360.*500–700/)).toBeTruthy();
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
     expect(fetchMock.mock.calls.every(([, options]) => !options?.method || options.method === "GET")).toBe(true);
   });
@@ -123,8 +123,8 @@ describe("Agent Studio", () => {
       await screen.findByDisplayValue(named.draft.name);
       await act(async () => click("Settings"));
       expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/agents/" + named.id))).toBe(true);
-      expect(screen.getByRole("option", { name: "Adaptive · 400–900 ms" })).toBeTruthy();
-      expect(screen.getByText(/^Allow 400 ms/)).toBeTruthy();
+      expect(screen.getByRole("option", { name: "Adaptive · 200–700 ms" })).toBeTruthy();
+      expect(screen.getByText(/^Wait at least 200 ms/)).toBeTruthy();
       expect(screen.queryByText(/Viva 900/)).toBeNull();
     });
 
@@ -154,8 +154,25 @@ describe("Agent Studio", () => {
     await screen.findByText("Adaptive · 100–700 ms");
     click("Profile");
     await act(async () => click("Settings"));
-    expect(screen.getByText("Adaptive · 400–900 ms")).toBeTruthy();
+    expect(screen.getByText("Adaptive · 200–700 ms")).toBeTruthy();
     expect(screen.queryByText(/Viva 900/)).toBeNull();
+  });
+
+  it.each([
+    ["en", "Settings", "Adaptive · 200–700 ms"],
+    ["ru", "Настройки", "Адаптивная · 200–700 мс"],
+    ["hy", "Կարգավորումներ", "Հարմարվող · 200–700 մվ"],
+  ])("uses the shared adaptive timing in %s without any dedicated line metadata", async (locale, tab, label) => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+    const { onDirtyChange } = mount(url => json(url.endsWith("/agents") ? [initial] : initial));
+    await screen.findByDisplayValue("Help desk");
+    await act(async () => click(tab));
+    const option = screen.getByRole("option", { name: label }) as HTMLOptionElement;
+    expect(option.selected).toBe(true);
+    expect(option.value).toBe("adaptive");
+    expect(screen.getByText(/200.*280–360.*500–700/)).toBeTruthy();
+    expect(screen.queryByText(/Viva 900/)).toBeNull();
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
   });
 
   it("preserves existing phone behavior until an editor enables and saves voice settings", async () => {

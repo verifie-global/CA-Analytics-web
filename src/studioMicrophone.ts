@@ -1,4 +1,8 @@
 import captureUrl from "./studioCapture.js?url&no-inline";
+import type { VoiceSettings } from "./agentStudioApi";
+import { phoneShape, type PhoneShape } from "./studioPhonePause";
+
+export type PhonePause = VoiceSettings["pauseMode"];
 
 const rate = 16000;
 const frameSize = 320;
@@ -107,7 +111,7 @@ function shortPhonePhrase(text: string): boolean {
 // One detector per turn. RMS excludes DC bias. Reject high-frequency hiss and
 // impulses during onset, then keep quiet consonants and short pauses in the stream.
 export class LiveVad {
-  constructor(private readonly phone = false) {}
+  constructor(private readonly phone = false, private readonly pauseMode?: PhonePause) {}
 
   private noise = .002;
   private playbackOnset = false;
@@ -124,6 +128,9 @@ export class LiveVad {
   private turnOnset = 0;
   private phonePause = 0;
   private partialText = "";
+  private shape: PhoneShape = "uncertain";
+  private cleanFrames = 0;
+  private voicedFrames = 0;
   private partialSince = 0;
   private partialEndMs = 0;
   private coveredThrough = 0;
@@ -158,6 +165,7 @@ export class LiveVad {
       this.advancingPrefix = this.extendedPrefix && at - this.partialSince <= 30 &&
         priorEnd > 0 && this.partialEndMs >= priorEnd + 40;
       this.partialText = next;
+      if (this.phone && this.pauseMode === "adaptive") this.shape = phoneShape(next);
       this.partialSince = at;
     }
     this.partialAt = at;
@@ -208,6 +216,7 @@ export class LiveVad {
       }
       if (this.streak >= (playing ? 6 : 4)) {
         this.turnOnset = this.onset = this.pending.length - this.streak;
+        this.voicedFrames = this.streak;
         this.playbackOnset = playing;
         return {event: "start", pcm: this.flush()};
       }
@@ -245,6 +254,37 @@ export class LiveVad {
     }
     const lastVoice = total - this.gap;
     const length = lastVoice - this.onset;
+    if (voiced) this.voicedFrames++;
+    this.cleanFrames = rms < .004 ? this.cleanFrames + 1 : 0;
+    const pause = this.phone && this.pauseMode
+      ? this.pauseMode === "standard" ? 30 : this.adaptiveFrames(playing, total, lastVoice)
+      : this.legacyFrames(playing, total, lastVoice, length);
+    if (total >= maxFrames || (!moreRecordedSpeech && this.gap >= pause && this.streak === 0)) {
+      this.done = true;
+      return {event: "end", pcm: this.flush(), trailingMs: this.streak ? 0 : this.gap * 20};
+    }
+    // Send every 20 ms phone frame as it is captured. Other modes still
+    // batch three frames. Both keep the same onset gate and pre-roll.
+    return this.phone || this.pending.length >= 3 ? {event: "speech", pcm: this.flush()} : {event: "speech"};
+  }
+
+  private adaptiveFrames(playing: boolean, total: number, lastVoice: number): number {
+    // 20 ms frames. Retain the 600 ms safety window on playback, very short
+    // sounds, noisy tails or an invalid provider offset.
+    if (playing || this.playbackOnset || (this.partialAt && !this.partialEndMs)) return 30;
+    if (this.shape === "continuing") return 35;
+    if (this.voicedFrames < 12) return 30;
+    const resumed = this.fluentSince > 0 && lastVoice - this.fluentSince < 12;
+    const fresh = this.partialAt >= lastVoice;
+    let target = 18;
+    if (resumed || this.shape === "fragment") target = 25;
+    else if (fresh && this.shape === "question" && this.partialEndMs >= lastVoice * 20 &&
+        this.partialSince >= lastVoice - 6 && total - this.partialSince >= 5) target = 10;
+    else if (fresh && (this.shape === "complete" || this.shape === "question")) target = 14;
+    return this.cleanFrames >= target ? target : 30;
+  }
+
+  private legacyFrames(playing: boolean, total: number, lastVoice: number, length: number): number {
     const unfinished = this.phone && openNegation.test(this.partialText);
     // For general speech, only shorten fluent turns of at least one second. Require a recent
     // hypothesis unchanged for 200 ms, and no internal pause of 120 ms or more.
@@ -321,13 +361,7 @@ export class LiveVad {
       const corroborated = this.advancingPrefix && sustained && stable >= 6;
       pause = Math.min(pause, corroborated && covered ? 11 : corroborated ? 13 : 14);
     }
-    if (total >= maxFrames || (!moreRecordedSpeech && this.gap >= pause && this.streak === 0)) {
-      this.done = true;
-      return {event: "end", pcm: this.flush(), trailingMs: this.streak ? 0 : this.gap * 20};
-    }
-    // Send every 20 ms phone frame as it is captured. Other modes still
-    // batch three frames. Both keep the same onset gate and pre-roll.
-    return this.phone || this.pending.length >= 3 ? {event: "speech", pcm: this.flush()} : {event: "speech"};
+    return pause;
   }
 }
 

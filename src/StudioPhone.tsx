@@ -576,7 +576,7 @@ function PhoneSession({ settings, agent, onExit, onDirtyChange, onUnauthorized, 
           {closing && audioFailed && <small>{t("audioFailed")}</small>}
           {withVoice && !audioFailed &&
             <StudioVoice ref={voiceControls} api={chat} answer={answer} busy={busy} submitted={snapshot.submitted}
-              onMetric={metric} phoneOutput={output} measureSpeech={!conversation}
+              onMetric={metric} phoneOutput={output} phonePause={agent.draft.voiceSettings?.pauseMode} measureSpeech={!conversation}
               onServerFinal={active && !busy && (earlyModel || guidedSpeech) ? (listenId, signal, final) =>
                 void send({ kind: "speech", listenId, streamSpeech: true }, true, { signal, final }) : undefined}
               hasText={!!message} seconds={closing ? 60 : agent.draft.maxDurationSeconds}

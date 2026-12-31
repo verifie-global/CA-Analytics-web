@@ -460,7 +460,7 @@ const pauseReasons = {
   timeout: "pauseTimeout", unavailable: "pauseOffline", cancelled: "pauseOffline",
 } as const satisfies Record<string, DeploymentLabel>;
 
-// The gateway only sends this optional detail for measured Viva 900 replies.
+// The gateway reports the chosen pause only for measured calls with endpoint data.
 // A missing or unknown detail must not invalidate an otherwise valid wait.
 function measuredEndpoint(voice: VoiceTiming) {
   const end = voice.endpoint;

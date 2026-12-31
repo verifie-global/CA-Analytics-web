@@ -11,6 +11,7 @@ import { checkOnServer, earlyModelTiming, geminiRoute, isPhoneRoute, studioPhone
 import { locales } from "./studioFlowModel";
 import { samplesOf } from "./studioSpeechCheck";
 import { preparePhoneReplay, replayPhoneSpeech } from "./studioPhoneReplay";
+import type { PhonePause } from "./studioMicrophone";
 import { readPhoneSignal } from "./studioPhoneSignal";
 import { hasPhonePcm, PhoneAudioTimeout } from "./studioPhonePcm";
 
@@ -292,7 +293,8 @@ type Report = EarlyModelTiming & {
 export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio: ReturnType<typeof studioChatApi>,
     revision: number, language: StudioLanguage, externalConsent: boolean, signal: AbortSignal, stage: (step: Step) => void,
     consentRoute?: string, streamSpeech = false, earlyModel = false, quickProbe?: QuickProbe,
-    cache?: ProbeCache, workflowRevision?: number, { hybrid = false, prepareWorkflow = false }: WorkflowOptions = {}): Promise<Report> {
+    cache?: ProbeCache, workflowRevision?: number,
+    { hybrid = false, prepareWorkflow = false, pauseMode }: WorkflowOptions & { pauseMode?: PhonePause } = {}): Promise<Report> {
   stage("opening");
   const guided = workflowRevision !== undefined;
   if (!hybrid && quickProbe === "detailedIssue") throw new Error("Detailed check requires hybrid mode");
@@ -322,7 +324,7 @@ export async function checkPhone(phone: ReturnType<typeof studioPhoneApi>, audio
     if (!answered.reply || answered.state !== "connected") throw new Error("No opening");
     signal.throwIfAborted();
     const ticketAt = performance.now();
-    const take = preparePhoneReplay(audio, answered.reply, delivery.signal);
+    const take = preparePhoneReplay(audio, answered.reply, delivery.signal, pauseMode);
     const clip = cache?.clip;
     const reuse = probe && clip && clip.probe === probe && clip.workflowRevision === workflowRevision &&
       clip.hybrid === hybrid && clip.language === language &&
@@ -460,7 +462,8 @@ export function StudioPhoneCheck({ settings, agent, language, enabled, externalC
       }
       const out = await checkPhone(studioPhoneApi(settings, agent), studioChatApi(settings, agent),
         agent.revision, language, externalConsent, ctl.signal, s => { current = s; if (active.current === ctl) setStep(s); },
-        consentRoute, streamSpeech, earlyModel, probe || undefined, cache.current, workflowRevision, { hybrid, prepareWorkflow });
+        consentRoute, streamSpeech, earlyModel, probe || undefined, cache.current, workflowRevision,
+        { hybrid, prepareWorkflow, pauseMode: agent.draft.voiceSettings?.pauseMode });
       if (active.current === ctl && !ctl.signal.aborted) {
         setReport(out);
         setHistory(previous => recentChecks(previous, out.first));
