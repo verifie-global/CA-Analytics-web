@@ -1,6 +1,7 @@
 import type { StudioLanguage } from "./agentStudioApi";
 
 const copy = {
+  social_gateway_missing: ["Ask the server administrator to pair the messaging gateway for this company before testing.", "Перед проверкой попросите администратора сервера подключить шлюз мессенджера для этой компании.", "Ստուգումից առաջ խնդրեք սերվերի ադմինիստրատորին միացնել այս ընկերության հաղորդագրությունների ծառայությունը։"],
   sources: ["Call sources","Источники звонков","Զանգերի աղբյուրներ"],
   incoming: ["Incoming calls","Входящие звонки","Մուտքային զանգեր"],
   sourceHint: ["Each call source can be assigned to one agent in your company.","Каждый источник можно назначить одному агенту компании.","Յուրաքանչյուր աղբյուր կարող եք կցել ընկերության մեկ գործակալի։"],

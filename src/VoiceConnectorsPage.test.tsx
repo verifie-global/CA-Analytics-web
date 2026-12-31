@@ -9,7 +9,8 @@ const settings: AppSettings = {
   userRole: "User",
   permissions: { voiceConnectors: "write", "calls.upload": "write", "voiceConnectors.test": "write" },
 };
-const catalog = ["sip", "whatsapp", "asterisk-live", "telegram", "teams", "asterisk", "genesys", "oktell"]
+const catalog = ["sip", "whatsapp", "asterisk-live", "telegram", "teams", "asterisk", "genesys", "oktell",
+  "whatsapp-live", "messenger-live", "telegram-voice"]
   .map(provider => ({
     provider, display_name: provider, readiness: "available", runtime_activation_supported: true,
     required_test_status: "ready", fields: provider === "genesys" ? [
@@ -73,6 +74,32 @@ function mount(accounts: VoiceConnectorAccount[] = [], handle?: Mock, session: A
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("Recording sources", () => {
+  it("saves a company bot without an agent key and keeps credentials write-only", async () => {
+    const { calls } = mount([], (_url, init) => {
+      const data = JSON.parse(String(init.body));
+      return json({ ...account("telegram-voice"), configuration: data.configuration,
+        secret_fields: { webhook_verify_token: true, access_token: true }, last_test_status: null });
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Messaging platforms" }, options));
+    click(/Telegram/);
+    expect(screen.queryByLabelText("Recording file")).toBeNull();
+    expect(screen.queryByLabelText("Meta app secret")).toBeNull();
+    change("Telegram bot ID", "12345");
+    change("Bot token", "12345:synthetic-credential");
+    change("Webhook verification token", "webhook-synthetic-credential");
+    click("Save settings");
+    await screen.findByText(/Settings saved/);
+    expect((screen.getByLabelText("Bot token") as HTMLInputElement).value).toBe("");
+    expect(calls[0].path).toBe(root + "telegram-voice");
+    expect(JSON.parse(String(calls[0].body))).toEqual({
+      configuration: {line:"12345"}, display_name:"Telegram", enabled:false, expected_version:0,
+      secrets:{access_token:"12345:synthetic-credential",webhook_verify_token:"webhook-synthetic-credential"}, clear_secrets:[]
+    });
+    click(/Facebook Messenger/);
+    expect(screen.getByLabelText("Facebook Page ID")).toBeTruthy();
+    click(/WhatsApp Business/);
+    expect(screen.getByLabelText("Business phone number ID")).toBeTruthy();
+  });
   it("offers exactly the three recording integrations, independent of other catalog entries", async () => {
     const { calls } = mount();
     const group = await screen.findByRole("group", { name: "Recording sources" }, options);

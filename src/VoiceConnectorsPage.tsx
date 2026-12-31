@@ -18,6 +18,8 @@ import type {
 } from "./types";
 import { directConfig, directOktell, oktellDraft, OktellSetup, validateDirect } from "./OktellSetup";
 import { VoiceBackgroundImport } from "./VoiceBackgroundImport";
+import { isSocial, platforms, socialIds, SocialVoiceConnector } from "./SocialVoiceConnector";
+import type { SocialSource } from "./studioDeploymentApi";
 import { VoiceRecordingImport, isUuid, type RecordingSource } from "./VoiceRecordingImport";
 import { useSourceText, type SourceText } from "./voiceSourceMessages";
 import "./voiceSources.css";
@@ -142,6 +144,10 @@ function Workspace({ settings, onUnauthorized }: Props) {
   const [failed, setFailed] = useState<SourceText>();
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<RecordingSource>();
+  const [platform, setPlatform] = useState<SocialSource | undefined>(() => {
+    const requested = new URLSearchParams(window.location.search).get("source") ?? "";
+    return isSocial(requested) ? requested : undefined;
+  });
   const [dirty, setDirty] = useState(false);
   const [filePending, setFilePending] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -170,6 +176,8 @@ function Workspace({ settings, onUnauthorized }: Props) {
   }, [revision, canRead]);
 
   const available = sources.filter(({ id }) => catalog?.some(item => item.provider === id));
+  const social = socialIds.filter(id => catalog?.some(item => item.provider === id));
+  const active = platform && social.includes(platform) ? platform : !available.length ? social[0] : undefined;
   const source = available.find(item => item.id === selected) ?? available[0];
   const item = catalog?.find(item => item.provider === source?.id);
   const accountFor = (id: string) => accounts.find(account => account.provider === id);
@@ -193,8 +201,30 @@ function Workspace({ settings, onUnauthorized }: Props) {
           <p>{t(failed)}</p>
           <button type="button" className="secondary-button" onClick={reload}>{t("reload")}</button>
         </div>
-      ) : !catalog ? <p role="status">{t("loading")}</p> : !source || !item ? <h2>{t("empty")}</h2> : (
+      ) : !catalog ? <p role="status">{t("loading")}</p> : !active && (!source || !item) ? <h2>{t("empty")}</h2> : (
         <>
+          {social.length > 0 && available.length > 0 && <div className="vs-actions">
+            <button className={active ? "secondary-button" : "primary-button"} disabled={busy} aria-pressed={!active}
+              onClick={() => { if (active && leave()) setPlatform(undefined); }}>{t("title")}</button>
+            <button className={active ? "primary-button" : "secondary-button"} disabled={busy} aria-pressed={!!active}
+              onClick={() => { if (!active && leave()) setPlatform(social[0]); }}>{t("social")}</button>
+          </div>}
+          {active ? <>
+            <header><h2>{t("social")}</h2><p>{t("socialIntro")}</p></header>
+            <div className="vs-sources" role="group" aria-label={t("social")}>
+              {social.map(id => <button key={id} type="button" disabled={busy} aria-pressed={active === id}
+                onClick={() => { if (active !== id && leave()) setPlatform(id); }}>
+                <span><strong>{platforms[id]}</strong>
+                  <small className={accountFor(id)?.runtime_active ? "vs-active" : ""}>
+                    {t(id === "telegram-voice" ? "botVoice" : "metaVoice")} · {t(accountFor(id)?.runtime_active ? "on" : "off")}
+                  </small>
+                </span>
+              </button>)}
+            </div>
+            <SocialVoiceConnector key={active} settings={settings} provider={active} account={accountFor(active)}
+              update={next => setAccounts(prev => [...prev.filter(a => a.provider !== active), next])}
+              busy={busy} setBusy={setBusy} dirty={dirty} setDirty={setDirty} reload={reload} onUnauthorized={onUnauthorized} />
+          </> : source && item && <>
           <header><h2>{t("title")}</h2><p>{t("intro")}</p></header>
           <div className="vs-sources" role="group" aria-label={t("sources")}>
             {available.map(({ id, name, icon }) => {
@@ -219,6 +249,7 @@ function Workspace({ settings, onUnauthorized }: Props) {
             update={next => setAccounts(previous => [...previous.filter(entry => entry.provider !== source.id), next])}
             busy={busy} setBusy={setBusy} dirty={dirty} setDirty={setDirty}
             setFilePending={setFilePending} reload={reload} />
+          </>}
         </>
       )}
     </section>

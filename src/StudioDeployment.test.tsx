@@ -485,6 +485,32 @@ describe("Agent Studio incoming calls", () => {
   const waitButton = (name: string) => screen.findByRole("button", {name}, {timeout: 15000});
   const option = (name: RegExp) => screen.getByRole("button", {name});
 
+  it("assigns shared accounts without accepting provider credentials", async () => {
+    const writes: object[] = [];
+    const shared = {...blank("telegram-voice"), configured:true, line:"12345",version:2};
+    stub((path, init) => {
+      if (path === root) return json(active);
+      if (path === src) return json([blank("sip"), blank("messenger-live"), shared]);
+      if (path === src+"/telegram-voice") {
+        writes.push(JSON.parse(String(init.body)));
+        return json({...shared,version:3,state:"assigned",published:true,hasKey:true,hasPassword:true});
+      }
+      return json({},404);
+    });
+    mount();
+    fireEvent.click(await waitButton("Call sources"));
+    await waitButton("Assign to agent");
+    fireEvent.click(option(/Facebook Messenger/));
+    expect(screen.getByRole("link", {name:"Configure in Voice Connectors"}).getAttribute("href"))
+      .toBe("/admin/voice-connectors?source=messenger-live");
+    fireEvent.click(option(/Telegram/));
+    expect(screen.queryByLabelText("PBX media password")).toBeNull();
+    fireEvent.change(screen.getByLabelText("This agent’s API key"), {target:{value:"test-only"}});
+    click("Assign to agent");
+    await waitButton("Check connection");
+    expect(writes).toEqual([{action:"save",version:2,revision:1,language:"en",studioKey:"test-only"}]);
+  }, 45000);
+
   it("selects the PBX on a saved agent and assigns a draft without enabling or uploading", async () => {
     const writes: string[] = [];
     stub((path, init) => {

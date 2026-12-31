@@ -13,14 +13,15 @@ export type Deployment = Channels & {
   publicId: string | null; active: boolean; version: number | null;
   hasKey: boolean; versions: Release[];
 };
-export type CallSourceKind = "sip" | "asterisk-live" | "sip-account";
+export type SocialSource = "whatsapp-live" | "messenger-live" | "telegram-voice";
+export type CallSourceKind = "sip" | "asterisk-live" | "sip-account" | SocialSource;
 export type SipLine = {
   preset: "viva" | "generic"; server: string; username: string; extension: string;
   operator: string | null; port: number; transport: "udp" | "tcp"; maxCalls: number;
 };
 export type CallSource = {
   provider: CallSourceKind; state: "free" | "assigned" | "occupied"; version: number;
-  sip?: SipLine | null; gatewayConfigured?: boolean;
+  sip?: SipLine | null; gatewayConfigured?: boolean; configured?: boolean;
   registration?: "off" | "pending" | "registered" | "offline" | "failed" | "expired";
   enabled: boolean; line: string; language: string; hasKey: boolean; hasPassword: boolean;
   published: boolean; accountId?: string | null; testedAt?: string | null; status?: string | null;
