@@ -28,7 +28,7 @@ function readScope(s:AppSettings):Scope{
     if(saved?.expires>Date.now() && saved.scope && lengthOf(saved.scope)>=1 && lengthOf(saved.scope)<=90)
       return saved.scope;
   } catch { /* The session may not allow storage. */ }
-  return range(7);
+  return range(90);
 }
 function MetricIcon({metric}:{metric:Metric}){
   const paths:Record<Metric,string>={

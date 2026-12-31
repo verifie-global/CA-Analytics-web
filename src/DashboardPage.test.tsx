@@ -39,12 +39,12 @@ it("opens scoped calls and saves an edited layout without including call data",a
       if(init?.method==="PUT"){saved=JSON.parse(String(init.body));return response({...saved,version:1})}
       return response({version:0,selected:"",boards:[]});
     }
-    return response({asOf:new Date().toISOString(),days:[{day:range(7).to,calls:25,completed:22,failed:3}],
+    return response({asOf:new Date().toISOString(),days:[{day:range(90).to,calls:25,completed:22,failed:3}],
       quality:[],unresolved:[],agents:[],departments:[],languages:[],topics:[],critical:2,overdue:1,contradictions:3});
   }));
   render(<DashboardPage settings={settings} onUnauthorized={vi.fn()} onChurn={vi.fn()} onExplore={onExplore}/>);
   fireEvent.click(await screen.findByRole("button",{name:/Policy contradictions/i}));
-  expect(onExplore).toHaveBeenCalledWith(expect.objectContaining({onlyKnowledgeIssues:true,createdToUtc:range(7).to}));
+  expect(onExplore).toHaveBeenCalledWith(expect.objectContaining({onlyKnowledgeIssues:true,createdToUtc:range(90).to}));
   fireEvent.click(screen.getByRole("button",{name:"Customize"}));
   fireEvent.change(screen.getByLabelText("Dashboard name"),{target:{value:"Review"}});
   fireEvent.change(screen.getByLabelText("Width Analyzed calls"),{target:{value:"6"}});
@@ -66,7 +66,7 @@ it("restores a saved board, drills into the exact department and returns to the 
     if(url.pathname===path+"/dashboard/layouts")return Response.json({version:3,selected:"Cards desk",
       boards:[{name:"Cards desk",tiles:[tile("unresolved"),tile("departments")]}]});
     if(url.pathname===path+"/dashboard")return Response.json({
-      days:[{day:range(7).to,calls:42,completed:42}],unresolved:[{day:range(7).to,unresolved:3}],
+      days:[{day:range(90).to,calls:42,completed:42}],unresolved:[{day:range(90).to,unresolved:3}],
       quality:[],asOf:new Date().toISOString(),agents:[],departments:[{name:"Cards & FX",count:42}],languages:[]});
     if(url.pathname===path+"/calls/filter-options")return Response.json({agents:[],customers:[]});
     if(url.pathname===path+"/calls")return Response.json({page:1,pageSize:10,total:3,items:[
@@ -83,7 +83,7 @@ it("restores a saved board, drills into the exact department and returns to the 
   const q=requests.find(u=>u.pathname===path+"/calls")!.searchParams;
   expect(q.get("dashboardMetric")).toBe("unresolved");
   expect(q.get("dashboardDepartment")).toBe("Cards & FX");
-  expect(q.get("createdFromUtc")).toBe(range(7).from);
+  expect(q.get("createdFromUtc")).toBe(range(90).from);
   expect(window.location.pathname).toBe("/calls");
   fireEvent.click(screen.getByRole("button",{name:/← Dashboard/}));
   await screen.findByDisplayValue("Cards desk");
@@ -104,14 +104,14 @@ it("restricts saved insight tiles to the relevant user grants",()=>{
 });
 
 const insightReport=()=>({
-  days:[{day:range(7).to,calls:100,completed:90}],unresolved:[],quality:[],asOf:new Date().toISOString(),
+  days:[{day:range(90).to,calls:100,completed:90}],unresolved:[],quality:[],asOf:new Date().toISOString(),
   agents:[],departments:[],languages:[],topics:[],insights:{
     current:100,prior:80,incomplete:true,tagged:90,priorTagged:70,ticket:"ticket-only",
     facts:[
       {metric:"calls",now:100},
       {metric:"failed",now:10,prior:2,base:100,previousBase:80},
       {metric:"risingPhrase",now:30,prior:0,base:90,previousBase:70,topic:"mobile login"},
-      {metric:"dailyCalls",day:range(7).from,now:70,prior:20,previousBase:5,unusual:true}
+      {metric:"dailyCalls",day:range(90).from,now:70,prior:20,previousBase:5,unusual:true}
     ]
   }
 });
@@ -141,7 +141,7 @@ it("generates on demand, opens exact evidence and clears the summary on refresh"
   await screen.findByText("Call volume spiked.");
   expect(posts).toEqual([["/api/companies/1/dashboard/briefing",{ticket:"ticket-only",locale:"en"}]]);
   fireEvent.click(screen.getByRole("button",{name:/Check staffing/}));
-  expect(onExplore).toHaveBeenCalledWith(expect.objectContaining({createdFromUtc:range(7).from,createdToUtc:range(7).from}));
+  expect(onExplore).toHaveBeenCalledWith(expect.objectContaining({createdFromUtc:range(90).from,createdToUtc:range(90).from}));
   fireEvent.click(screen.getByRole("button",{name:/Refresh/}));
   await screen.findByRole("button",{name:"Generate briefing"});
   expect(screen.queryByText("Call volume spiked.")).toBeNull();
@@ -173,7 +173,7 @@ it("shows timed completed minutes across saved layouts and saves a chart without
       return Response.json({from:range(30).from,to:range(30).to,limited:false,rows:[
         {name:"Billing team",count:2,value:5.5,dashboardMetric:"processedMinutes"}]});
     }
-    return Response.json({...insightReport(),days:[{day:range(7).to,calls:4,completed:3,
+    return Response.json({...insightReport(),days:[{day:range(90).to,calls:4,completed:3,
       timed:2,processedSeconds:330,seconds:510}]});
   }));
   render(<DashboardPage settings={settings} onUnauthorized={vi.fn()} onExplore={onExplore} onChurn={vi.fn()}/>);
@@ -275,10 +275,10 @@ it("supports TV mode without fullscreen permission and leaves on Escape without 
 
 it("shows a period total until a day is focused, then restores it on blur",async()=>{
   const writes=renderOperations();
-  const last=await screen.findByRole("button",{name:range(7).to+" · Total calls 100"});
+  const last=await screen.findByRole("button",{name:range(90).to+" · Total calls 100"});
   const legend=last.closest("article")!.querySelector(".db-legend")!;
   expect(legend.textContent).toContain("Selected period 100");
-  const first=screen.getByRole("button",{name:range(7).from+" · Total calls 0"});
+  const first=screen.getByRole("button",{name:range(90).from+" · Total calls 0"});
   fireEvent.focus(first);
   expect(legend.textContent).not.toContain("Selected period");
   expect(legend.querySelector("b")?.textContent).toBe("0");
