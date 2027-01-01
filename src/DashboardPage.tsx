@@ -406,10 +406,12 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn,onSurve
     {data?panel(item,i):t(item.kind)}
   </article>);
   // This company-wide summary is separate from saved, shared and scheduled call tiles.
+  let surveyIndex:number|undefined;
   if(personal && permits(settings,"surveys") && valid && scope.from>="2000-01-01" && scope.to<=range(1).to &&
     (loaded||layoutError) && !tv && !sharedView && !editing && !building){
     const firstChart=board?-1:viewTiles.findIndex(item=>!isMetric(item.kind));
-    panels.splice(firstChart<0?panels.length:firstChart,0,
+    surveyIndex=firstChart<0?viewTiles.length:firstChart;
+    panels.splice(surveyIndex,0,
       <DashboardSurveys key={JSON.stringify([settings.baseUrl,settings.companyId,settings.userId,scope.from,scope.to,rev])}
         settings={settings} from={scope.from} to={scope.to} callFiltered={!!(scope.department||scope.agent)}
         onUnauthorized={onUnauthorized}
@@ -439,7 +441,7 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn,onSurve
         {onPresentation&&!editing&&<button type="button" className="secondary-button small-button"
           disabled={busy||!data||!valid} onClick={()=>{
             rememberView();
-            onPresentation({name:title,tiles:viewTiles,scope});
+            onPresentation({name:title,tiles:viewTiles,scope,surveyIndex});
           }}>{presentationText(locale)("createPresentation")}</button>}
         {canBuild&&!sharedView&&<button className="secondary-button small-button" aria-expanded={building}
           disabled={!loaded||busy||!data} onClick={()=>setBuilding(!building)}>{t("createChart")}</button>}

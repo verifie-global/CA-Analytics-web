@@ -27,7 +27,7 @@ export function PresentationViewer({deck, index, select, t, editComment}:{
   if(!slide)return null;
   const showPrior=!!deck.comparison && slide.rows.some(row=>row.previous);
   const content=<article className="dp-slide" lang={deck.language} style={{"--deck-accent":deck.accent} as CSSProperties}>
-    <div className="dp-slide-label"><b>{deck.brand||deck.name}</b><span>{deck.period}</span></div>
+    <div className="dp-slide-label"><b>{deck.brand||deck.name}</b><span>{slide.period||deck.period}</span></div>
     <h3>{slide.title}</h3>
     {slide.rows.length>0 && <div className={"dp-figures "+(slide.kind==="overview"?"dp-kpis":"dp-table")}>
       {slide.kind!=="overview" && <div className="dp-figure dp-table-head">

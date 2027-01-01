@@ -66,7 +66,7 @@ it("shows six survey measures, distinguishes missing scores and keeps call filte
   fireEvent.change(screen.getByLabelText("Departments"), { target: { value: "Cards" } });
   await screen.findByText("Company-wide · Call filters do not apply");
   expect(calls).toHaveLength(1);
-  expect(Object.fromEntries(calls[0].query)).toEqual({ from: range(7).from, to: range(7).to });
+  expect(Object.fromEntries(calls[0].query)).toEqual({ from: range(90).from, to: range(90).to });
   await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" }).hasAttribute("disabled")).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
   await waitFor(() => expect(calls).toHaveLength(2));
@@ -76,12 +76,14 @@ it("opens the full report for the exact dashboard dates and clears the link when
   const calls = mockApi();
   openApp("/dashboard");
   await screen.findByText("Links issued", {}, timeout);
-  fireEvent.change(screen.getByLabelText("Period"), { target: { value: "90" } });
+  fireEvent.change(screen.getByLabelText("Period"), { target: { value: "7" } });
+  const dates = { from: range(7).from, to: range(7).to };
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(Object.fromEntries(calls[1].query)).toEqual(dates);
   await screen.findByText("Links issued", {}, timeout);
   fireEvent.click(screen.getByRole("button", { name: "View report" }));
   await screen.findByLabelText("Trend metric", {}, timeout);
   expect(window.location.pathname).toBe("/surveys");
-  const dates = { from: range(90).from, to: range(90).to };
   expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ tab: "analytics", ...dates });
   expect(Object.fromEntries(calls.at(-1)!.query)).toEqual(dates);
   fireEvent.click(screen.getByRole("button", { name: "Active" }));

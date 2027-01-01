@@ -1,13 +1,16 @@
 import { allowed, isMetric, measures, range } from "./dashboardModel";
-import type { Board, Metric, Scope } from "./dashboardModel";
+import type { Board, Metric, Scope, Tile } from "./dashboardModel";
 import { permits } from "./permissions";
 import type { AppSettings, LocaleCode } from "./types";
 import { presentationText } from "./presentationText";
 
-export type PresentationSource = Board & { scope: Scope };
-export const slideKinds = ["overview","trend","sentiment","topics","agents","coaching","attention","departments","quality","languages","processing","notes"] as const;
+export type PresentationSource = Board & { scope: Scope; surveyIndex?:number };
+export const slideKinds = ["overview","trend","surveys","sentiment","topics","agents","coaching","attention","departments","quality","languages","processing","notes"] as const;
 export type SlideKind = typeof slideKinds[number];
-export type SlideSpec = { kind:SlideKind; title:string; metrics:Metric[]; ai:boolean; comment:string };
+const defaultSurveyMetrics = ["issued","submitted","responseRate","csat","nps","ces"] as const;
+export const surveyMetrics = [...defaultSurveyMetrics,"friendliness"] as const;
+type SlideMetric = Metric | typeof surveyMetrics[number];
+export type SlideSpec = { kind:SlideKind; title:string; metrics:SlideMetric[]; ai:boolean; comment:string };
 export type Schedule = {
   cadence:"manual"|"daily"|"weekly"|"monthly"; day:number; time:string; timeZone:string;
   delivery:"none"|"auto"|"approval"; format:"pdf"|"pptx"|"online";
@@ -22,26 +25,29 @@ export type Run = {id:string; templateId:string|null; name:string; createdUtc:st
 export type Library = {templates:Template[]; runs:Run[]; canManage:boolean; mailbox:string|null; smtpReady:boolean};
 export type SlideData = {
   kind:SlideKind; title:string; rows:{label:string;value:string;previous:string;bar:number|null}[];
-  narrative:string; comment:string;
+  narrative:string; comment:string; period?:string;
 };
 export type Deck = Pick<PresentationSpec,"name"|"brand"|"accent"|"language"> & {
   period:string; comparison:string; warning:string; slides:SlideData[];
 };
 export type Detail = {run:Run;deck:Deck};
-export const starters = ["briefingDeck","executiveDeck","agentsDeck","qualityDeck","experienceDeck","blankDeck"] as const;
+export const starters = ["briefingDeck","executiveDeck","agentsDeck","qualityDeck","experienceDeck","surveyAnalytics","blankDeck"] as const;
 export type Starter = typeof starters[number];
 
 export function availableKinds(settings:AppSettings) {
   return slideKinds.filter(k => {
     if (k==="quality" || k==="coaching") return permits(settings,"qaReviews");
     if (k==="topics") return permits(settings,"calls.details");
+    if (k==="surveys") return permits(settings,"surveys");
     return true;
   });
 }
 export const availableMetrics = (settings:AppSettings) => measures.filter(m=>allowed(settings,m));
+export const hasCallSlides = (spec:PresentationSpec) => spec.slides.some(s=>s.kind!=="surveys"&&s.kind!=="notes");
 
-export function newSlide(kind:SlideKind, language:LocaleCode, metrics?:Metric[]):SlideSpec {
-  const defaults:Metric[] = kind==="overview" ? ["calls","satisfaction","unresolved"] : kind==="trend" ? ["calls"] : [];
+export function newSlide(kind:SlideKind, language:LocaleCode, metrics?:SlideMetric[]):SlideSpec {
+  const defaults:SlideMetric[] = kind==="surveys" ? [...defaultSurveyMetrics]
+    : kind==="overview" ? ["calls","satisfaction","unresolved"] : kind==="trend" ? ["calls"] : [];
   return {kind, title:presentationText(language)(kind), metrics:metrics??defaults, ai:false, comment:""};
 }
 
@@ -51,6 +57,7 @@ const outlines:Record<Starter,[PresentationSpec["period"],Metric[],SlideKind[]]>
   agentsDeck:["lastWeek",["completed","qa","friendliness"],["agents","coaching","trend"]],
   qualityDeck:["lastWeek",["qa","negative","unresolved"],["quality","coaching","attention","processing"]],
   experienceDeck:["lastMonth",["satisfaction","negative","unresolved"],["sentiment","topics","attention"]],
+  surveyAnalytics:["lastMonth",[],["surveys"]],
   blankDeck:["last7",[],[]],
 };
 
@@ -69,14 +76,20 @@ export function starterSpec(settings:AppSettings, language:LocaleCode, key:Start
 
 // Only convert widgets with equivalent semantics. Never flatten filtered AI charts into unfiltered totals.
 export function dashboardSpec(settings:AppSettings,language:LocaleCode,source:PresentationSource) {
-  const {scope,tiles}=source;
+  const {scope,surveyIndex}=source;
   const spec=starterSpec(settings,language,"blankDeck");
   const slides=spec.slides;
   const omitted:string[]=[];
   const kinds=availableKinds(settings);
+  // Surveys are rendered separately from saved call widgets. Preserve their position and access check.
+  const tiles:(Tile|{kind:"surveys"})[]=[...source.tiles];
+  if(surveyIndex!==undefined && kinds.includes("surveys"))tiles.splice(surveyIndex,0,{kind:"surveys"});
   for(const tile of tiles) {
     const {kind}=tile;
-    if(isMetric(kind) && allowed(settings,kind)) {
+    if(kind==="surveys") {
+      if(slides.length<12) slides.push(newSlide(kind,language));
+      else omitted.push("surveyAnalytics");
+    } else if(isMetric(kind) && allowed(settings,kind)) {
       const last=slides.at(-1);
       if(last?.kind==="overview" && last.metrics.length<4 && !last.metrics.includes(kind)) last.metrics.push(kind);
       else if(slides.length<12) slides.push(newSlide("overview",language,[kind]));
@@ -110,8 +123,16 @@ export function validateSpec(spec:PresentationSpec, settings:AppSettings):string
     if(spec.schedule.cadence!=="manual")return "relativeRequired";
   }
   if(!spec.schedule.time || !spec.schedule.timeZone.trim())return "scheduleMissing";
-  if(spec.slides.some(s=>!availableKinds(settings).includes(s.kind) || s.metrics.some(m=>!allowed(settings,m))
-    || (s.ai&&!permits(settings,"ask"))))return "forbiddenSlide";
+  const kinds=availableKinds(settings);
+  const callMetrics=new Set<SlideMetric>(availableMetrics(settings));
+  const surveyChoices=new Set<SlideMetric>(surveyMetrics);
+  for(const s of spec.slides) {
+    if(!kinds.includes(s.kind) || (s.ai&&!permits(settings,"ask")))return "forbiddenSlide";
+    const survey=s.kind==="surveys";
+    const choices=survey?surveyChoices:callMetrics;
+    if(s.metrics.some(m=>!choices.has(m)))return "forbiddenSlide";
+    if(survey&&(!s.metrics.length||new Set(s.metrics).size!==s.metrics.length))return "invalidSurveyMetrics";
+  }
   return "";
 }
 

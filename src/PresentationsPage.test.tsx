@@ -11,6 +11,7 @@ import PresentationsPage from "./PresentationsPage";
 
 const session:AppSettings={baseUrl:"https://example.test",companyId:"42",userId:7,userRole:"User",
   apiToken:"",accessToken:"test",permissions:{calls:"read",reports:"write",qaReviews:"read","calls.details":"read",ask:"read"}};
+const surveySession:AppSettings={...session,permissions:{...session.permissions,surveys:"read"}};
 const base="/api/companies/42/presentations";
 const scope={from:"2026-09-01",to:"2026-09-30",agent:"Sam",department:"Returns"};
 const source={name:"Shift review",scope,tiles:[tile("completed"),tile("qa"),tile("trend"),tile("sentiment")]};
@@ -50,6 +51,78 @@ it("maps the filtered UTC dashboard without granting access to hidden slides or 
   expect(validateSpec({...spec,to:"2026-12-31"},settings)).toBe("rangeError");
   expect(validateSpec({...spec,schedule:{...spec.schedule,cadence:"daily"}},settings)).toBe("relativeRequired");
   expect(getRouteFromPath("/reports/presentations")).toBe("presentations");
+});
+
+it("keeps survey choices separate from call metrics and preserves the dashboard order and slide limit",()=>{
+  const visible={...source,surveyIndex:2};
+  const {spec}=dashboardSpec(surveySession,"ru",visible);
+  expect(spec.slides.map(s=>s.kind)).toEqual(["overview","surveys","trend","sentiment"]);
+  expect(spec.slides[1]).toMatchObject({title:"Аналитика опросов",metrics:["issued","submitted","responseRate","csat","nps","ces"]});
+  expect(validateSpec(spec,surveySession)).toBe("");
+  expect(validateSpec(spec,session)).toBe("forbiddenSlide");
+  expect(dashboardSpec(session,"en",visible).spec.slides.some(s=>s.kind==="surveys")).toBe(false);
+  expect(dashboardSpec(surveySession,"en",source).spec.slides.some(s=>s.kind==="surveys")).toBe(false);
+  const full=dashboardSpec(surveySession,"en",{...source,surveyIndex:12,tiles:Array.from({length:12},()=>tile("trend"))});
+  expect(full.spec.slides).toHaveLength(12);
+  expect(full.omitted).toEqual(["surveyAnalytics"]);
+  spec.slides[1].metrics=["friendliness"];
+  expect(validateSpec(spec,surveySession)).toBe("");
+  spec.slides[1].metrics=["csat","csat"];
+  expect(validateSpec(spec,surveySession)).toBe("invalidSurveyMetrics");
+  spec.slides[1].metrics=[];
+  expect(validateSpec(spec,surveySession)).toBe("invalidSurveyMetrics");
+  spec.slides[1].metrics=["satisfaction"];
+  expect(validateSpec(spec,surveySession)).toBe("forbiddenSlide");
+  spec.slides[1].metrics=["responseRate"];
+  spec.slides[0].metrics=["csat"];
+  expect(validateSpec(spec,surveySession)).toBe("forbiddenSlide");
+});
+
+it("only offers the survey starter and slide to users with survey access",async()=>{
+  mock(()=>library);
+  render(<PresentationsPage settings={session} onUnauthorized={vi.fn()}/>);
+  const blank=await screen.findByText("Blank presentation");
+  expect(screen.queryByText("Survey analytics")).toBeNull();
+  fireEvent.click(blank);
+  expect(screen.queryByRole("option",{name:"Survey analytics"})).toBeNull();
+});
+
+it("customizes a survey starter, previews the company-wide period and saves its selected metrics",async()=>{
+  let saved:PresentationSpec|undefined;
+  mock((path,method,body)=>{
+    if(path===base+"/templates"&&method==="POST"){saved=body.spec;return entry(body.spec)}
+    if(path===base+"/preview"){
+      const {deck}=snapshot(body.spec);
+      deck.period="September · Returns";
+      deck.slides[0].period="September · Company-wide";
+      deck.slides[0].rows=[{label:"CSAT",value:"85.5%",previous:"80%",bar:null}];
+      return deck;
+    }
+    return library;
+  });
+  render(<PresentationsPage settings={surveySession} onUnauthorized={vi.fn()}/>);
+  fireEvent.click(await screen.findByText("Survey analytics"));
+  expect(screen.getByText("Company-wide · Call filters do not apply")).toBeTruthy();
+  fireEvent.click(screen.getByText("How scores are calculated"));
+  expect(screen.getByText(/percentage of issued links/)).toBeTruthy();
+  expect(screen.getByText(/CSAT counts 4–5/)).toBeTruthy();
+  expect(screen.queryByLabelText("Department")).toBeNull();
+  const checkbox=(name:string)=>screen.getByRole("checkbox",{name}) as HTMLInputElement;
+  for(const name of ["Links issued","Responses","NPS","CES","Response rate"])fireEvent.click(checkbox(name));
+  expect(checkbox("CSAT").disabled).toBe(true);
+  fireEvent.click(checkbox("Response rate"));
+  fireEvent.click(checkbox("Friendliness"));
+  fireEvent.click(screen.getByRole("button",{name:"Preview"}));
+  await screen.findAllByText("85.5%");
+  expect(screen.getAllByText("September · Company-wide").length).toBeGreaterThan(0);
+  expect(screen.queryByText("September · Returns")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Slide language"),{target:{value:"hy"}});
+  expect((screen.getByLabelText("Slide title") as HTMLInputElement).value).toBe("Հարցումների վերլուծություն");
+  fireEvent.change(screen.getByLabelText("Repeat"),{target:{value:"monthly"}});
+  fireEvent.click(screen.getByRole("button",{name:"Save template"}));
+  await screen.findByText("Saved · Survey analytics");
+  expect(saved).toMatchObject({period:"lastMonth",language:"hy",schedule:{cadence:"monthly"},
+    slides:[{kind:"surveys",metrics:["csat","responseRate","friendliness"]}]});
 });
 
 it("creates from dashboard, reorders slides, and stores an independent first-Monday schedule",async()=>{
@@ -146,12 +219,16 @@ it("preserves edits on a version conflict and only shows generation to readers",
   expect(screen.queryByText("Draft with AI")).toBeNull();
 });
 
-it("connects the dashboard to Reports and preserves the selected department",async()=>{
+it("connects the dashboard to Reports with the selected department and the visible survey summary",async()=>{
   window.history.replaceState({},"","/dashboard");
-  localStorage.setItem("ca-analytics-settings",JSON.stringify(session));
+  localStorage.setItem("ca-analytics-settings",JSON.stringify(surveySession));
   mock(path=>{
-    if(path==="/api/auth/me")return {...session,companyId:42};
+    if(path==="/api/auth/me")return {...surveySession,companyId:42};
     if(path===base)return library;
+    if(path.startsWith("/api/companies/42/surveys/analytics?"))return {
+      current:{issued:12,submitted:6,responseRate:50},previous:{issued:0,submitted:0},
+      options:[],trend:[],surveys:[],ratings:{},languages:{},
+    };
     if(path.endsWith("/layouts"))return {version:1,selected:"My team",boards:[{name:"My team",tiles:[tile("calls")]}]};
     if(path.startsWith("/api/companies/42/dashboard?"))return {days:[],quality:[],unresolved:[],agents:[],departments:[{name:"Returns",count:56}],languages:[]};
     return {items:[],total:0};
@@ -164,5 +241,8 @@ it("connects the dashboard to Reports and preserves the selected department",asy
   await waitFor(()=>expect((open as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(open);
   await screen.findByDisplayValue("Returns");
+  fireEvent.click(await screen.findByRole("button",{name:/Survey analytics/}));
+  expect((screen.getByLabelText("Response rate") as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByRole("option",{name:"Survey analytics"})).toBeTruthy();
   expect(window.location.pathname).toBe("/reports/presentations");
 });

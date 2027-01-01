@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import { presentationApi } from "./presentationApi";
-import { dashboardSpec, starterSpec, starters } from "./presentationModel";
+import { dashboardSpec, hasCallSlides, starterSpec, starters } from "./presentationModel";
 import type { AppSettings } from "./types";
 import type { Detail, Library, PresentationSource, Template } from "./presentationModel";
 import { presentationText } from "./presentationText";
@@ -149,16 +149,22 @@ export default function PresentationsPage({settings,onUnauthorized,source}:Props
           <div className="dp-grid dp-starters">
             {starters.map((key,i)=>{
               const spec=starterSpec(settings,locale,key);
+              if(key!=="blankDeck" && !spec.slides.length)return null;
               return <button key={key} type="button" onClick={()=>{setProblem("");setMessage("");setDraft({spec})}}>
                 <span className="dp-thumb" aria-hidden="true">
-                  {key==="blankDeck"?"+":<svg viewBox="0 0 90 36" width="96" height="38" fill="none">
+                  {key==="blankDeck"?"+":key==="surveyAnalytics"?<svg viewBox="0 0 90 36" width="96" height="38" fill="none" stroke="currentColor">
+                    <circle cx="45" cy="18" r="15" strokeWidth="4" opacity=".3"/>
+                    <circle cx="45" cy="18" r="15" strokeWidth="4" strokeDasharray="71 95" transform="rotate(-90 45 18)"/>
+                    <path d="M38 18l5 5 9-10" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
+                  </svg>:<svg viewBox="0 0 90 36" width="96" height="38" fill="none">
                     <path d="M3 31H87" stroke="currentColor" opacity=".5"/>
                     {Array.from({length:7},(_,j)=><rect key={j} x={5+j*12} y={30-(7+(i*9+j*13)%22)}
                       width="7" height={7+(i*9+j*13)%22} rx="1.5" fill="currentColor" opacity={j===6?1:.6}/>)}
                   </svg>}
                 </span>
                 <strong>{t(key)}</strong>
-                <small>{spec.slides.length?t(spec.period)+" · "+spec.slides.length+" "+t("slides").toLowerCase():t("addSlide")}</small>
+                <small>{key==="surveyAnalytics"?"CSAT · "+t("responseRate")+" · NPS · CES":
+                  spec.slides.length?t(spec.period)+" · "+spec.slides.length+" "+t("slides").toLowerCase():t("addSlide")}</small>
               </button>;
             })}
           </div>
@@ -168,7 +174,7 @@ export default function PresentationsPage({settings,onUnauthorized,source}:Props
             {library.templates.map(template=><div className="dp-record dp-row dp-between" key={template.id}>
               <div>
                 <strong>{template.spec.name}</strong>
-                <div>{[template.spec.department,template.spec.agent,t(template.spec.period),t(template.spec.schedule.cadence),
+                <div>{[...(hasCallSlides(template.spec)?[template.spec.department,template.spec.agent]:[]),t(template.spec.period),t(template.spec.schedule.cadence),
                   template.nextUtc?t("nextUtc")+" · "+date(template.nextUtc):"",template.status?t(template.status):""].filter(Boolean).join(" · ")}</div>
               </div>
               <div className="dp-row">
