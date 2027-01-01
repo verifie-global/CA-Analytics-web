@@ -21,6 +21,7 @@ const settings: AppSettings = { ...apiSettings, userId: 1, userRole: "Admin", pe
   "processingSettings.stt": "write", "processingSettings.diarization": "write",
   "processingSettings.redaction": "write", "processingSettings.asrCorrection": "write",
   "processingSettings.qaEvaluation": "write", "processingSettings.analysis": "write",
+  "processingSettings.presentations": "write",
 } };
 const emptyStage: ProcessingStageSettings = {
   url: null,
@@ -73,6 +74,177 @@ describe("ProcessingSettingsPage", () => {
   });
 
   afterEach(cleanup);
+
+  it("omits presentation settings on an older server or without a presentation grant", async () => {
+    const { rerender } = render(<ProcessingSettingsPage settings={settings} sttSettings={sttSettings} />);
+    await screen.findByRole("form", { name: "Satisfaction and call analysis" });
+    expect(screen.queryByRole("form", { name: "Presentation AI" })).toBeNull();
+    getSettings.mockResolvedValue({ ...snapshot, presentations: { ...emptyStage, model: "hidden" } });
+    const analysisOnly: AppSettings = { ...settings, permissions: { "processingSettings.analysis": "write" } };
+    rerender(<ProcessingSettingsPage settings={analysisOnly} sttSettings={sttSettings} />);
+    await screen.findByRole("form", { name: "Satisfaction and call analysis" });
+    expect(screen.queryByRole("form", { name: "Presentation AI" })).toBeNull();
+    expect(screen.queryByDisplayValue("hidden")).toBeNull();
+  });
+
+  it("shows a delegated read-only presentation stage without exposing analysis settings", async () => {
+    const reader: AppSettings = { ...settings, permissions: { "processingSettings.presentations": "read" } };
+    getSettings.mockResolvedValue({ companyId: 1, version: 4,
+      presentations: { ...emptyStage, inheritsAnalysis: true } });
+    render(<ProcessingSettingsPage settings={reader} sttSettings={sttSettings} />);
+    await screen.findByText("Using analysis settings");
+    const fields = form("Presentation AI");
+    expect(screen.getAllByRole("form")).toHaveLength(1);
+    expect((fields.getByPlaceholderText("Use analysis endpoint") as HTMLInputElement).disabled).toBe(true);
+    expect((fields.getByPlaceholderText("Use analysis model") as HTMLInputElement).disabled).toBe(true);
+    expect((fields.getByLabelText("API key") as HTMLSelectElement).disabled).toBe(true);
+    expect(fields.queryByRole("button")).toBeNull();
+    expect(putSettings).not.toHaveBeenCalled();
+  });
+
+  it("changes the presentation model alone, retains the analysis draft and restores inheritance", async () => {
+    const endpoint = "https://api.openai.com/v1/chat/completions";
+    const defaults = { ...emptyStage, defaultUrl: endpoint, defaultModel: "gpt-5.6-luna", hasApiKey: true };
+    const current = { companyId: 1, version: 4, analysis: defaults,
+      presentations: { ...defaults, inheritsAnalysis: true } };
+    getSettings.mockResolvedValue(current);
+    putSettings.mockResolvedValueOnce({ ...current, version: 5,
+      presentations: { ...defaults, model: "presentation-model", inheritsAnalysis: false } });
+    putSettings.mockResolvedValueOnce({ ...current, version: 6 });
+    render(<ProcessingSettingsPage settings={settings} sttSettings={sttSettings} />);
+    await screen.findByText("Using analysis settings");
+    const fields = form("Presentation AI");
+    const analysis = form("Satisfaction and call analysis").getByLabelText("Model ID") as HTMLInputElement;
+    expect(fields.getByPlaceholderText(endpoint)).toBeTruthy();
+    const model = fields.getByPlaceholderText("gpt-5.6-luna") as HTMLInputElement;
+    fireEvent.change(analysis, { target: { value: "draft-analysis" } });
+    fireEvent.change(model, { target: { value: " presentation-model " } });
+    save("Presentation AI");
+    await fields.findByText("Presentation override");
+    expect(putSettings).toHaveBeenNthCalledWith(1, expect.objectContaining(apiSettings),
+      { version: 4, presentations: { model: "presentation-model" } }, expect.any(AbortSignal));
+    expect(analysis.value).toBe("draft-analysis");
+    fireEvent.click(fields.getByRole("button", { name: "Use analysis settings" }));
+    expect(model.value).toBe("");
+    expect(fields.getByText(/Save to remove/)).toBeTruthy();
+    expect(putSettings).toHaveBeenCalledTimes(1);
+    save("Presentation AI");
+    await fields.findByText("Using analysis settings");
+    expect(putSettings).toHaveBeenNthCalledWith(2, expect.objectContaining(apiSettings),
+      { version: 5, presentations: { model: "", apiKeyMode: "inherit" } }, expect.any(AbortSignal));
+    expect(analysis.value).toBe("draft-analysis");
+  });
+
+  it("stores a separate presentation endpoint and clears the write-only key on save and reset", async () => {
+    const editor: AppSettings = { ...settings, permissions: { "processingSettings.presentations": "write" } };
+    const url = "https://models.example.test/v1/chat/completions";
+    const current = { companyId: 1, version: 4, presentations: { ...emptyStage, inheritsAnalysis: true } };
+    getSettings.mockResolvedValue(current);
+    putSettings.mockResolvedValueOnce({ companyId: 1, version: 5, presentations: {
+      ...emptyStage, url, model: "deck", inheritsAnalysis: false, apiKeyConfigured: true, hasApiKey: true,
+    } });
+    putSettings.mockResolvedValueOnce({ ...current, version: 6 });
+    render(<ProcessingSettingsPage settings={editor} sttSettings={sttSettings} />);
+    await screen.findByText("Using analysis settings");
+    const fields = form("Presentation AI");
+    const change = (label: string, value: string) => fireEvent.change(fields.getByLabelText(label), { target: { value } });
+    change("API key", "replace");
+    change("New API key", "test-only");
+    expect((fields.getByLabelText("New API key") as HTMLInputElement).type).toBe("password");
+    for (const value of ["", "http://models.test/chat", "https://user:pass@models.test/v1/chat"]) {
+      change("Endpoint URL", value);
+      expect(fields.getByRole("alert")).toBeTruthy();
+      save("Presentation AI");
+    }
+    expect(putSettings).not.toHaveBeenCalled();
+    change("Endpoint URL", url);
+    change("Model ID", "deck");
+    save("Presentation AI");
+    await fields.findByText("Company API key configured");
+    expect(fields.queryByLabelText("New API key")).toBeNull();
+    expect(putSettings).toHaveBeenNthCalledWith(1, expect.objectContaining(apiSettings),
+      { version: 4, presentations: { url, model: "deck", apiKey: "test-only" } }, expect.any(AbortSignal));
+    change("API key", "replace");
+    change("New API key", "discard-me");
+    fireEvent.click(fields.getByRole("button", { name: "Use analysis settings" }));
+    expect(fields.queryByLabelText("New API key")).toBeNull();
+    save("Presentation AI");
+    await fields.findByText("Using analysis settings");
+    expect(putSettings).toHaveBeenNthCalledWith(2, expect.objectContaining(apiSettings),
+      { version: 5, presentations: { url: "", model: "", apiKeyMode: "inherit" } }, expect.any(AbortSignal));
+  });
+
+  it("requires an explicit destination when clearing a presentation URL and replacing its key", async () => {
+    const defaultUrl = snapshot.analysis.url;
+    const url = "https://api.openai.com/v1/chat/completions";
+    const presentations = { ...emptyStage, defaultUrl, url: "https://decks.example.com/chat",
+      inheritsAnalysis: false, apiKeyConfigured: true, hasApiKey: true };
+    getSettings.mockResolvedValue({ ...snapshot, presentations });
+    putSettings.mockResolvedValueOnce({ ...snapshot, version: 8, presentations: { ...presentations, url } });
+    render(<ProcessingSettingsPage settings={settings} sttSettings={sttSettings} />);
+    await screen.findByText("Presentation override");
+    const fields = form("Presentation AI");
+    const change = (label: string, value: string) => fireEvent.change(fields.getByLabelText(label), { target: { value } });
+    change("Endpoint URL", "");
+    expect(fields.getByPlaceholderText(defaultUrl)).toBeTruthy();
+    change("API key", "replace");
+    change("New API key", "test-only");
+    expect(fields.getByRole("alert").textContent).toMatch(/Enter an endpoint URL/);
+    expect((fields.getByRole("button", { name: "Save settings" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.submit(screen.getByRole("form", { name: "Presentation AI" }));
+    expect(putSettings).not.toHaveBeenCalled();
+    change("Endpoint URL", url);
+    save("Presentation AI");
+    await fields.findByText("Settings saved.");
+    expect(putSettings).toHaveBeenCalledWith(expect.objectContaining(apiSettings),
+      { version: 7, presentations: { url, apiKey: "test-only" } }, expect.any(AbortSignal));
+  });
+
+  it("allows a key-only change for the displayed inherited analysis endpoint", async () => {
+    const presentations = { ...emptyStage, defaultUrl: snapshot.analysis.url, inheritsAnalysis: true };
+    getSettings.mockResolvedValue({ ...snapshot, presentations });
+    putSettings.mockResolvedValueOnce({ ...snapshot, version: 8, presentations: {
+      ...presentations, url: snapshot.analysis.url, inheritsAnalysis: false, apiKeyConfigured: true, hasApiKey: true,
+    } });
+    render(<ProcessingSettingsPage settings={settings} sttSettings={sttSettings} />);
+    await screen.findByText("Using analysis settings");
+    const fields = form("Presentation AI");
+    expect(fields.getByPlaceholderText(snapshot.analysis.url)).toBeTruthy();
+    fireEvent.change(fields.getByLabelText("API key"), { target: { value: "replace" } });
+    fireEvent.change(fields.getByLabelText("New API key"), { target: { value: "test-only" } });
+    save("Presentation AI");
+    await fields.findByText("Settings saved.");
+    expect(putSettings).toHaveBeenCalledWith(expect.objectContaining(apiSettings),
+      { version: 7, presentations: { apiKey: "test-only" } }, expect.any(AbortSignal));
+  });
+
+  it.each([
+    { url: "", expectedKey: "" },
+    { url: "https://decks.example.com/chat", expectedKey: "test-only" },
+  ])("keeps a pending key only for an explicit URL ($url) when the analysis endpoint changes", async ({ url, expectedKey }) => {
+    const presentations = { ...emptyStage, defaultUrl: snapshot.analysis.url, inheritsAnalysis: true };
+    const newEndpoint = "https://new.example.com/chat";
+    getSettings.mockResolvedValue({ ...snapshot, presentations });
+    putSettings.mockResolvedValueOnce({ ...snapshot, version: 8,
+      analysis: { ...emptyStage, url: newEndpoint }, presentations: { ...presentations, defaultUrl: newEndpoint } });
+    render(<ProcessingSettingsPage settings={settings} sttSettings={sttSettings} />);
+    await screen.findByText("Using analysis settings");
+    const fields = form("Presentation AI");
+    const change = (label: string, value: string) => fireEvent.change(fields.getByLabelText(label), { target: { value } });
+    if (url) change("Endpoint URL", url);
+    change("Model ID", "draft-model");
+    change("API key", "replace");
+    change("New API key", "test-only");
+    const analysis = form("Satisfaction and call analysis");
+    fireEvent.change(analysis.getByLabelText("Endpoint URL"), { target: { value: newEndpoint } });
+    save("Satisfaction and call analysis");
+    await analysis.findByText("Settings saved.");
+    expect((fields.getByPlaceholderText(newEndpoint) as HTMLInputElement).value).toBe(url);
+    expect((fields.getByLabelText("Model ID") as HTMLInputElement).value).toBe("draft-model");
+    expect((fields.getByLabelText("New API key") as HTMLInputElement).value).toBe(expectedKey);
+    expect((fields.getByRole("button", { name: "Save settings" }) as HTMLButtonElement).disabled).toBe(!expectedKey);
+    expect(putSettings.mock.calls[0][1]).toEqual({ version: 7, analysis: { url: newEndpoint } });
+  });
 
   it("edits only writable stages without STT or unrelated fields in the response", async () => {
     const session: AppSettings = { ...apiSettings, userId: 11, userRole: "User", permissions: {

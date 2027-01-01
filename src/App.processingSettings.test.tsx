@@ -44,6 +44,7 @@ function mockApi(userRole: string, userId: string, adminProbeStatus: number, per
         asrCorrection: stage,
         qaEvaluation: stage,
         analysis: stage,
+        presentations: { ...stage, inheritsAnalysis: true },
       });
     }
     if (url.endsWith("/stt-settings")) {
@@ -73,7 +74,7 @@ function mockApi(userRole: string, userId: string, adminProbeStatus: number, per
   return fetchMock;
 }
 
-function saveSession(userRole: string, apiToken: string, userId: string, companyId = "1") {
+function saveSession(userRole: string, apiToken: string, userId: string, companyId = "1", permissions = {}) {
   localStorage.setItem(LOCALE_STORAGE_KEY, "en");
   localStorage.setItem("ca-analytics-settings", JSON.stringify({
     baseUrl: "https://api.example.test",
@@ -82,6 +83,7 @@ function saveSession(userRole: string, apiToken: string, userId: string, company
     apiToken,
     userRole,
     userId,
+    permissions,
     preferredLocale: "en",
   }));
 }
@@ -98,7 +100,9 @@ afterEach(() => {
 describe("Processing settings navigation and access", () => {
   it("opens from the admin navigation and loads through the existing company session", async () => {
     saveSession("Admin", "", "17");
-    const fetchMock = mockApi("Admin", "17", 200);
+    const fetchMock = mockApi("Admin", "17", 200, {
+      "processingSettings.analysis": "write", "processingSettings.presentations": "write", smsSettings: "write",
+    });
     const user = userEvent.setup();
 
     render(<I18nProvider><App /></I18nProvider>);
@@ -112,6 +116,7 @@ describe("Processing settings navigation and access", () => {
     expect(window.location.pathname).toBe(route);
     expect(getRouteFromPath(route)).toBe("processing-settings");
     expect(await screen.findByRole("heading", { name: /^Processing settings$/i }, { timeout: 5000 })).toBeTruthy();
+    await screen.findByRole("form", { name: "Presentation AI" });
     await waitFor(() => {
       expect(fetchMock.mock.calls.some(([request, init]) =>
         String(request).split("?")[0] === settingsEndpoint &&
@@ -138,9 +143,21 @@ describe("Processing settings navigation and access", () => {
     expect(api.mock.calls.some(([url]) => /\/(platform\/access|stt-settings|processing-settings)/.test(String(url)))).toBe(false);
   });
 
+  it("opens only Presentation AI for staff with that delegated grant", async () => {
+    saveSession("User", "", "18");
+    const api = mockApi("User", "18", 403, { "processingSettings.presentations": "write" });
+    window.history.replaceState({}, "", route);
+    render(<I18nProvider><App /></I18nProvider>);
+    const presentation = await screen.findByRole("form", { name: "Presentation AI" });
+    expect((within(presentation).getByLabelText("Model ID") as HTMLInputElement).disabled).toBe(false);
+    expect(screen.queryByRole("form", { name: "Satisfaction and call analysis" })).toBeNull();
+    expect(api.mock.calls.some(([url]) => String(url).includes("/stt-settings"))).toBe(false);
+  });
+
   it.each(["User","Admin"])("blocks old notification grants for %s without platform access", async role => {
-    saveSession(role, "", "18");
-    const api = mockApi(role, "18", 403, { smsSettings: "write" });
+    // Only current, explicitly delegated staff grants are returned by /auth/me.
+    saveSession(role, "", "18", "1", { smsSettings: "write" });
+    const api = mockApi(role, "18", 403, role === "Admin" ? { smsSettings: "write" } : {});
     window.history.replaceState({}, "", route + "#sms");
     render(<I18nProvider><App /></I18nProvider>);
     await screen.findByRole("heading", { name: /^Permission denied$/i });
