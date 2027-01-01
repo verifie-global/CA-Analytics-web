@@ -56,6 +56,13 @@ function mount(session = settings) {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
 
 describe("Agent Studio deployment", () => {
+  it("shows the selected TensorRT engine in the publication summary", async () => {
+    stub(() => json(empty));
+    render(<I18nProvider><StudioDeployment agent={{...agent, draft: {...agent.draft, asrEngine: "tensorrt"}}}
+      settings={settings} onExit={vi.fn()} onUnauthorized={vi.fn()} onDirtyChange={vi.fn()} /></I18nProvider>);
+    expect(await screen.findByText("ASR · Triton + TensorRT FP16")).toBeTruthy();
+  });
+
   it("never sends a public publish or changes channel versions for the isolated SIP pilot", async () => {
     const pilot = {...saved, active: true, version: 2, agentRevision: 7, workflowRevision: 3,
       reserve900: true, versions: [{...first, version: 2}]};

@@ -263,7 +263,9 @@ function Releases({api, data, busy, run, ask, update, agent}: Panel & { agent: S
             <input type="checkbox" checked={candidate.useLlm} onChange={e => change({ useLlm: e.target.checked })} />
             {t("model")}
           </label>}
-          {agent.draft.asrEngine && <small>ASR · {agent.draft.asrEngine === "tinyasr" ? "TinyASR" : s("asrDefault")}</small>}
+          {agent.draft.asrEngine && <small>ASR · {{
+            default: s("asrDefault"), tinyasr: "TinyASR", tensorrt: "Triton + TensorRT FP16",
+          }[agent.draft.asrEngine]}</small>}
           {candidate.useLlm && agent.draft.phoneModel && <small>OpenRouter · {phoneModels[agent.draft.phoneModel]}</small>}
           {candidate.useLlm && <small>{t("external")}</small>}
         </div>

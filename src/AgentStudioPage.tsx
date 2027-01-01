@@ -212,6 +212,7 @@ function SettingsFields({ draft, change, session, liveAgent }: FieldsProps & {
           onChange={e => change({ asrEngine: (e.target.value || null) as AgentDraft["asrEngine"] })}>
           <option value="">{t("companyDefault")}</option>
           <option value="default">{t("asrDefault")}</option>
+          <option value="tensorrt">Triton + TensorRT FP16</option>
           <option value="tinyasr">TinyASR</option>
         </select>
       </label>

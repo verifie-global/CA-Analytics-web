@@ -33,7 +33,7 @@ export type AgentDraft = {
   processingMode: "localOnly" | "approvedExternal";
   voiceEngine: "company" | "pocket" | "higgs";
   voiceId?: string | null;
-  asrEngine?: "default" | "tinyasr" | null;
+  asrEngine?: "default" | "tinyasr" | "tensorrt" | null;
   phoneModel?: keyof typeof phoneModels | null;
   voiceSettings?: VoiceSettings | null;
   model: string;

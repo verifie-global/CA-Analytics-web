@@ -211,7 +211,7 @@ describe("Agent Studio", () => {
     expect(newAgentDraft(lang).voiceSettings?.matchWithModel).toBe(true);
   });
 
-  it("saves speech recognition and a separate OpenRouter model on the draft", async () => {
+  it.each(["tinyasr", "default", "tensorrt"] as const)("saves %s and a separate OpenRouter model on the draft", async engine => {
     let saved: Record<string, unknown> | undefined;
     mount((_, init) => {
       if (init.method !== "PUT") return json([initial]);
@@ -220,11 +220,12 @@ describe("Agent Studio", () => {
     });
     await screen.findByDisplayValue("Help desk");
     click("Settings");
-    change("Speech recognition (ASR)", "tinyasr");
+    expect(screen.getByRole("option", { name: "Triton + TensorRT FP16" }).getAttribute("value")).toBe("tensorrt");
+    change("Speech recognition (ASR)", engine);
     change("Workflow + LLM · OpenRouter", "qwen/qwen3-30b-a3b-instruct-2507");
     click("Save draft");
     await waitFor(() => expect(saved).toMatchObject({
-      asrEngine: "tinyasr", phoneModel: "qwen/qwen3-30b-a3b-instruct-2507", model: "",
+      asrEngine: engine, phoneModel: "qwen/qwen3-30b-a3b-instruct-2507", model: "",
     }));
   });
 
