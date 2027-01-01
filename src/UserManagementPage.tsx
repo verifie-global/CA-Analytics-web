@@ -21,6 +21,7 @@ type Props = {
   openInvitations?: () => void;
   settings: AppSettings;
   onUnauthorized: () => void;
+  onOwnEmailChanged: (email: string) => void;
 };
 
 type Editor = {
@@ -64,7 +65,7 @@ const formatDate = (value?: string | null) => {
   </time>;
 };
 
-export function UserManagementPage({ settings, onUnauthorized, inbox=false, openInvitations }: Props) {
+export function UserManagementPage({ settings, onUnauthorized, onOwnEmailChanged, inbox=false, openInvitations }: Props) {
   const { locale, options, enumLabel, t } = useI18n();
   const { text } = groupMessages(locale);
   const admin = isCompanyAdmin(settings);
@@ -150,6 +151,10 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
   const [compose,setCompose]=useState(false);
   const canWrite = permits(settings, "users", "write");
   const currentUserId = String(settings.userId ?? "");
+  const emailChanged = admin && editor?.user != null &&
+    editor.email.trim().toLowerCase() !== editor.user.email.toLowerCase();
+  const changingOwnEmail = emailChanged && String(editor.user?.id) === currentUserId;
+  const nameRequired = editor?.mode === "create" || Boolean(editor?.user?.name.trim());
   const openEdit = (user: CompanyUser) => {
     const groupIds = memberships.get(user.id)?.map(group => group.id) ?? [];
     setError("");
@@ -167,7 +172,7 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
     if (!editor || !canWrite || saving || loading || (admin && !groups && editor.user?.role !== "Admin")) return;
     setError("");
     setSuccess("");
-    if (!editor.name.trim() || (editor.mode === "create" && !editor.email.trim())) {
+    if ((nameRequired && !editor.name.trim()) || !editor.email.trim()) {
       setError("Name and email are required.");
       return;
     }
@@ -200,9 +205,14 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
           await assignCompanyUserAgents(settings, createdId, editor.agentIds);
         }
       } else if (editor.user) {
+        const changes = emailChanged ? { ...profile, email: editor.email.trim() } : profile;
         await updateCompanyUser(settings, editor.user.id, changeGroups
-          ? { ...profile, groupIds: editor.groupIds, previousGroupIds: editor.previousGroupIds }
-          : profile);
+          ? { ...changes, groupIds: editor.groupIds, previousGroupIds: editor.previousGroupIds }
+          : changes);
+        if (changingOwnEmail) {
+          onOwnEmailChanged(editor.email.trim());
+          return;
+        }
         profileSaved = true;
         if (admin && editor.user.role === "User" &&
           selectionChanged(editor.agentIds, editor.user.assignedAgents.map(agent => agent.id))) {
@@ -213,8 +223,10 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
       setEditor(null);
       await load();
     } catch (caught) {
-      const status = (caught as { status?: number })?.status;
-      if (status !== 401 && (profileSaved || (changeGroups && status === 409))) {
+      const { status, code } = (caught ?? {}) as { status?: number; code?: string };
+      if (status === 409 && code === "email_in_use") {
+        setError(text("emailTaken"));
+      } else if (status !== 401 && (profileSaved || (changeGroups && status === 409))) {
         setEditor(null);
         await load();
         setError(text(profileSaved ? "agentSaveError" : "membershipConflict"));
@@ -399,10 +411,10 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
             <div className="ue-fields">
               <label>{t("Name")}
                 <input autoFocus autoComplete="off" value={editor.name} disabled={saving}
-                  onChange={e => setEditor({ ...editor, name: e.target.value })} required />
+                  onChange={e => setEditor({ ...editor, name: e.target.value })} required={nameRequired} />
               </label>
               <label>{t("Email")}
-                <input type="email" autoComplete="off" value={editor.email} disabled={saving || editor.mode === "edit"}
+                <input type="email" autoComplete="off" maxLength={256} value={editor.email} disabled={saving || (!admin && editor.mode === "edit")}
                   onChange={e => setEditor({ ...editor, email: e.target.value })} required />
               </label>
               <label>{t("Language")}
@@ -416,6 +428,9 @@ export function UserManagementPage({ settings, onUnauthorized, inbox=false, open
                   value={editor.password} disabled={saving} onChange={e => setEditor({ ...editor, password: e.target.value })} required />
               </label>}
             </div>
+            {emailChanged && <div className="ue-info" role="status">
+              {text(changingOwnEmail ? "ownEmailChange" : "emailChange")}
+            </div>}
             {!admin && <div className="ue-info">
               {editor.mode === "create" && text("accountOnlyHelp") + " "}{text("viewOnly")}
             </div>}

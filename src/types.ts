@@ -413,7 +413,7 @@ export type CreateCompanyUserRequest = Omit<CompanyUserInput, "groupIds"> & { pa
 export type UpdateCompanyUserRequest = Pick<
   CompanyUserInput,
   "fullName" | "preferredLocale"
-> & (
+> & { email?: string } & (
   | { groupIds: string[]; previousGroupIds: string[] }
   | { groupIds?: never; previousGroupIds?: never }
 );
