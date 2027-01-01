@@ -39,7 +39,7 @@ export function canOpenSettings(session: AppSettings) {
   // The root can be implied by one child or overridden by all of them.
   return ["smtpSettings", "smsSettings", "processingSettings.stt", "processingSettings.diarization",
     "processingSettings.redaction", "processingSettings.asrCorrection", "processingSettings.qaEvaluation",
-    "processingSettings.analysis"].some(key => permits(session, key));
+    "processingSettings.analysis", "processingSettings.presentations"].some(key => permits(session, key));
 }
 
 export function parsePermissions(value: unknown): Permissions {

@@ -189,11 +189,14 @@ export type ProcessingStageName =
   | "redaction"
   | "asrCorrection"
   | "qaEvaluation"
-  | "analysis";
+  | "analysis"
+  | "presentations";
 
 export type ProcessingRedactionEngine = "none" | "builtin" | "external" | "gliner" | "hybrid";
 
 export type ProcessingStageSettings = {
+  /** Present only for the presentation stage. The server resolves inheritance on each run. */
+  inheritsAnalysis?: boolean;
   url: string | null;
   model: string | null;
   engine: ProcessingRedactionEngine | null;

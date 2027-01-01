@@ -108,6 +108,7 @@ const labels: Record<string, readonly string[]> = {
   "processingSettings.asrCorrection": ["Transcript correction", "Վերծանման ուղղում", "Исправление расшифровки"],
   "processingSettings.qaEvaluation": ["QA evaluation model", "Որակի գնահատման մոդել", "Модель оценки качества"],
   "processingSettings.analysis": ["Analysis model", "Վերլուծության մոդել", "Модель анализа"],
+  "processingSettings.presentations": ["Presentation AI", "Ներկայացումների ԱԲ", "ИИ для презентаций"],
   "agentStudio.profile": ["Agent profile", "Գործակալի պրոֆիլ", "Профиль агента"],
   "agentStudio.messages": ["Agent messages", "Գործակալի հաղորդագրություններ", "Сообщения агента"],
   "agentStudio.phrases": ["Agent phrases", "Գործակալի արտահայտություններ", "Фразы агента"],

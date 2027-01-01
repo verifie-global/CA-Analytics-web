@@ -40,6 +40,7 @@ const stages = [
   { name: "asrCorrection", title: "ASR correction", model: true },
   { name: "qaEvaluation", title: "QA evaluation", model: true },
   { name: "analysis", title: "Satisfaction and call analysis", model: true },
+  { name: "presentations", title: "Presentation AI", model: true },
 ] as const satisfies ReadonlyArray<{
   name: ProcessingStageName;
   title: TranslationKey;
@@ -201,6 +202,7 @@ function ProcessingStageForm({
 }) {
   const { t } = useI18n();
   const id = `processing-${stage.name}`;
+  const presentations = stage.name === "presentations";
   const managedStt = stage.name === "stt" && (provider === "gcp" || provider === "vertex");
   const externalRedaction = stage.name === "redaction" && isExternalRedaction(draft, value);
   const gliner = externalRedaction && redactionEngine(draft, value) === "gliner";
@@ -209,10 +211,13 @@ function ProcessingStageForm({
     (value.defaultEngine === "gliner" || value.defaultEngine === "hybrid");
   const supportsLogin = externalRedaction || stage.name === "diarization" || (stage.name === "stt" && provider === "custom");
   const endpoint = draft.url.trim() || (batchOverride ? null : value.defaultUrl);
-  const address = supportsLogin && endpoint ? endpointAddress(endpoint) : null;
+  const clearingPresentationUrl = presentations && Boolean(value.url) && !draft.url.trim();
+  const address = (supportsLogin || presentations) && endpoint ? endpointAddress(endpoint) : null;
   const validation = batchOverride && (!endpoint || endpoint === value.defaultUrl)
     ? "Enter a separate URL for batch redaction."
-    : supportsLogin ? endpointValidation(draft, endpoint, address, gliner || hybrid) : null;
+    : presentations && draft.credentialAction === "replace" && (!endpoint || clearingPresentationUrl)
+      ? "Enter an endpoint URL before setting a presentation API key."
+      : supportsLogin || presentations ? endpointValidation(draft, endpoint, address, gliner || hybrid) : null;
   const needsLogin = draft.credentialAction === "basic" &&
     (!supportsLogin || !draft.username.trim() || !draft.password.trim());
   const showEndpoint = !managedStt && (stage.name !== "redaction" || externalRedaction);
@@ -229,9 +234,11 @@ function ProcessingStageForm({
       : value.hasApiKey
         ? "Deployment API key in use"
         : "No API key";
-  const credentialStatus = supportsLogin && value.authType === "basic"
-    ? value.apiKeyConfigured ? "Company login configured" : "Deployment login in use"
-    : supportsLogin && !value.hasApiKey ? "No authentication" : keyStatus;
+  const credentialStatus = presentations && !value.url && !value.apiKeyConfigured && !value.apiKeyDisabled
+    ? "Uses analysis authentication"
+    : supportsLogin && value.authType === "basic"
+      ? value.apiKeyConfigured ? "Company login configured" : "Deployment login in use"
+      : supportsLogin && !value.hasApiKey ? "No authentication" : keyStatus;
   const change = (next: Partial<Draft>) => onChange({ ...draft, ...next });
 
   const submit = (event: FormEvent) => {
@@ -245,10 +252,21 @@ function ProcessingStageForm({
     <form className="processing-stage" aria-labelledby={`${id}-heading`} onSubmit={submit}>
       <header className="processing-stage-heading">
         <h2 id={`${id}-heading`}>{t(stage.title)}</h2>
+        {presentations && <span className="processing-stage-provider">
+          {t(value.inheritsAnalysis ? "Using analysis settings" : "Presentation override")}
+        </span>}
         {stage.name === "stt" && provider ? (
           <span className="processing-stage-provider">{t(sttProviderLabels[provider])}</span>
         ) : null}
       </header>
+
+      {presentations && <p className="processing-stage-help">
+        {t("Applies to AI drafts and commentary, including scheduled presentations.")}
+        {!readOnly && <> {t("Change only the model ID to keep the current provider and credentials. Enter a separate endpoint to switch providers.")}</>}
+      </p>}
+      {stage.name === "analysis" && value.defaultModel && <p className="processing-stage-help">
+        {t("This model also generates dashboard summaries. The default is {{model}}.", { model: value.defaultModel })}
+      </p>}
 
       {managedStt ? (
         <p className="processing-stage-help">
@@ -294,7 +312,8 @@ function ProcessingStageForm({
                     dir="ltr"
                     spellCheck={false}
                     autoComplete="off"
-                    placeholder={batchOverride ? t("Full endpoint URL") : value.defaultUrl ?? t("Full endpoint URL")}
+                    placeholder={batchOverride ? t("Full endpoint URL") : value.defaultUrl ??
+                      t(presentations ? "Use analysis endpoint" : "Full endpoint URL")}
                     maxLength={2048}
                     disabled={locked}
                     required={missingRedactionUrl}
@@ -338,7 +357,9 @@ function ProcessingStageForm({
                   </p>
                 ) : !supportsLogin && hasChangedEndpoint && value.apiKeyConfigured && draft.credentialAction === "keep" ? (
                   <p className="processing-stage-help">
-                    {t("Changing the endpoint clears the saved API key. You can supply a replacement in the same save.")}
+                    {t(clearingPresentationUrl
+                      ? "Changing the URL or port removes the current credentials. Enter new ones if required."
+                      : "Changing the endpoint clears the saved API key. You can supply a replacement in the same save.")}
                   </p>
                 ) : null}
 
@@ -351,7 +372,7 @@ function ProcessingStageForm({
                       dir="ltr"
                       spellCheck={false}
                       autoComplete="off"
-                      placeholder={value.defaultModel ?? t("Use deployment default")}
+                      placeholder={value.defaultModel ?? t(presentations ? "Use analysis model" : "Use deployment default")}
                       maxLength={200}
                       disabled={locked}
                       onChange={(event) => change({ model: event.target.value })}
@@ -376,7 +397,7 @@ function ProcessingStageForm({
                     <option value="keep">{t("Keep current setting")}</option>
                     {supportsLogin ? <option value="basic">{t("Username and password (Basic)")}</option> : null}
                     <option value="replace">{t(supportsLogin ? "API key (Bearer)" : "Set a new API key")}</option>
-                    <option value="inherit">{t("Use deployment default")}</option>
+                    <option value="inherit">{t(presentations ? "Use inherited credentials" : "Use deployment default")}</option>
                     <option value="none">{t(supportsLogin ? "No authentication" : "Send requests without an API key")}</option>
                   </select>
                   <small id={`${id}-credential-status`}>{t(credentialStatus)}</small>
@@ -437,6 +458,10 @@ function ProcessingStageForm({
           </div>
 
           {validation ? <div className="form-message error-message" role="alert">{t(validation)}</div> : null}
+          {presentations && !value.inheritsAnalysis && draft.credentialAction === "inherit" &&
+            !draft.url.trim() && !draft.model.trim() && <p className="processing-stage-help" role="status">
+              {t("Save to remove the presentation override and use the analysis endpoint, model and credentials.")}
+            </p>}
           {state?.error && !state.conflict ? (
             <div className="form-message error-message" role="alert">{t(state.error as TranslationKey)}</div>
           ) : null}
@@ -445,6 +470,14 @@ function ProcessingStageForm({
           ) : null}
 
           {!readOnly && <div className="processing-stage-actions">
+            {presentations && !value.inheritsAnalysis && <button
+              className="secondary-button"
+              type="button"
+              disabled={locked}
+              onClick={() => change({ url: "", model: "", credentialAction: "inherit", key: "" })}
+            >
+              {t("Use analysis settings")}
+            </button>}
             <button
               className="secondary-button"
               type="button"
@@ -594,15 +627,18 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
         return;
       }
       const providerChanged = value.sttProvider !== loaded.value.sttProvider;
-      setData({
-        scope,
-        value,
-        drafts: {
-          ...loaded.drafts,
-          ...(providerChanged && value.stt ? { stt: createDraft(value.stt) } : {}),
-          [stage]: createDraft(saved),
-        },
-      });
+      const nextDrafts: Drafts = {
+        ...loaded.drafts,
+        ...(providerChanged && value.stt ? { stt: createDraft(value.stt) } : {}),
+        [stage]: createDraft(saved),
+      };
+      const presentation = nextDrafts.presentations;
+      // A pending key belongs to the endpoint shown when it was entered.
+      if (presentation?.credentialAction === "replace" && !presentation.url.trim() &&
+        loaded.value.presentations?.defaultUrl !== value.presentations?.defaultUrl) {
+        nextDrafts.presentations = { ...presentation, key: "" };
+      }
+      setData({ scope, value, drafts: nextDrafts });
       setSaveState({ scope, stage, success: true });
     } catch (error) {
       if (!isCurrent()) return;
@@ -671,7 +707,7 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
         <h1>{showPush ? notification("pushTab") : showCustom ? notification("tab") :
           showSms ? sms("tab") : showSmtp ? mail("title") : t("Processing Settings")}</h1>
         <p>{showPush ? notification("pushIntro") : showCustom ? notification("intro") :
-          showSms ? sms("intro") : showSmtp ? mail("intro") : t("Configure the endpoints, models, and credentials used to process calls.")}</p>
+          showSms ? sms("intro") : showSmtp ? mail("intro") : t("Configure the endpoints, models, and credentials for calls and presentations.")}</p>
       </header>
 
       {(canReadSms || (canRead && canReadSmtp)) &&
@@ -706,7 +742,7 @@ export function ProcessingSettingsPage({ settings, sttSettings, onUnauthorized }
 
       {processingSettings ? (
         <p className="processing-stage-help">
-          {t("Enter full endpoint URLs. Blank URL and model fields use deployment defaults.")}
+          {t("Enter full endpoint URLs. Leave URL and model fields blank to use the defaults shown.")}
         </p>
       ) : null}
 

@@ -73,6 +73,7 @@ describe("company processing settings API", () => {
       sttProvider: "openai",
       stt: { apiKey: "replacement-key" },
       analysis: { url: "", model: "", apiKeyMode: "inherit" },
+      presentations: { model: "my-presentation-model" },
     } as const;
 
     await expect(updateCompanyProcessingSettings(settings, update)).resolves.toEqual(changed);
