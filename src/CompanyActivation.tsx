@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { LocaleCode } from "./types";
 import "./companyActivation.css";
 
@@ -6,6 +6,7 @@ type Props = { token: string; baseUrl: string };
 type Preview = {
   companyName: string; fullName?: string | null; locale: string; expiresAt: string;
   agreementRequired: boolean; agreementVersion: string | null; contractVersion: number | null;
+  timeZone?: string | null; services?: string[] | null;
   partner?: string | null; plan: string | null; trialDays: number | null; audioMinutes: number | null;
 };
 type Agreement = {
@@ -17,7 +18,7 @@ export type AgreementRecord = {
   agreementAcceptedAt?: string | null;
   agreementLanguage?: LocaleCode | null;
 };
-type Result = AgreementRecord & { companyId: number; email: string; signerName?: string };
+type Result = AgreementRecord & { companyId: number; email: string; signerName?: string; receiptId?: string; agreementDigest?: string };
 
 const languages = { hy: "Հայերեն", en: "English", ru: "Русский" };
 const translate = (locale: LocaleCode) => (en: string, hy: string, ru: string) => locale === "hy" ? hy : locale === "ru" ? ru : en;
@@ -61,11 +62,35 @@ function downloadCopy(lines: string[], agreement: Agreement) {
   window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
-function AgreementReader({ preview, agreement, result }: { preview: Preview; agreement: Agreement; result?: Result }) {
+const initialDetails = { taxId: "", position: "", authority: "", registrationNumber: "", registeredAddress: "" };
+type Details = typeof initialDetails;
+function detailLabels(t: ReturnType<typeof translate>): Details {
+  return {
+    taxId: t("Company tax ID", "Ընկերության ՀՎՀՀ", "ИНН компании"),
+    position: t("Job title", "Պաշտոն", "Должность"),
+    authority: t("Basis of authority (charter or mandate)", "Լիազորության հիմք (կանոնադրություն կամ լիազորագիր)", "Основание полномочий (устав или доверенность)"),
+    registrationNumber: t("Registration number", "Գրանցման համար", "Регистрационный номер"),
+    registeredAddress: t("Registered address", "Իրավաբանական հասցե", "Юридический адрес")
+  };
+}
+
+function AgreementReader({ preview, agreement, result, details }: {
+  preview: Preview; agreement: Agreement; result?: Result; details?: Details
+}) {
+  const body = useRef<HTMLDivElement>(null);
   const locale = agreement.language;
   const t = translate(locale);
   const meta = t("Version", "Տարբերակ", "Версия") + " " + agreement.version + " · " +
     formatDate(agreement.effectiveDate, locale, true) + " · " + languages[locale];
+  const services: Record<string, string> = {
+    analytics: "Call Analytics", voice: "Voice Agents", api: "Agent Studio API", widget: "Web widget",
+    autoQa: "AutoQA", alerts: t("Alerts", "Ահազանգեր", "Оповещения"),
+    knowledge: t("Knowledge checks", "Գիտելիքի ստուգումներ", "Проверка знаний"),
+    workflows: t("Workflows", "Աշխատանքային հոսքեր", "Рабочие процессы")
+  };
+  const labels = detailLabels(t);
+  const identity = details ? (Object.keys(details) as (keyof Details)[]).filter(key => details[key].trim())
+    .map(key => labels[key] + " — " + details[key].trim()) : [];
   const order = [
     preview.companyName,
     preview.partner && !preview.plan?.toLowerCase().startsWith(preview.partner.toLowerCase()) && preview.partner,
@@ -73,17 +98,37 @@ function AgreementReader({ preview, agreement, result }: { preview: Preview; agr
     preview.contractVersion ? t("Order version", "Պատվերի տարբերակ", "Версия заказа") + " " + preview.contractVersion : null,
     preview.trialDays ? t("Free trial (days)", "Անվճար փորձաշրջան (օր)", "Пробный период (дней)") + " " + preview.trialDays : null,
     preview.audioMinutes != null ? t("Audio minutes", "Ձայնանյութի րոպեներ", "Минуты аудио") + " " + preview.audioMinutes : null,
+    preview.timeZone,
+    preview.services?.map(code => services[code]).filter(Boolean).join(", "),
     preview.trialDays ? t("No charge or automatic paid conversion", "Առանց վճարի և վճարովի ավտոմատ անցման", "Без оплаты и автоматического перехода на платный тариф")
       : t("Activation creates no charge", "Ակտիվացումն անվճար է", "Активация бесплатна")
   ].filter(Boolean).join(" · ");
+  const scope = !details ? [] : [
+    preview.trialDays
+      ? t("This PBX trial starts on acceptance. The minutes cover the entire trial. No add-ons are included.",
+          "PBX փորձաշրջանը սկսվում է ընդունման օրը։ Րոպեները ամբողջ փորձաշրջանի համար են։ Հավելումներ ներառված չեն։",
+          "Пробный период АТС начинается при акцепте. Минуты даны на весь срок. Дополнительные услуги не включены.")
+      : preview.plan
+        ? t("Your assigned subscription keeps its separately agreed terms.",
+            "Ձեր բաժանորդագրության առանձին համաձայնեցված պայմանները պահպանվում են։",
+            "Ранее согласованные условия вашей подписки сохраняются.")
+        : t("This invitation opens an account only. No plan or trial starts.",
+            "Այս հրավերով ստեղծվում է միայն հաշիվ։ Փաթեթ կամ փորձաշրջան չի ակտիվացվում։",
+            "Приглашение открывает только учётную запись. Тариф и пробный период не активируются."),
+    t("No payment, overage or renewal is authorised. Complete Annex 3 before using real personal data.",
+      "Վճարում, գերածախս կամ երկարաձգում չի հաստատվում։ Մինչև իրական անձնական տվյալներ օգտագործելը լրացրեք Հավելված 3-ը։",
+      "Оплата, превышение лимита и продление не разрешаются. До использования реальных персональных данных оформите Приложение 3.")
+  ];
   const terms = [
-    agreement.title, meta, order,
+    agreement.title, meta, order, ...scope, ...identity,
     ...agreement.sections.flatMap(section => [section.heading, ...section.paragraphs]),
     agreement.acceptance
   ];
   const signature = result?.agreementAcceptedAt
     ? [[result.signerName, result.email, "ID " + result.companyId].filter(Boolean).join(" · "),
-        t("Accepted", "Ընդունված է", "Принято") + " " + result.agreementAcceptedAt]
+        t("Accepted", "Ընդունված է", "Принято") + " " + result.agreementAcceptedAt,
+        ...(result.receiptId ? [t("Receipt", "Ստացական", "Квитанция") + " " + result.receiptId] : []),
+        ...(result.agreementDigest ? ["SHA-256 " + result.agreementDigest] : [])]
     : [];
   return <article className="company-document" aria-labelledby="agreement-title">
     <header>
@@ -99,9 +144,22 @@ function AgreementReader({ preview, agreement, result }: { preview: Preview; agr
           {t("Print", "Տպել", "Печать")}
         </button>
       </div>
+      {details && <select className="company-jump" value="" aria-label={t("Go to section", "Անցնել բաժնին", "Перейти к разделу")}
+        onChange={event => {
+          const region = body.current;
+          if (!region || !event.target.value) return;
+          const target = region.querySelectorAll("h3")[Number(event.target.value)];
+          region.scrollTop = target ? region.scrollTop + target.getBoundingClientRect().top - region.getBoundingClientRect().top - 12 : 0;
+          region.focus({preventScroll: true});
+        }}>
+        <option value="" disabled>{t("Sections and annexes", "Բաժիններ և հավելվածներ", "Разделы и приложения")}</option>
+        <option value="-1">{t("Your order", "Ձեր պատվերը", "Ваш заказ")}</option>
+        {agreement.sections.map((section, i) => <option key={i} value={i}>{section.heading}</option>)}
+      </select>}
     </header>
-    <div className="company-terms" role="region" tabIndex={0} aria-labelledby="agreement-title">
-      <p className="company-order">{order}</p>
+    <div ref={body} className="company-terms" role="region" tabIndex={0} aria-labelledby="agreement-title">
+      <p className="company-order">{[order, ...scope].join("\n")}</p>
+      {identity.length > 0 && <p className="company-identity">{identity.join("\n")}</p>}
       {agreement.sections.map((section, i) => <section key={i}>
         <h3>{section.heading}</h3>
         {section.paragraphs.map((text, j) => <p key={j}>{text}</p>)}
@@ -118,9 +176,9 @@ function validAgreement(data: Agreement, preview: Preview, locale: LocaleCode) {
   return data.version === preview.agreementVersion && data.language === locale &&
     typeof data.title === "string" && !!data.title.trim() && typeof data.acceptance === "string" &&
     !!data.acceptance.trim() && Number.isFinite(Date.parse(data.effectiveDate)) &&
-    Array.isArray(data.sections) && data.sections.length > 0 &&
-    data.sections.every(section => typeof section.heading === "string" && Array.isArray(section.paragraphs) &&
-      section.paragraphs.length && section.paragraphs.every(line => typeof line === "string"));
+    Array.isArray(data.sections) && data.sections.length > 0 && (data.version !== "2.0" || data.sections.length === 16) &&
+    data.sections.every(section => typeof section.heading === "string" && !!section.heading.trim() && Array.isArray(section.paragraphs) &&
+      section.paragraphs.length && section.paragraphs.every(line => typeof line === "string" && !!line.trim()));
 }
 
 export function InvitationPage(props: Props) {
@@ -141,7 +199,11 @@ function Activation({ token, baseUrl }: Props) {
   const locale = preference ?? localeCode(preview?.locale || navigator.language);
   const t = translate(locale);
   const required = preview?.agreementRequired;
-  const eligible = !!preview && (!required || (!!agreement && accepted && agreement.language === locale));
+  const v2 = required && preview.agreementVersion === "2.0";
+  const [details, setDetails] = useState(initialDetails);
+  const labels = detailLabels(t);
+  const detailsValid = !v2 || (/[\p{L}\p{N}]/u.test(details.taxId) && !!details.position.trim() && !!details.authority.trim());
+  const eligible = detailsValid && !!preview && (!required || (!!agreement && accepted && agreement.language === locale));
 
   useEffect(() => {
     window.history.replaceState(null, "", window.location.pathname);
@@ -168,6 +230,16 @@ function Activation({ token, baseUrl }: Props) {
     return () => control.abort();
   }, [api, preview, locale]);
 
+  function detailInput(key: keyof Details, optional = false) {
+    return <label>{labels[key]}
+      <input name={key} required={!optional} disabled={busy} maxLength={key === "taxId" ? 40 : 200}
+        value={details[key]} onChange={event => {
+          setAccepted(false);
+          setDetails({ ...details, [key]: event.target.value });
+        }}/>
+    </label>;
+  }
+
   function refresh(reason = "") {
     setPreview(undefined);
     setAgreement(undefined);
@@ -191,7 +263,12 @@ function Activation({ token, baseUrl }: Props) {
         token, password: form.get("password"), fullName: fullName || undefined,
         ...(required && agreement ? {
           agreementAccepted: true, agreementVersion: agreement.version, agreementLanguage: agreement.language,
-          companyName: preview.companyName, contractVersion: preview.contractVersion
+          companyName: preview.companyName, contractVersion: preview.contractVersion,
+          ...(v2 ? {
+            taxId: details.taxId.trim(), position: details.position.trim(), authority: details.authority.trim(),
+            registrationNumber: details.registrationNumber.trim() || undefined,
+            registeredAddress: details.registeredAddress.trim() || undefined
+          } : {})
         } : {})
       });
       setResult({ ...response, signerName: fullName });
@@ -210,6 +287,7 @@ function Activation({ token, baseUrl }: Props) {
     mismatch: t("Passwords do not match.", "Գաղտնաբառերը չեն համընկնում։", "Пароли не совпадают."),
     details: t("Check your name and password.", "Ստուգեք անունն ու գաղտնաբառը։", "Проверьте имя и пароль."),
     agreement: t("The agreement could not be loaded. Try again.", "Չհաջողվեց բեռնել պայմանագիրը։ Կրկին փորձեք։", "Не удалось загрузить договор. Повторите попытку."),
+    representative_required: t("Check your company tax ID, title and authority.", "Ստուգեք ՀՎՀՀ-ն, պաշտոնն ու լիազորության հիմքը։", "Проверьте ИНН, должность и основание полномочий."),
     agreement_required: t("You must accept the agreement to activate your company.", "Ընկերությունն ակտիվացնելու համար ընդունեք պայմանագիրը։", "Для активации компании примите договор."),
     agreement_changed: t("The terms or company details changed. Review them again before accepting.", "Պայմանները կամ ընկերության տվյալները փոխվել են։ Կրկին ծանոթացեք դրանց նախքան ընդունելը։", "Условия или данные компании изменились. Ознакомьтесь с ними ещё раз."),
     activation_pending: t("Your company administrator must activate the company first.", "Նախ ադմինիստրատորը պետք է ակտիվացնի ընկերությունը։", "Сначала администратор должен активировать компанию.")
@@ -251,8 +329,17 @@ function Activation({ token, baseUrl }: Props) {
             <a className="company-sign-in" href={"/?signIn=" + result.companyId}>{t("Sign in", "Մուտք", "Войти")} →</a>
           </> : <>
             <label>{required ? name : t("Full name (optional)", "Անուն և ազգանուն (ըստ ցանկության)", "Имя и фамилия (необязательно)")}
-              <input name="fullName" defaultValue={preview.fullName ?? ""} required={required} maxLength={200} autoComplete="name" disabled={busy}/>
+              <input name="fullName" onChange={() => setAccepted(false)} defaultValue={preview.fullName ?? ""} required={required} maxLength={200} autoComplete="name" disabled={busy}/>
             </label>
+            {v2 && <>
+              <div className="company-representative">{detailInput("taxId")}{detailInput("position")}</div>
+              {detailInput("authority")}
+              <details className="company-optional">
+                <summary>{t("Registration details, if applicable", "Գրանցման տվյալներ՝ ըստ անհրաժեշտության", "Регистрационные данные при наличии")}</summary>
+                {detailInput("registrationNumber", true)}
+                {detailInput("registeredAddress", true)}
+              </details>
+            </>}
             <label>{t("New password · 12+ characters", "Նոր գաղտնաբառ · առնվազն 12 նիշ", "Новый пароль · от 12 символов")}
               <input type="password" name="password" required minLength={12} maxLength={256} autoComplete="new-password" disabled={busy}/>
             </label>
@@ -261,10 +348,15 @@ function Activation({ token, baseUrl }: Props) {
             </label>
           </>}
         </div>
-        {required && (agreement ? <AgreementReader key={locale} preview={preview} agreement={agreement} result={result}/>
+        {required && (agreement ? <AgreementReader key={locale} preview={preview} agreement={agreement} result={result} details={v2 ? details : undefined}/>
           : !loadError && <p className="company-document" role="status">{loading}</p>)}
         {!result && <div className="company-confirm">
           {error && <p role="alert">{messages[error] ?? fallback}</p>}
+          {v2 && agreement && <small className="company-evidence">
+            {t("We record your details, invitation email, IP address, acceptance time and document version as evidence. Save your copy after activation.",
+              "Որպես հաստատման ապացույց պահպանում ենք ձեր տվյալները, հրավերի էլ. հասցեն, IP հասցեն, ժամը և փաստաթղթի խմբագրությունը։ Ակտիվացումից հետո պահպանեք ձեր օրինակը։",
+              "Для подтверждения акцепта мы сохраняем ваши данные, адрес приглашения, IP-адрес, время и версию документа. Сохраните копию после активации.")}
+          </small>}
           {required && agreement && <label className="company-check">
             <input type="checkbox" name="agreementAccepted" checked={accepted} required disabled={busy}
               onChange={event => setAccepted(event.target.checked)}/>

@@ -135,7 +135,18 @@
   .company-terms { max-height: 46dvh; }
   .company-card .company-document-tools button { font-size: .78rem; }
 }
+.company-activation .company-jump { width: 100%; min-width: 0; min-height: 36px; font-size: .85rem; margin-top: .45rem; }
+.company-representative { display: grid; gap: .8rem; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+.company-optional summary { color: var(--blue-ink); font-size: .86rem; cursor: pointer; }
+.company-optional label { margin-top: .7rem; }
+.company-evidence { color: var(--ink-soft); line-height: 1.45; }
+.company-fields, .company-fields label, .company-terms { overflow-wrap: anywhere; min-width: 0; }
+.company-card .company-fields input { min-width: 0; width: 100%; }
+@media screen and (max-width: 490px) {
+  .company-representative { grid-template-columns: 1fr; }
+}
 @media print {
+  .company-activation .company-jump { display: none; }
   .company-activation .company-top, .company-activation .company-fields,
   .company-activation .company-confirm, .company-activation .company-document-tools,
   .company-activation .company-retry { display: none; }
