@@ -10,12 +10,15 @@ import type { Day, Layouts, Metric, Report, Scope, Tile } from "./dashboardModel
 import { DashboardSurveys } from "./DashboardSurveys";
 import { DashboardWidgetTitle } from "./DashboardWidgetTitle";
 import { dashboardText } from "./dashboardText";
+import { presentationText } from "./presentationText";
+import type { PresentationSource } from "./presentationModel";
 import { DashboardInsights } from "./DashboardInsights";
 import { DashboardChart, ChartBuilder } from "./DashboardChart";
 import { DashboardOperations, GoalStrip, sharedId, useOperations } from "./DashboardOperations";
 import "./dashboard.css";
 
 type Props={settings:AppSettings; onUnauthorized:()=>void; onExplore:(filters:Partial<CallFilters>)=>void; onChurn:()=>void;
+  onPresentation?:(source:PresentationSource)=>void;
   onSurveyAnalytics?:(from:string,to:string)=>void};
 type Risk={high:number; limited:boolean; scannedCalls:number};
 type Translate=ReturnType<typeof dashboardText>;
@@ -106,7 +109,7 @@ function Chart({current,previous,metric,style,open,t,fmt}:{current:Day[];previou
   </>;
 }
 
-export function DashboardPage({settings,onUnauthorized,onExplore,onChurn,onSurveyAnalytics}:Props){
+export function DashboardPage({settings,onUnauthorized,onExplore,onChurn,onSurveyAnalytics,onPresentation}:Props){
   const {locale,formatNumber}=useI18n(), t=dashboardText(locale);
   const fmt:Format=n=>n==null?"—":formatNumber(n,{maximumFractionDigits:1});
   const endpoint="/api/companies/"+encodeURIComponent(settings.companyId);
@@ -433,6 +436,11 @@ export function DashboardPage({settings,onUnauthorized,onExplore,onChurn,onSurve
 
       </div>
       <div className="db-controls">
+        {onPresentation&&!editing&&<button type="button" className="secondary-button small-button"
+          disabled={busy||!data||!valid} onClick={()=>{
+            rememberView();
+            onPresentation({name:title,tiles:viewTiles,scope});
+          }}>{presentationText(locale)("createPresentation")}</button>}
         {canBuild&&!sharedView&&<button className="secondary-button small-button" aria-expanded={building}
           disabled={!loaded||busy||!data} onClick={()=>setBuilding(!building)}>{t("createChart")}</button>}
         <button className="secondary-button small-button" onClick={()=>setRev(rev+1)} disabled={!valid||result?.key!==key}>{t("refresh")}</button>

@@ -2,6 +2,8 @@ import { PlatformPage, InvitationPage, usePlatformAccess, endPlatformSession, pl
 import { CustomerBilling, billingTitle, billingHelp } from "./Billing";
 import { useProducts, ProductNotice, noAddOns } from "./Subscriptions";
 import { DashboardPage } from "./DashboardPage";
+import type { PresentationSource } from "./presentationModel";
+import { presentationText } from "./presentationText";
 import { AlertsPage } from "./AlertsPage";
 import { SurveysPage } from "./SurveysPage";
 import { surveyMessages } from "./surveyMessages";
@@ -113,6 +115,7 @@ import type {
 } from "./types";
 
 const AgentStudioPage = lazy(() => import("./AgentStudioPage").then(module => ({ default: module.AgentStudioPage })));
+const PresentationsPage = lazy(() => import("./PresentationsPage"));
 const STORAGE_KEY = "ca-analytics-settings";
 const SHOW_DEMO_CALL_MENU = false;
 const alertFromUrl = () => Number(new URLSearchParams(window.location.search).get("alertId")) || undefined;
@@ -126,6 +129,7 @@ export type AppRoute =
   | "overview"
   | "agent-studio"
   | "reports"
+  | "presentations"
   | "qa-profile"
   | "workflow-automations"
   | "user-management"
@@ -533,6 +537,7 @@ export const getRouteFromPath = (pathName: string, hash = ""): AppRoute => {
     return "workflow-automations";
   }
 
+  if (pathName === "/reports/presentations" || pathName === "/reports/presentations/") return "presentations";
   if (pathName === "/reports") {
     return "reports";
   }
@@ -1818,6 +1823,10 @@ function App() {
   const read = (key: string) => permits(settings, key);
   const write = (key: string) => permits(settings, key, "write");
   const canSeeCalls = read("calls");
+  const [presentationSource, setPresentationSource] = useState<PresentationSource>();
+  useEffect(() => {
+    if (currentRoute !== "presentations" || !isAuthorized) setPresentationSource(undefined);
+  }, [currentRoute, isAuthorized]);
   const canReviewKnowledge = canSeeCalls && read("knowledgeChecks");
   const canOpenKnowledge = canReviewKnowledge || read("knowledgeBase");
   const canSeeDetails = canSeeCalls && read("calls.details");
@@ -1853,6 +1862,7 @@ function App() {
   const alertMarkers = useAlertMarkers(settings, isAuthorized && canSeeAlerts && currentRoute === "dashboard",
     calls.map(c => c.conversationId), alertRevision);
   const routeAllowed: Record<AppRoute, boolean> = {
+    presentations: canSeeCalls && read("reports") && !!settings.userId && !settings.apiToken,
     billing: canViewBilling,
     platform: !!platformAccess,
     alerts: canSeeAlerts,
@@ -1948,6 +1958,7 @@ function App() {
       route === "billing" ? "/billing" :
       route === "platform" ? "/admin/platform" :
       route === "overview" ? "/dashboard" :
+      route === "presentations" ? "/reports/presentations" :
       route === "dashboard" ? "/calls" :
       route === "alerts" ? "/alerts" :
       route === "surveys" ? "/surveys" :
@@ -2555,7 +2566,8 @@ function App() {
       setNeedCode(false);
       setLoginPassword("");
       setIsAuthorized(true);
-      if (permits(authorizedSettings, "calls")) changeRoute("overview", !!inviteCompanyId);
+      // Keep an emailed presentation link through sign-in. The server rechecks this user's scope.
+      if (permits(authorizedSettings, "calls") && currentRoute !== "presentations") changeRoute("overview", !!inviteCompanyId);
       else if (inviteCompanyId) window.history.replaceState({}, "", "/");
       setStatusMessage(
         authorizedSettings.companyName
@@ -3426,8 +3438,10 @@ function App() {
     setUploadValidationMessage("");
     setUploadErrorMessage("");
     alertSeek.current = null;
-    window.history.replaceState({}, "", "/");
-    setCurrentRoute("dashboard");
+    if (currentRoute !== "presentations") {
+      window.history.replaceState({}, "", "/");
+      setCurrentRoute("dashboard");
+    }
     setErrorMessage("Your session expired. Please sign in again.");
     setStatusMessage("Authorization required.");
     setUploadState(createCallUploadDraft(generateConversationId()));
@@ -3866,7 +3880,7 @@ function App() {
     {
       key: "reports",
       label: "Reports",
-      active: currentRoute === "reports",
+      active: currentRoute === "reports" || currentRoute === "presentations",
       onClick: () => navigateTo("reports"),
     },
     ...(canManageStudio ? [{
@@ -4176,6 +4190,10 @@ function App() {
         ) : currentRoute === "overview" ? (
           <DashboardPage key={JSON.stringify([settings.baseUrl, settings.companyId, settings.userId, settings.permissions, modules])}
             settings={settings} onUnauthorized={handleUnauthorizedSession}
+            onPresentation={routeAllowed.presentations ? source => {
+              setPresentationSource(source);
+              navigateTo("presentations");
+            } : undefined}
             onSurveyAnalytics={(from, to) => {
               const query = new URLSearchParams({ tab: "analytics", from, to });
               window.history.pushState({}, "", "/surveys?" + query);
@@ -4293,12 +4311,23 @@ function App() {
               onChange={() => setAlertRevision(v => v + 1)} />
         ) : currentRoute === "workflow-automations" ? (
           <WorkflowAutomationsPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
-        ) : currentRoute === "reports" ? (
-          <CallSummaryReportPage
-            settings={settings}
-            onUnauthorized={handleUnauthorizedSession}
-            qaScoreMaximum={activeQaScoreMaximum}
-          />
+        ) : currentRoute === "reports" || currentRoute === "presentations" ? (
+          <div className="report-page">
+            {routeAllowed.presentations && <nav className="management-tabs" data-i18n-skip aria-label={t("Reports")}>
+              <button type="button" aria-pressed={currentRoute === "reports"} onClick={() => navigateTo("reports")}>{t("Call summary")}</button>
+              <button type="button" aria-pressed={currentRoute === "presentations"} onClick={() => navigateTo("presentations")}>
+                {presentationText(locale)("presentations")}
+              </button>
+            </nav>}
+            {currentRoute === "reports" ? <CallSummaryReportPage
+              settings={settings}
+              onUnauthorized={handleUnauthorizedSession}
+              qaScoreMaximum={activeQaScoreMaximum}
+            /> : <Suspense fallback={<PageLoader label={t("Loading...")} />}>
+              <PresentationsPage key={JSON.stringify([settings.baseUrl, settings.companyId, settings.userId, settings.permissions, modules])}
+                settings={settings} onUnauthorized={handleUnauthorizedSession} source={presentationSource}/>
+            </Suspense>}
+          </div>
         ) : currentRoute === "dashboard" ? (
           <section className="panel">
             <div className="section-heading">
