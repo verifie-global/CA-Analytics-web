@@ -1,4 +1,7 @@
 import { dashboardText } from "./dashboardText";
+import { analyticsViewMessages } from "./surveyAnalyticsViewMessages";
+import { collectionMessages } from "./surveyCollectionMessages";
+import type { LocaleCode } from "./types";
 
 const text:Record<string,[string,string,string]> = {
   presentations:["Presentations","Ներկայացումներ","Презентации"],
@@ -35,6 +38,17 @@ const text:Record<string,[string,string,string]> = {
   departmentFilter:["Department","Բաժին","Отдел"],
   addSlide:["Add slide","Ավելացնել սլայդ","Добавить слайд"],
   slides:["Slides","Սլայդներ","Слайды"],
+  singleSlide:["Slide","Սլայդ","Слайд"],
+  surveyPlanExample:[
+    "Compare last month’s CSAT, response rate and NPS with the month before. Add a short summary.",
+    "Համեմատիր անցած ամսվա CSAT-ը, պատասխանների տոկոսը և NPS-ը նախորդ ամսվա հետ։ Ավելացրու կարճ ամփոփում։",
+    "Сравни CSAT, долю ответов и NPS за прошлый месяц с предыдущим месяцем. Добавь краткий вывод.",
+  ],
+  responseRateHelp:[
+    "Response rate is the percentage of issued links that received a response.",
+    "Պատասխանների տոկոսը ցույց է տալիս, թե ստեղծված հղումների քանի տոկոսով է պատասխան ստացվել։",
+    "Доля ответов показывает, по какому проценту созданных ссылок получен ответ.",
+  ],
   slideTitle:["Slide title","Սլայդի վերնագիր","Заголовок слайда"],
   commentary:["Supervisor comment","Ղեկավարի մեկնաբանություն","Комментарий руководителя"],
   ai:["Generate AI commentary on each run","Յուրաքանչյուր անգամ ստեղծել AI մեկնաբանություն","Создавать комментарий ИИ при каждом запуске"],
@@ -85,6 +99,7 @@ const text:Record<string,[string,string,string]> = {
   conflictDeck:["This item changed. Refresh and try again.","Տվյալները փոխվել են։ Թարմացրեք և կրկին փորձեք։","Данные изменились. Обновите и повторите попытку."],
   missingTitle:["Enter a name and include at least one slide. Each slide needs a title.","Նշեք անուն և ավելացրեք առնվազն մեկ վերնագրված սլայդ։","Добавьте название и хотя бы один слайд. Каждый слайд должен иметь заголовок."],
   forbiddenSlide:["Remove slides or metrics you no longer have access to.","Հեռացրեք անհասանելի սլայդներն ու ցուցանիշները։","Уберите недоступные слайды или показатели."],
+  invalidSurveyMetrics:["Choose at least one survey metric without duplicates.","Ընտրեք հարցման առնվազն մեկ ցուցանիշ՝ առանց կրկնությունների։","Выберите хотя бы один показатель опроса без повторов."],
   relativeRequired:["Choose a rolling period to schedule this presentation.","Պլանավորելու համար ընտրեք փոփոխվող ժամանակահատված։","Для запуска по расписанию выберите относительный период."],
   scheduleMissing:["Choose a time and time zone.","Ընտրեք ժամը և ժամային գոտին։","Укажите время и часовой пояс."],
   noHistory:["Generated presentations will appear here.","Ստեղծված ներկայացումները կցուցադրվեն այստեղ։","Здесь появятся готовые презентации."],
@@ -97,8 +112,15 @@ const text:Record<string,[string,string,string]> = {
   failedRun:["Failed","Ձախողվել է","Ошибка"],
   scheduled:["Scheduled","Պլանավորված է","Запланировано"],
 };
-export const presentationText=(locale:string)=>{
+export const presentationText=(locale:LocaleCode)=>{
   const fallback=dashboardText(locale);
-  return (key:string)=>text[key]?.[locale==="hy"?1:locale==="ru"?2:0]??fallback(key);
+  const collection=collectionMessages(locale);
+  const analytics=analyticsViewMessages(locale);
+  const survey:Record<string,string>={
+    surveys:fallback("surveyAnalytics"),issued:collection("issued"),submitted:collection("responses"),
+    responseRate:analytics("responseRate"),csat:"CSAT",nps:"NPS",ces:"CES",
+    surveyDefinitions:analytics("definitions"),surveyDates:analytics("trendHint"),surveyScores:collection("metricHelp"),
+  };
+  return (key:string)=>survey[key]??text[key]?.[locale==="hy"?1:locale==="ru"?2:0]??fallback(key);
 };
 export type Translate=ReturnType<typeof presentationText>;

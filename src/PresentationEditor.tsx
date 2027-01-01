@@ -77,7 +77,8 @@ export function PresentationEditor({initial,t,settings,locale,library,api,start,
     {permits(settings,"ask")&&<details className="report-card dp-ai" open={!spec.slides.length||undefined}>
       <summary>✧ {t("plan")}</summary>
       <div className="dp-row">
-        <label>{t("describe")}<textarea rows={2} maxLength={1000} value={prompt} placeholder={t("planExample")} onChange={e=>setPrompt(e.target.value)}/></label>
+        <label>{t("describe")}<textarea rows={2} maxLength={1000} value={prompt}
+          placeholder={t(slide?.kind==="surveys"?"surveyPlanExample":"planExample")} onChange={e=>setPrompt(e.target.value)}/></label>
         <button type="button" className="small-button" disabled={!prompt.trim()} onClick={plan}>{t("plan")}</button>
       </div>
       <span>{t("chartHelp")}</span>
@@ -96,7 +97,7 @@ export function PresentationEditor({initial,t,settings,locale,library,api,start,
     </div>
     <DeliveryFields {...{spec,change,library,t,locale}}/>
     <div className="dp-row dp-between dp-actions">
-      <span role="status">{error?t(error):spec.name+" · "+spec.slides.length+" "+t("slides").toLowerCase()}</span>
+      <span role="status">{error?t(error):spec.name+" · "+spec.slides.length+" "+t(spec.slides.length===1?"singleSlide":"slides").toLowerCase()}</span>
       <div className="dp-row">
         <button type="button" disabled={!!error} className="secondary-button" onClick={()=>start(async()=>{
           setPreview(await api.preview(spec));

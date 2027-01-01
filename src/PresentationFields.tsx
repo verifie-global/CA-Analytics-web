@@ -1,7 +1,7 @@
 import { useId } from "react";
 import type { AppSettings, LocaleCode } from "./types";
 import type { Library, PresentationSpec, Schedule, SlideKind, SlideSpec } from "./presentationModel";
-import { availableMetrics, changePeriod, moveSlide, newSlide } from "./presentationModel";
+import { availableMetrics, changePeriod, hasCallSlides, moveSlide, newSlide, surveyMetrics } from "./presentationModel";
 import { presentationText } from "./presentationText";
 import type { Translate } from "./presentationText";
 import { permits } from "./permissions";
@@ -10,6 +10,7 @@ type SetSpec=(spec:PresentationSpec)=>void;
 type Fields={spec:PresentationSpec; change:SetSpec; t:Translate};
 const periods=["yesterday","lastWeek","lastMonth","last7","last30","custom"] as const;
 export function DeckFields({spec,change,t}:Fields) {
+  const surveys=spec.slides.some(s=>s.kind==="surveys");
   function translate(language:LocaleCode) {
     const old=presentationText(spec.language), next=presentationText(language);
     const slides=spec.slides.map(s=>s.title===old(s.kind)?{...s,title:next(s.kind)}:s);
@@ -22,9 +23,12 @@ export function DeckFields({spec,change,t}:Fields) {
         {periods.map(p=><option key={p} value={p}>{t(p)}</option>)}</select></label>
       {spec.period==="custom" && (["from","to"] as const).map(key=><label key={key}>{t(key)}
         <input type="date" value={spec[key]} onChange={e=>change({...spec,[key]:e.target.value})}/></label>)}
-      <label>{t("departmentFilter")}<input maxLength={128} value={spec.department} placeholder={t("allDept")} onChange={e=>change({...spec,department:e.target.value})}/></label>
-      <label>{t("agentFilter")}<input maxLength={256} value={spec.agent} placeholder={t("allAgent")} onChange={e=>change({...spec,agent:e.target.value})}/></label>
+      {(!surveys||hasCallSlides(spec))&&<>
+        <label>{t("departmentFilter")}<input maxLength={128} value={spec.department} placeholder={t("allDept")} onChange={e=>change({...spec,department:e.target.value})}/></label>
+        <label>{t("agentFilter")}<input maxLength={256} value={spec.agent} placeholder={t("allAgent")} onChange={e=>change({...spec,agent:e.target.value})}/></label>
+      </>}
     </div>
+    {surveys&&<div className="dp-info"><strong>{t("surveyScope")}</strong> · <span>{t("surveyAll")}</span></div>}
     <div className="dp-row dp-between">
       <label className="dp-check"><input type="checkbox" checked={spec.compare} onChange={e=>change({...spec,compare:e.target.checked})}/>{t("compare")}</label>
       <span>{t("timeZone")} · {spec.schedule.timeZone}</span>
@@ -119,20 +123,27 @@ export function SlideList({spec,change,t,index,select,kinds}:Fields&{index:numbe
 }
 
 export function SlideFields({slide,update,settings,t}:{slide:SlideSpec;update:(patch:Partial<SlideSpec>)=>void;settings:AppSettings;t:Translate}) {
-  const metrics=availableMetrics(settings);
+  const survey=slide.kind==="surveys";
+  const metrics=survey?surveyMetrics:availableMetrics(settings);
+  const limit=survey?surveyMetrics.length:4;
   const hasAi=permits(settings,"ask");
   return <div className="dp-stack">
     <label>{t("slideTitle")}<input maxLength={80} value={slide.title} onChange={e=>update({title:e.target.value})}/></label>
-    {slide.kind==="overview" && <div>
-      <strong>{t("metrics")} · {slide.metrics.length} / 4</strong>
+    {(slide.kind==="overview" || survey) && <div>
+      <strong>{t("metrics")} · {slide.metrics.length} / {limit}</strong>
       <div className="dp-grid dp-metrics">
       {metrics.map(metric=><label key={metric} className="dp-check">
         <input type="checkbox" checked={slide.metrics.includes(metric)}
-          disabled={slide.metrics.includes(metric)?slide.metrics.length===1:slide.metrics.length>=4}
+          disabled={slide.metrics.includes(metric)?slide.metrics.length===1:slide.metrics.length>=limit}
           onChange={e=>update({metrics:e.target.checked?[...slide.metrics,metric]:slide.metrics.filter(m=>m!==metric)})}/>{t(metric)}
       </label>)}
       </div>
     </div>}
+    {survey&&<details>
+      <summary>{t("surveyDefinitions")}</summary>
+      <p>{t("surveyDates")} {t("responseRateHelp")}</p>
+      <p>{t("surveyScores")}</p>
+    </details>}
     {slide.kind==="trend" && <label>{t("metric")}<select value={slide.metrics[0]} onChange={e=>update({metrics:[e.target.value as typeof metrics[number]]})}>
       {metrics.map(m=><option key={m} value={m}>{t(m)}</option>)}
     </select></label>}
