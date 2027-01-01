@@ -4218,7 +4218,14 @@ function App() {
             users={routeAllowed["user-management"]} groups={routeAllowed["access-groups"]}>
             {currentRoute === "access-groups"
               ? <AccessGroupsPage settings={settings} onUnauthorized={handleUnauthorizedSession} />
-              : <UserManagementPage inbox={currentRoute === "invitations"} openInvitations={()=>navigateTo("invitations")} settings={settings} onUnauthorized={handleUnauthorizedSession} />}
+              : <UserManagementPage inbox={currentRoute === "invitations"} openInvitations={()=>navigateTo("invitations")}
+                  settings={settings} onUnauthorized={handleUnauthorizedSession} onOwnEmailChanged={email => {
+                    logOut();
+                    setSettings({ ...defaultSettings, companyId: settings.companyId, baseUrl: settings.baseUrl });
+                    setAuthMode("user");
+                    setLoginEmail(email);
+                    setStatusMessage(groupMessages(locale).text("emailSaved"));
+                  }} />}
           </UserManagementTabs>
         ) : currentRoute === "dataset-studio" ? (
           hasDatasetStudioAccess && datasetAccess.workspace ? <DatasetStudioPage

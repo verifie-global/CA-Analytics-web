@@ -35,6 +35,26 @@ const messages = {
     "Չհաջողվեց բեռնել մուտքի խմբերը։ Մինչև մուտքի իրավունք տալը թարմացրեք ցուցակը։",
     "Не удалось загрузить группы доступа. Обновите список перед назначением прав.",
   ],
+  emailChange: [
+    "Saving will sign this user out. They can sign in with the new email and their current password.",
+    "Պահպանելուց հետո օգտատերը դուրս կգա համակարգից։ Նա կարող է մուտք գործել նոր էլ․ հասցեով և գործող գաղտնաբառով։",
+    "После сохранения сеансы пользователя завершатся. Для входа понадобятся новая почта и текущий пароль.",
+  ],
+  ownEmailChange: [
+    "Saving will sign you out. Sign back in with your new email and current password.",
+    "Պահպանելուց հետո դուք դուրս կգաք համակարգից։ Կրկին մուտք գործեք նոր էլ․ հասցեով և գործող գաղտնաբառով։",
+    "После сохранения вы выйдете из системы. Войдите с новой почтой и текущим паролем.",
+  ],
+  emailSaved: [
+    "Email updated. Sign in with your new email and current password.",
+    "Էլ․ հասցեն թարմացվել է։ Մուտք գործեք նոր էլ․ հասցեով և գործող գաղտնաբառով։",
+    "Почта изменена. Войдите с новой почтой и текущим паролем.",
+  ],
+  emailTaken: [
+    "A user or pending invitation already uses this email in this company.",
+    "Այս ընկերությունում այս էլ․ հասցեով արդեն կա օգտատեր կամ սպասող հրավեր։",
+    "В этой компании уже есть пользователь или активное приглашение с этой почтой.",
+  ],
   membershipConflict: [
     "Group membership changed. Reload the groups and review the current selection before saving.",
     "Խմբերի անդամակցությունը փոխվել է։ Թարմացրեք խմբերը և ստուգեք ընտրությունը նախքան պահպանելը։",
