@@ -23,6 +23,17 @@ const jsonResponse = (body: unknown, status = 200) =>
 afterEach(() => vi.unstubAllGlobals());
 
 describe("company STT settings", () => {
+  it("round trips the custom engine and decoder", async () => {
+    const body = { provider: "custom", model: null, defaultLanguage: "auto", enableAudioEnhancement: true,
+      engine: "tensorrt", decoder: "beam4_nlm" } as const;
+    const fetchMock = vi.fn(async () => jsonResponse({ companyId: 7, ...body }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(saveCompanySttSettings(settings, body)).resolves.toEqual({ companyId: 7, ...body });
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual(body);
+    await expect(fetchCompanySttSettings(settings)).resolves.toEqual({ companyId: 7, ...body });
+  });
+
   it("loads settings and applies safe defaults to older partial responses", async () => {
     const fetchMock = vi
       .fn()

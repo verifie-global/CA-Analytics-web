@@ -3,7 +3,7 @@ import { useI18n, type TranslationKey } from "./i18n";
 import {
   isRetiredVertexModel, normalizeVertexModelId, sttProviderLabels, vertexFlashModel, vertexModelLabel, vertexRetiredModel,
 } from "./sttProvider";
-import type { CompanySttSettings, CompanySttSettingsUpdate, SttProvider } from "./types";
+import type { CompanySttSettings, CompanySttSettingsUpdate, SttProvider, SttEngine, SttDecoder } from "./types";
 
 type SttSettingsPageProps = {
   companyId: string;
@@ -27,6 +27,14 @@ const languageOptions = [
   { value: "en", label: "English" },
 ] as const;
 
+const tinyLanguages = [
+  ...languageOptions,
+  { value: "ka", label: "Georgian" },
+  { value: "uk", label: "Ukrainian" },
+] as const;
+
+const supportsNlm = (language: string) => language === "auto" || language === "hy" || language.startsWith("hy-");
+
 const modelOptions = {
   gcp: ["chirp_3", "chirp_2", "chirp", "long", "short", "telephony", "telephony_short"],
   openai: [
@@ -43,6 +51,8 @@ const modelOptions = {
 const createDraft = (value: CompanySttSettings | null): CompanySttSettingsUpdate => ({
   provider: value?.provider ?? "custom",
   model: value?.model ?? null,
+  engine: value?.engine ?? "default",
+  decoder: value?.decoder ?? "greedy",
   defaultLanguage: value?.defaultLanguage?.trim() || "auto",
   enableAudioEnhancement: value?.enableAudioEnhancement ?? true,
 });
@@ -79,7 +89,10 @@ export function SttSettingsPage({
     ? providerModels.find((choice) => normalizeVertexModelId(choice) === vertexModelId) ?? model
     : model;
   const showRetiredModelGuidance = provider === "vertex" && isRetiredVertexModel(model);
-  const hasUnlistedLanguage = !languageOptions.some((option) => option.value === defaultLanguage);
+  const engine = provider === "custom" ? draft.engine : undefined;
+  const languages = engine === "tinyasr" ? tinyLanguages : languageOptions;
+  const hasUnlistedLanguage = !languages.some((option) => option.value === defaultLanguage);
+  const invalidLanguage = engine === "tinyasr" && hasUnlistedLanguage && !defaultLanguage.startsWith("hy-");
   const invalidModel = provider === "custom" && model !== null &&
     !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/.test(model);
   const disabled = loading || saving || locked || readOnly || !currentValue;
@@ -100,13 +113,16 @@ export function SttSettingsPage({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (disabled || !isDirty || invalidModel || !defaultLanguage.trim()) return;
+    if (disabled || !isDirty || invalidModel || invalidLanguage || !defaultLanguage.trim()) return;
 
     try {
       await onSave({
-        ...draft,
+        provider,
         model: provider === "vertex" && selectedModel === vertexFlashModel ? vertexFlashModel : model,
         defaultLanguage: defaultLanguage.trim(),
+        enableAudioEnhancement,
+        ...(engine && (engine !== "default" || engine !== persisted.engine) ? { engine } : {}),
+        ...(engine === "tensorrt" ? { decoder: draft.decoder } : {}),
       });
       // The returned API value, supplied by the parent, resets the draft.
     } catch {
@@ -200,6 +216,36 @@ export function SttSettingsPage({
             ) : null}
           </div>
 
+          {provider === "custom" && (
+            <div className="stt-settings-field">
+              <label htmlFor="stt-engine">{t("Transcription engine")}</label>
+              <select id="stt-engine" value={engine} disabled={disabled} aria-describedby="stt-engine-help"
+                onChange={(event) => update({ engine: event.target.value as SttEngine, decoder: "greedy" })}>
+                <option value="default">{t("Default")}</option>
+                <option value="tinyasr">TinyASR</option>
+                <option value="tensorrt">TensorRT</option>
+              </select>
+              <small id="stt-engine-help">
+                {t(engine === "tinyasr" ? "TinyASR returns word timings and skips audio enhancement."
+                  : engine === "tensorrt" ? "TensorRT returns punctuated text without word timings or speaker labels."
+                  : "The default engine uses the Armenian language hint for automatic mode.")}
+              </small>
+            </div>
+          )}
+          {engine === "tensorrt" && (
+            <div className="stt-settings-field">
+              <label htmlFor="stt-decoder">{t("Decoder")}</label>
+              <select id="stt-decoder" value={draft.decoder} disabled={disabled} aria-describedby="stt-decoder-help"
+                onChange={(event) => update({ decoder: event.target.value as SttDecoder })}>
+                <option value="greedy">{t("Greedy (default)")}</option>
+                <option value="beam4">Beam 4</option>
+                <option value="beam4_nlm" disabled={!supportsNlm(defaultLanguage)}>Beam 4 + NLM</option>
+                <option value="beam8_nlm" disabled={!supportsNlm(defaultLanguage)}>Beam 8 + NLM</option>
+              </select>
+              <small id="stt-decoder-help">{t("Armenian NLM requires Armenian or automatic language detection.")}</small>
+            </div>
+          )}
+
           <label className="stt-settings-field" htmlFor="stt-default-language">
             <span>{t("Default transcription language")}</span>
             <select
@@ -207,12 +253,15 @@ export function SttSettingsPage({
               aria-label={t("Default transcription language")}
               value={defaultLanguage}
               disabled={disabled}
-              onChange={(event) => update({ defaultLanguage: event.target.value })}
+              onChange={(event) => update({
+                defaultLanguage: event.target.value,
+                decoder: draft.decoder?.endsWith("_nlm") && !supportsNlm(event.target.value) ? "greedy" : draft.decoder,
+              })}
             >
               {hasUnlistedLanguage ? (
                 <option value={defaultLanguage}>{t("{{language}} (current)", { language: defaultLanguage.toUpperCase() })}</option>
               ) : null}
-              {languageOptions.map((option) => (
+              {languages.map((option) => (
                 <option key={option.value} value={option.value}>{t(option.label)}</option>
               ))}
             </select>
@@ -221,7 +270,10 @@ export function SttSettingsPage({
             </small>
           </label>
 
-          <div className="stt-enhancement-setting">
+          {invalidLanguage && <div role="alert" className="form-message error-message">
+            {t("Select a supported language or automatic detection for TinyASR.")}
+          </div>}
+          {engine !== "tinyasr" && <div className="stt-enhancement-setting">
             <div>
               <label htmlFor="stt-audio-enhancement">{t("Automatic audio enhancement")}</label>
               <small>
@@ -241,7 +293,7 @@ export function SttSettingsPage({
               <span aria-hidden="true" />
               <span className="sr-only">{t(enableAudioEnhancement ? "Enabled" : "Disabled")}</span>
             </label>
-          </div>
+          </div>}
 
           {loading ? <p className="stt-settings-status">{t("Refreshing settings…")}</p> : null}
           {isDirty ? <p className="stt-settings-status" role="status">{t("Unsaved changes")}</p> : null}
@@ -264,7 +316,7 @@ export function SttSettingsPage({
             >
               {t("Reset")}
             </button>
-            <button type="submit" disabled={!isDirty || disabled || invalidModel}>
+            <button type="submit" disabled={!isDirty || disabled || invalidModel || invalidLanguage}>
               {t(saving ? "Saving…" : "Save STT settings")}
             </button>
           </div>}

@@ -169,18 +169,22 @@ export type AppSettings = {
 };
 
 export type SttProvider = "custom" | "gcp" | "openai" | "vertex";
+export type SttEngine = "default" | "tinyasr" | "tensorrt";
+export type SttDecoder = "greedy" | "beam4" | "beam4_nlm" | "beam8_nlm";
 
 export type CompanySttSettings = {
   companyId: number | string;
   provider: SttProvider;
   model: string | null;
+  engine?: SttEngine;
+  decoder?: SttDecoder;
   defaultLanguage: string;
   enableAudioEnhancement: boolean;
 };
 
 export type CompanySttSettingsUpdate = Pick<
   CompanySttSettings,
-  "provider" | "model" | "defaultLanguage" | "enableAudioEnhancement"
+  "provider" | "model" | "engine" | "decoder" | "defaultLanguage" | "enableAudioEnhancement"
 >;
 
 export type ProcessingStageName =

@@ -2097,6 +2097,10 @@ const normalizeCompanySttSettings = (
       isSttProvider(record.provider)
         ? record.provider
         : fallback?.provider ?? "custom",
+    engine: record.engine === "tinyasr" || record.engine === "tensorrt" || record.engine === "default"
+      ? record.engine : undefined,
+    decoder: record.engine === "tensorrt" && (record.decoder === "greedy" || record.decoder === "beam4" ||
+      record.decoder === "beam4_nlm" || record.decoder === "beam8_nlm") ? record.decoder : undefined,
     // The API returns the effective model. Preserve it without guessing inheritance.
     model: record.model === null ? null : readString(record, "model") ?? null,
     defaultLanguage:

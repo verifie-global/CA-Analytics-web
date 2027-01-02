@@ -40,6 +40,43 @@ const renderPage = (overrides: Partial<Parameters<typeof SttSettingsPage>[0]> = 
 };
 
 describe("STT settings page", () => {
+  it("saves TensorRT options, restricts NLM by language and resets the draft", async () => {
+    const user = userEvent.setup();
+    const { onSave } = renderPage();
+    const engine = screen.getByLabelText("Transcription engine") as HTMLSelectElement;
+    expect(engine.value).toBe("default");
+    expect(screen.queryByLabelText("Decoder")).toBeNull();
+    await user.selectOptions(engine, "tensorrt");
+    expect((screen.getByRole("option", { name: "Beam 8 + NLM" }) as HTMLOptionElement).disabled).toBe(true);
+    await user.selectOptions(screen.getByLabelText("Default transcription language"), "auto");
+    await user.selectOptions(screen.getByLabelText("Decoder"), "beam8_nlm");
+    await user.click(screen.getByRole("button", { name: "Save STT settings" }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ engine: "tensorrt", decoder: "beam8_nlm" }));
+    await user.selectOptions(screen.getByLabelText("Default transcription language"), "en");
+    expect((screen.getByLabelText("Decoder") as HTMLSelectElement).value).toBe("greedy");
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    expect(engine.value).toBe("default");
+    expect(screen.queryByLabelText("Decoder")).toBeNull();
+  });
+
+  it("loads the saved decoder and clears it when switching to TinyASR or another provider", async () => {
+    const user = userEvent.setup();
+    const { onSave } = renderPage({ value: { ...settings, engine: "tensorrt", decoder: "beam4" } });
+    expect((screen.getByLabelText("Decoder") as HTMLSelectElement).value).toBe("beam4");
+    await user.selectOptions(screen.getByLabelText("Transcription engine"), "tinyasr");
+    expect(screen.queryByLabelText("Decoder")).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
+    await user.selectOptions(screen.getByLabelText("Default transcription language"), "uk");
+    await user.click(screen.getByRole("button", { name: "Save STT settings" }));
+    expect(onSave).toHaveBeenCalledWith({ provider: "custom", engine: "tinyasr", model: null,
+      defaultLanguage: "uk", enableAudioEnhancement: false });
+    await user.selectOptions(screen.getByLabelText("Transcription provider"), "openai");
+    expect(screen.queryByLabelText("Transcription engine")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save STT settings" }));
+    expect(onSave).toHaveBeenLastCalledWith({ provider: "openai", model: null,
+      defaultLanguage: "uk", enableAudioEnhancement: false });
+  });
+
   it("shows loading state and safe defaults", () => {
     const { rerender } = render(
       <SttSettingsPage

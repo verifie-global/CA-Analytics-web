@@ -3304,7 +3304,7 @@ function App() {
 
   const handleUpload = async (event: FormEvent) => {
     event.preventDefault();
-    const message = await submitCall(uploadState);
+    const message = await submitCall({ ...uploadState, language: uploadLanguage, enhancement: uploadEnhancement });
     if (message) setUploadErrorMessage(message);
   };
 
@@ -3455,6 +3455,13 @@ function App() {
     handleUnauthorizedSession,
   );
   const companySttSettings = sttSettings.value;
+  const uploadEngine = uploadState.source !== "transcript" && companySttSettings?.provider === "custom"
+    ? companySttSettings.engine : undefined;
+  const armenianNlm = uploadEngine === "tensorrt" && companySttSettings?.decoder?.endsWith("_nlm");
+  // A draft can outlive a change to the company's transcription engine.
+  const uploadLanguage = armenianNlm && !["auto", "hy"].includes(uploadState.language) ? "" : uploadState.language;
+  const uploadEnhancement = uploadEngine === "tinyasr" ||
+    (uploadEngine === "tensorrt" && !["auto", "off"].includes(uploadState.enhancement)) ? "" : uploadState.enhancement;
   const renderTranscriptionError = (message: string) => (
     <>
       <span>{message}</span>
@@ -5364,7 +5371,7 @@ function App() {
                   <label className={uploadState.source === "transcript" ? "full-width" : ""}>
                     Language
                     <select
-                      value={uploadState.language}
+                      value={uploadLanguage}
                       onChange={(event) =>
                         setUploadState((current) => ({
                           ...current,
@@ -5377,13 +5384,18 @@ function App() {
                           ? `Company default (${getAnalysisLanguageLabel(companySttSettings.defaultLanguage)})`
                           : "Company default"}
                       </option>
-                      {uploadState.language && !["auto", "en", "hy", "ru"].includes(uploadState.language) ? (
+                      {uploadState.language && !["auto", "en", "hy", "ru"].includes(uploadState.language)
+                        && !(uploadEngine === "tinyasr" && ["ka", "uk"].includes(uploadState.language)) ? (
                         <option value={uploadState.language}>{uploadState.language.toUpperCase()} (company default)</option>
                       ) : null}
                       <option value="auto">Automatic / multilingual (recommended)</option>
                       <option value="hy">Armenian</option>
-                      <option value="ru">Russian</option>
-                      <option value="en">English</option>
+                      <option value="ru" disabled={armenianNlm}>Russian</option>
+                      <option value="en" disabled={armenianNlm}>English</option>
+                      {uploadEngine === "tinyasr" && <>
+                        <option value="ka">{t("Georgian")}</option>
+                        <option value="uk">{t("Ukrainian")}</option>
+                      </>}
                     </select>
                     <small>
                       {companySttSettings
@@ -5392,11 +5404,11 @@ function App() {
                     </small>
                   </label>
 
-                  {uploadState.source !== "transcript" ? (
+                  {uploadState.source !== "transcript" && uploadEngine !== "tinyasr" ? (
                     <label>
                       Audio enhancement
                       <select
-                        value={uploadState.enhancement}
+                        value={uploadEnhancement}
                         onChange={(event) =>
                           setUploadState((current) => ({
                             ...current,
@@ -5411,15 +5423,15 @@ function App() {
                         </option>
                         <option value="auto">Automatic (recommended)</option>
                         <option value="off">Off — always use original audio</option>
-                        <optgroup label="Advanced / testing">
+                        {uploadEngine !== "tensorrt" && <optgroup label="Advanced / testing">
                           <option value="sidon">Try enhanced audio</option>
                           <option value="force-sidon">Force enhanced audio (testing only)</option>
-                        </optgroup>
+                        </optgroup>}
                       </select>
-                      <small>
+                      {uploadEngine !== "tensorrt" && <small>
                         Enhancement can improve poor-quality audio. “Force enhanced audio” is for
                         testing and should not normally be used in production.
-                      </small>
+                      </small>}
                     </label>
                   ) : null}
                 </div>
