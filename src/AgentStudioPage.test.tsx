@@ -227,6 +227,78 @@ describe("Agent Studio", () => {
     await waitFor(() => expect(saved).toMatchObject({
       asrEngine: engine, phoneModel: "qwen/qwen3-30b-a3b-instruct-2507", model: "",
     }));
+    expect(saved).not.toHaveProperty("asrDecoder");
+  });
+
+  it.each([
+    ["en", "Settings", "TensorRT decoder", "Default (Greedy)"],
+    ["ru", "Настройки", "Декодер TensorRT", "По умолчанию (Greedy)"],
+    ["hy", "Կարգավորումներ", "TensorRT ապակոդավորիչ", "Լռելյայն (Greedy)"],
+  ])("keeps an unconfigured TensorRT draft unchanged in %s", async (locale, tab, label, fallback) => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+    const agent = { ...initial, draft: { ...initial.draft, asrEngine: "tensorrt" } };
+    const { onDirtyChange } = mount(url => json(url.endsWith("/agents") ? [agent] : agent));
+    await screen.findByDisplayValue("Help desk");
+    await act(async () => click(tab));
+    const select = screen.getByLabelText(label) as HTMLSelectElement;
+    expect(select.selectedOptions[0].text).toBe(fallback);
+    expect(Array.from(select.options, o => o.disabled)).toEqual([false, false, false, true, true]);
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it.each(["greedy", "beam4", "beam4_nlm", "beam8_nlm"])("saves and reopens the TensorRT decoder %s", async decoder => {
+    const agent = { ...initial, draft: { ...newAgentDraft("hy"), name: "Help desk" } };
+    let saved: Record<string, unknown> | undefined;
+    mount((url, init) => {
+      if (init.method !== "PUT") return json(url.endsWith("/agents") ? [agent] : agent);
+      saved = JSON.parse(String(init.body));
+      return json({ ...agent, revision: 4, draft: saved });
+    });
+    await screen.findByDisplayValue("Help desk");
+    click("Settings");
+    expect(screen.queryByLabelText("TensorRT decoder")).toBeNull();
+    change("Speech recognition (ASR)", "tensorrt");
+    const select = () => screen.getByLabelText("TensorRT decoder") as HTMLSelectElement;
+    expect(select().value).toBe("");
+    expect(Array.from(select().options, o => o.text)).toEqual([
+      "Default (Greedy)", "A · Greedy", "B · Beam 4", "C · Beam 4 + NLM86M", "D · Beam 8 + NLM86M",
+    ]);
+    expect(Array.from(select().options).every(o => !o.disabled)).toBe(true);
+    change("TensorRT decoder", decoder);
+    click("Save draft");
+    await screen.findByText("Draft saved.");
+    expect(saved).toEqual({ ...agent.draft, asrEngine: "tensorrt", asrDecoder: decoder });
+    expect(select().value).toBe(decoder);
+  });
+
+  it.each(["engine", "language", "default"])("clears an existing NLM decoder when changing %s", async action => {
+    const agent = { ...initial, draft: { ...newAgentDraft("hy"), name: "Help desk",
+      asrEngine: "tensorrt", asrDecoder: "beam8_nlm" } };
+    let saved: Record<string, unknown> | undefined;
+    const { onDirtyChange } = mount((url, init) => {
+      if (init.method !== "PUT") return json(url.endsWith("/agents") ? [agent] : agent);
+      saved = JSON.parse(String(init.body));
+      return json({ ...agent, revision: 4, draft: saved });
+    });
+    await screen.findByDisplayValue("Help desk");
+    click("Settings");
+    expect((screen.getByLabelText("TensorRT decoder") as HTMLSelectElement).value).toBe("beam8_nlm");
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    if (action === "engine") {
+      change("Speech recognition (ASR)", "tinyasr");
+      expect(screen.queryByLabelText("TensorRT decoder")).toBeNull();
+    } else if (action === "language") {
+      click("Languages & messages");
+      expect(screen.getByText(/Adding another language resets/)).toBeTruthy();
+      fireEvent.click(screen.getByRole("checkbox", { name: "Russian" }));
+      click("Settings");
+      const decoder = screen.getByLabelText("TensorRT decoder") as HTMLSelectElement;
+      expect(decoder.value).toBe("");
+      expect(Array.from(decoder.options, o => o.disabled)).toEqual([false, false, false, true, true]);
+    } else change("TensorRT decoder", "");
+    click("Save draft");
+    await screen.findByText("Draft saved.");
+    expect(saved).toMatchObject({ asrEngine: action === "engine" ? "tinyasr" : "tensorrt", asrDecoder: null });
   });
 
   it("opens the phone simulator for a saved agent and releases its ringing session on return", async () => {

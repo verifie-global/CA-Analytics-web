@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import { isCompanyAdmin } from "./permissions";
 import type { AppSettings } from "./types";
-import { phoneModels, StudioError, type StudioAgent } from "./agentStudioApi";
+import { asrDecoders, phoneModels, StudioError, type StudioAgent } from "./agentStudioApi";
 import { studioMessages } from "./agentStudioMessages";
 import { flowText } from "./studioFlowMessages";
 import { useStudioConfirm } from "./useStudioConfirm";
@@ -265,7 +265,8 @@ function Releases({api, data, busy, run, ask, update, agent}: Panel & { agent: S
           </label>}
           {agent.draft.asrEngine && <small>ASR · {{
             default: s("asrDefault"), tinyasr: "TinyASR", tensorrt: "Triton + TensorRT FP16",
-          }[agent.draft.asrEngine]}</small>}
+          }[agent.draft.asrEngine]}{agent.draft.asrEngine === "tensorrt" && agent.draft.asrDecoder &&
+            " · " + asrDecoders[agent.draft.asrDecoder]}</small>}
           {candidate.useLlm && agent.draft.phoneModel && <small>OpenRouter · {phoneModels[agent.draft.phoneModel]}</small>}
           {candidate.useLlm && <small>{t("external")}</small>}
         </div>

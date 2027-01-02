@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "rea
 import type { AppSettings } from "./types";
 import { useI18n } from "./i18n";
 import {
-  getStudioHistory, listStudioAgents, listStudioCompanies, liveQuestionPause, newAgentDraft, phoneModels,
+  asrDecoders, getStudioHistory, listStudioAgents, listStudioCompanies, liveQuestionPause, newAgentDraft, phoneModels,
   saveStudioAgent, setStudioArchived, StudioError,
   type AgentDraft, type StudioAgent, type StudioAudit, type StudioCompany, type StudioLanguage,
 } from "./agentStudioApi";
@@ -109,13 +109,23 @@ function ProfileFields({ draft, change }: FieldsProps) {
   </>;
 }
 
-function MessageFields({ draft, change, disabled }: FieldsProps & { disabled: boolean }) {
+function supportsNlm(draft: AgentDraft) {
+  return draft.defaultLanguage === "hy" && draft.supportedLanguages.length === 1 && draft.supportedLanguages[0] === "hy";
+}
+
+function MessageFields({ draft, change, disabled, canEditSettings }: FieldsProps & {
+  disabled: boolean; canEditSettings: boolean;
+}) {
   const t = studioMessages(useI18n().locale);
   const [language, setLanguage] = useState(draft.defaultLanguage);
   const enabled = draft.supportedLanguages;
+  const nlm = draft.asrEngine === "tensorrt" && draft.asrDecoder?.endsWith("_nlm");
   function toggle(code: StudioLanguage, checked: boolean) {
     if (code === draft.defaultLanguage) return;
-    change({ supportedLanguages: checked ? [...enabled, code] : enabled.filter(item => item !== code) });
+    change({
+      supportedLanguages: checked ? [...enabled, code] : enabled.filter(item => item !== code),
+      ...(nlm && checked && canEditSettings ? { asrDecoder: null } : {}),
+    });
     if (checked) setLanguage(code);
     else if (code === language) setLanguage(draft.defaultLanguage);
   }
@@ -126,10 +136,12 @@ function MessageFields({ draft, change, disabled }: FieldsProps & { disabled: bo
         <h3>{t("languages")}</h3>
         <div className="as-languages">
           {languages.map(code => <label key={code} className="as-check">
-            <input type="checkbox" checked={enabled.includes(code)} disabled={code === draft.defaultLanguage}
+            <input type="checkbox" checked={enabled.includes(code)}
+              disabled={code === draft.defaultLanguage || (nlm && !canEditSettings)}
               onChange={event => toggle(code, event.target.checked)} />{t(code)}
           </label>)}
         </div>
+        {nlm && <p className="as-hint">{t(canEditSettings ? "nlmReset" : "nlmLanguage")}</p>}
       </div>
       <div className="as-pair">
         <label>{t("defaultLanguage")}
@@ -209,7 +221,10 @@ function SettingsFields({ draft, change, session, liveAgent }: FieldsProps & {
     <div className="as-pair">
       <label>{t("asrEngine")}
         <select value={draft.asrEngine ?? ""}
-          onChange={e => change({ asrEngine: (e.target.value || null) as AgentDraft["asrEngine"] })}>
+          onChange={e => change({
+            asrEngine: (e.target.value || null) as AgentDraft["asrEngine"],
+            ...(draft.asrDecoder && e.target.value !== "tensorrt" ? { asrDecoder: null } : {}),
+          })}>
           <option value="">{t("companyDefault")}</option>
           <option value="default">{t("asrDefault")}</option>
           <option value="tensorrt">Triton + TensorRT FP16</option>
@@ -224,6 +239,17 @@ function SettingsFields({ draft, change, session, liveAgent }: FieldsProps & {
         </select>
       </label>
     </div>
+    {draft.asrEngine === "tensorrt" && <div className="as-pair">
+      <label>{t("asrDecoder")}
+        <select value={draft.asrDecoder ?? ""} aria-describedby="asr-decoder-hint"
+          onChange={e => change({ asrDecoder: (e.target.value || null) as AgentDraft["asrDecoder"] })}>
+          <option value="">{t("decoderDefault")}</option>
+          {Object.entries(asrDecoders).map(([id, label]) =>
+            <option key={id} value={id} disabled={id.endsWith("_nlm") && !supportsNlm(draft)}>{label}</option>)}
+        </select>
+      </label>
+      <p id="asr-decoder-hint" className="as-hint as-auto">{t(supportsNlm(draft) ? "decoderHint" : "nlmLanguage")}</p>
+    </div>}
     <p className="as-hint">{t("speechHint")}</p>
     {permits(session,"studioVoice") && <StudioVoiceLibrary key={session.companyId + "/" + (liveAgent ?? "new") + "/" + draft.processingMode} session={session} draft={draft} change={change} writable={permits(session,"studioVoice","write")}/>}
     <StudioVoiceSettings settings={draft.voiceSettings} livePauseMs={pauseMs}
@@ -667,7 +693,7 @@ function StudioSession({ settings, onUnauthorized, onDirtyChange }: Props) {
           <div className="as-body" key={agent?.id ?? "new"}>
             {archived && canManage && <p className="as-notice">{t("archivedHint")}</p>}
             {section === "profile" && <fieldset className="as-fields" disabled={locked}><ProfileFields {...fields} /></fieldset>}
-            {section === "messages" && <MessageFields {...fields} disabled={locked} />}
+            {section === "messages" && <MessageFields {...fields} disabled={locked} canEditSettings={writable("settings")} />}
             {section === "phrases" && <>
               <StudioPhrases {...fields} disabled={locked} />
               {agent && !dirty && canPreview && permits(settings, "studioVoice") &&

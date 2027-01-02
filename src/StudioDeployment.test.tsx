@@ -63,6 +63,14 @@ describe("Agent Studio deployment", () => {
     expect(await screen.findByText("ASR · Triton + TensorRT FP16")).toBeTruthy();
   });
 
+  it("shows the explicit TensorRT decoder in the publication summary", async () => {
+    stub(() => json(empty));
+    const draft = { ...newAgentDraft("hy"), name: "Desk", asrEngine: "tensorrt", asrDecoder: "beam4_nlm" } as const;
+    render(<I18nProvider><StudioDeployment agent={{...agent, draft}}
+      settings={settings} onExit={vi.fn()} onUnauthorized={vi.fn()} onDirtyChange={vi.fn()} /></I18nProvider>);
+    expect(await screen.findByText("ASR · Triton + TensorRT FP16 · C · Beam 4 + NLM86M")).toBeTruthy();
+  });
+
   it("never sends a public publish or changes channel versions for the isolated SIP pilot", async () => {
     const pilot = {...saved, active: true, version: 2, agentRevision: 7, workflowRevision: 3,
       reserve900: true, versions: [{...first, version: 2}]};

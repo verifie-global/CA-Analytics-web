@@ -34,10 +34,18 @@ export type AgentDraft = {
   voiceEngine: "company" | "pocket" | "higgs";
   voiceId?: string | null;
   asrEngine?: "default" | "tinyasr" | "tensorrt" | null;
+  asrDecoder?: keyof typeof asrDecoders | null;
   phoneModel?: keyof typeof phoneModels | null;
   voiceSettings?: VoiceSettings | null;
   model: string;
 };
+
+export const asrDecoders = {
+  greedy: "A · Greedy",
+  beam4: "B · Beam 4",
+  beam4_nlm: "C · Beam 4 + NLM86M",
+  beam8_nlm: "D · Beam 8 + NLM86M",
+} as const;
 
 export const phoneModels = {
   "google/gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite",
