@@ -6,7 +6,7 @@ import App from "./App";
 import { I18nProvider } from "./i18n";
 import type { CompanySttSettings, ProcessingStageSettings } from "./types";
 
-const endpoint = "https://api.example.test/api/companies/42/processing-settings";
+const endpoint = "https://api.example.test/api/companies/1/processing-settings";
 const stage: ProcessingStageSettings = {
   url: null, model: null, engine: null, hasApiKey: false, apiKeyConfigured: false,
   apiKeyDisabled: false, defaultUrl: null, defaultModel: null, defaultEngine: null,
@@ -15,19 +15,20 @@ const stage: ProcessingStageSettings = {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "Content-Type": "application/json" },
 });
-const saveSession = (userRole = "Admin") => localStorage.setItem("ca-analytics-settings", JSON.stringify({
-  baseUrl: "https://api.example.test", companyId: "42", apiToken: "",
+const saveSession = (userRole = "User") => localStorage.setItem("ca-analytics-settings", JSON.stringify({
+  baseUrl: "https://api.example.test", companyId: "1", apiToken: "",
   accessToken: "jwt-token", userId: "17", userRole, preferredLocale: "en",
 }));
 
 function mockApi(saveStatus = 200, admin = true, processingStatus = 200) {
   let stt: CompanySttSettings = {
-    companyId: 42, provider: "openai", model: "gpt-transcribe", defaultLanguage: "hy", enableAudioEnhancement: false,
+    companyId: 1, provider: "openai", model: "gpt-transcribe", defaultLanguage: "hy", enableAudioEnhancement: false,
   };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.endsWith("/api/auth/me")) {
-      return json({ companyId: 42, userId: 17, userRole: admin ? "Admin" : "User", preferredLocale: "en" });
+      return json({ companyId: 1, userId: 17, userRole: "User", preferredLocale: "en",
+        permissions: admin ? { "processingSettings": "write", "processingSettings.stt": "write", "processingSettings.diarization": "write" } : {} });
     }
     if (url.endsWith("/stt-settings")) {
       if (init?.method === "PUT") {
@@ -40,7 +41,7 @@ function mockApi(saveStatus = 200, admin = true, processingStatus = 200) {
     if (url === endpoint) {
       if (processingStatus !== 200) return json({ message: "Processing settings unavailable." }, processingStatus);
       return json({
-        companyId: 42, version: stt.provider === "openai" ? 3 : 4, sttProvider: stt.provider,
+        companyId: 1, version: stt.provider === "openai" ? 3 : 4, sttProvider: stt.provider,
         stt: { ...stage, defaultUrl: "https://openai.example.test/v1/audio/transcriptions" },
         diarization: stage, redaction: stage, asrCorrection: stage, qaEvaluation: stage, analysis: stage,
       });
@@ -96,7 +97,7 @@ describe("STT settings in Processing Settings", () => {
     await user.click(screen.getByRole("button", { name: "Save STT settings" }));
 
     await screen.findByText("STT settings saved successfully.");
-    expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/api/companies/42/stt-settings", expect.objectContaining({
+    expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/api/companies/1/stt-settings", expect.objectContaining({
       method: "PUT",
       body: JSON.stringify({ provider: "vertex", model: "gemini-3.8-flash", defaultLanguage: "hy", enableAudioEnhancement: false }),
       headers: { Authorization: "Bearer jwt-token", "Content-Type": "application/json" },
@@ -126,7 +127,7 @@ describe("STT settings in Processing Settings", () => {
       "https://diarization.example.test");
     await user.selectOptions(provider, "gcp");
     await user.click(screen.getByRole("button", { name: "Save STT settings" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/api/companies/42/stt-settings", expect.objectContaining({
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/api/companies/1/stt-settings", expect.objectContaining({
       method: "PUT",
       body: JSON.stringify({ provider: "gcp", model: null, defaultLanguage: "hy", enableAudioEnhancement: false }),
       headers: { Authorization: "Bearer jwt-token", "Content-Type": "application/json" },

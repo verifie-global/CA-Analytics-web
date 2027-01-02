@@ -234,7 +234,7 @@ it.each([
   fireEvent.click(await screen.findByText("Failed recording"));
 
   expect(await screen.findByText(vertexError)).toBeTruthy();
-  expect(screen.getByText("In Settings under STT Settings, select Gemini 3.8 Flash and save.")).toBeTruthy();
+  expect(screen.getByText("Ask a company administrator to select Gemini 3.8 Flash under STT Settings.")).toBeTruthy();
 });
 
 it("keeps a generic call 404 in the existing error flow", async () => {
